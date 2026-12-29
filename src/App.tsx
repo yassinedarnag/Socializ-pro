@@ -1,0 +1,408 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  auth,
+  authFetch,
+  getActiveBearerToken,
+  getLocalSessionUser,
+  logOut,
+  subscribeLocalSession,
+  type LocalSessionUser,
+} from './lib/firebase.ts';
+import type { BosBootstrapPayload, NavModuleId } from './types/bos.ts';
+import { AuthGate } from './components/AuthGate.tsx';
+import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { ShellLayout } from './components/ShellLayout.tsx';
+import { DashboardModule } from './components/modules/DashboardModule.tsx';
+import { OrganizationModule, WorkforceModule } from './components/modules/OrgAndWorkforceModules.tsx';
+import { DepartmentsModule, TaskCenterModule } from './components/modules/DeptAndTaskModules.tsx';
+import { CommunicationModule, CrmModule } from './components/modules/CommAndCrmModules.tsx';
+import { SocialMediaModule, ContentStudioModule } from './components/modules/SocialAndContentModules.tsx';
+import { MarketingModule, SalesModule, SupportModule } from './components/modules/GrowthAndSuccessModules.tsx';
+import { FinanceModule, HrModule } from './components/modules/FinanceAndHrModules.tsx';
+import {
+  AnalyticsModule,
+  AutomationModule,
+  OperationsModule,
+  SettingsModule,
+} from './components/modules/OpsAnalyticsAutoSettings.tsx';
+import {
+  AiCommandDrawer,
+  ApprovalReviewModal,
+  GlobalSearchModal,
+  NewWorkspaceModal,
+  NotificationsDrawer,
+} from './components/modules/GlobalOverlays.tsx';
+import { DataImportModal } from './components/modules/DataImportModal.tsx';
+import { KnowledgeRagHub } from './components/modules/KnowledgeRagModule.tsx';
+import type { ImportEntityType } from './utils/importExport.ts';
+
+export default function App() {
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [localUser, setLocalUser] = useState<LocalSessionUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const authUser = localUser || firebaseUser;
+  const [data, setData] = useState<BosBootstrapPayload | null>(null);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
+  const [activeModule, setActiveModule] = useState<NavModuleId>('dashboard');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('mv_theme');
+      return saved ? saved === 'dark' : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importEntity, setImportEntity] = useState<ImportEntityType>('clients');
+  const [ragHubOpen, setRagHubOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [newWsOpen, setNewWsOpen] = useState(false);
+  const [reviewApprovalId, setReviewApprovalId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; tone: 'success' | 'error' | 'info' } | null>(null);
+
+  const notify = useCallback((msg: string, tone: 'success' | 'error' | 'info' = 'info') => {
+    setToast({ msg, tone });
+    window.setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      window.localStorage.setItem('mv_theme', darkMode ? 'dark' : 'light');
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setCommandOpen(false);
+        setImportOpen(false);
+        setNotificationsOpen(false);
+        setNewWsOpen(false);
+        setReviewApprovalId(null);
+        setRagHubOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    const unsubLocal = subscribeLocalSession((user) => {
+      setLocalUser(user);
+      if (!user && !auth.currentUser) {
+        setData(null);
+      }
+    });
+    const unsubFb = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setAuthReady(true);
+      if (!user && !getLocalSessionUser()) {
+        setData(null);
+      }
+    });
+    return () => {
+      unsubLocal();
+      unsubFb();
+    };
+  }, []);
+
+  const apiCall = useCallback(async (url: string, init: RequestInit = {}) => {
+    const res = await authFetch(url, init);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error || `Request failed (${res.status})`);
+    }
+    return body;
+  }, []);
+
+  const loadBootstrap = useCallback(
+    async (wsIdOverride?: string) => {
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const wsParam = wsIdOverride ?? activeWorkspaceId;
+        const url = wsParam
+          ? `/api/bootstrap?workspaceId=${encodeURIComponent(wsParam)}`
+          : '/api/bootstrap';
+        const payload = (await apiCall(url)) as BosBootstrapPayload;
+        setData(payload);
+        setActiveWorkspaceId(payload.activeWorkspaceId);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to load workspace from PostgreSQL.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [apiCall, activeWorkspaceId],
+  );
+
+  useEffect(() => {
+    if (authReady && authUser && !data) {
+      void loadBootstrap();
+    }
+  }, [authReady, authUser, data, loadBootstrap]);
+
+  // Real-time SSE push subscription (auto-refreshes on background job, KB index, and webhook events)
+  useEffect(() => {
+    if (!authUser || !activeWorkspaceId) return;
+    const ctrl = new AbortController();
+    let closed = false;
+    (async () => {
+      try {
+        const token = await getActiveBearerToken();
+        if (!token || closed) return;
+        const resp = await fetch(`/api/events/stream?workspaceId=${encodeURIComponent(activeWorkspaceId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: ctrl.signal,
+        });
+        if (!resp.ok || !resp.body) return;
+        const reader = resp.body.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        while (!closed) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          if (buf.includes('event: workspace_event')) {
+            buf = '';
+            void loadBootstrap(activeWorkspaceId);
+          } else if (buf.length > 4096) {
+            buf = buf.slice(-1024);
+          }
+        }
+      } catch {
+        // Silent reconnect on next workspace change / mount
+      }
+    })();
+    return () => {
+      closed = true;
+      ctrl.abort();
+    };
+  }, [authUser, activeWorkspaceId, loadBootstrap]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen cockpit-bg flex items-center justify-center text-slate-300 text-sm">
+        Initializing MULTIVERSE ADVANCE…
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return <AuthGate errorMessage={errorMsg} />;
+  }
+
+  if (!data) {
+    return (
+      <div className="min-h-screen cockpit-bg flex flex-col items-center justify-center gap-3 text-slate-200 p-6">
+        <div className="text-sm font-semibold">
+          {loading ? 'Loading PostgreSQL workspace…' : errorMsg || 'Workspace unavailable.'}
+        </div>
+        {!loading && errorMsg && (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void loadBootstrap()}
+              className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => void logOut()}
+              className="px-4 py-2 rounded-xl border border-slate-700 text-xs text-slate-300 cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const moduleProps = {
+    data,
+    onRefresh: () => loadBootstrap(activeWorkspaceId),
+    onNavigate: setActiveModule,
+    apiCall,
+    notify,
+    onOpenApproval: (id: string) => setReviewApprovalId(id),
+    onOpenImport: (entity?: ImportEntityType) => {
+      setImportEntity(entity ?? 'clients');
+      setImportOpen(true);
+    },
+    onOpenKnowledgeRag: () => setRagHubOpen(true),
+  };
+
+  const renderModule = () => {
+    switch (activeModule) {
+      case 'dashboard': return <DashboardModule {...moduleProps} />;
+      case 'organization': return <OrganizationModule {...moduleProps} />;
+      case 'workforce': return <WorkforceModule {...moduleProps} />;
+      case 'departments': return <DepartmentsModule {...moduleProps} />;
+      case 'tasks': return <TaskCenterModule {...moduleProps} />;
+      case 'communication': return <CommunicationModule {...moduleProps} />;
+      case 'crm': return <CrmModule {...moduleProps} />;
+      case 'social': return <SocialMediaModule {...moduleProps} />;
+      case 'content': return <ContentStudioModule {...moduleProps} />;
+      case 'marketing': return <MarketingModule {...moduleProps} />;
+      case 'sales': return <SalesModule {...moduleProps} />;
+      case 'support': return <SupportModule {...moduleProps} />;
+      case 'finance': return <FinanceModule {...moduleProps} />;
+      case 'hr': return <HrModule {...moduleProps} />;
+      case 'operations': return <OperationsModule {...moduleProps} />;
+      case 'analytics': return <AnalyticsModule {...moduleProps} />;
+      case 'automation': return <AutomationModule {...moduleProps} />;
+      case 'settings': return <SettingsModule {...moduleProps} />;
+      default: return <DashboardModule {...moduleProps} />;
+    }
+  };
+
+  const activeApproval = reviewApprovalId
+    ? data.approvals.find((a) => a.id === reviewApprovalId) ?? null
+    : null;
+
+  return (
+    <ErrorBoundary>
+    <ShellLayout
+      activeModule={activeModule}
+      onSelectModule={(id) => {
+        setRagHubOpen(false);
+        setActiveModule(id);
+      }}
+      workspaces={data.workspaces}
+      activeWorkspaceId={data.activeWorkspaceId}
+      onSwitchWorkspace={(wsId) => void loadBootstrap(wsId)}
+      onOpenNewWorkspace={() => setNewWsOpen(true)}
+      user={data.user}
+      onSignOut={() => void logOut()}
+      darkMode={darkMode}
+      onToggleTheme={() => setDarkMode((d) => !d)}
+      aiConfigured={data.aiConfigured || (data.aiProviders || []).some((p) => p.status === 'active' || p.status === 'connected')}
+      pendingApprovalsCount={data.approvals.filter((a) => a.status === 'pending').length}
+      openTasksCount={data.tasks.filter((t) => t.status !== 'completed' && t.status !== 'cancelled').length}
+      unreadMessagesCount={data.messages.filter((m) => !m.read).length}
+      unreadNotificationsCount={data.notifications.filter((n) => !n.read).length}
+      onOpenSearch={() => setSearchOpen(true)}
+      onOpenCommand={() => setCommandOpen(true)}
+      onOpenImport={() => {
+        setImportEntity('clients');
+        setImportOpen(true);
+      }}
+      onOpenKnowledgeRag={() => setRagHubOpen(true)}
+      onOpenNotifications={() => setNotificationsOpen(true)}
+      onOpenPendingApproval={() => {
+        const firstPending = data.approvals.find((a) => a.status === 'pending');
+        if (firstPending) setReviewApprovalId(firstPending.id);
+        else setActiveModule('dashboard');
+      }}
+      onRefresh={() => void loadBootstrap(activeWorkspaceId)}
+      refreshing={loading}
+    >
+      {ragHubOpen ? (
+        <KnowledgeRagHub
+          data={data}
+          apiCall={apiCall}
+          onRefresh={() => loadBootstrap(data.activeWorkspaceId)}
+          notify={notify}
+          onOpenImport={(entity) => {
+            setImportEntity(entity ?? 'knowledge_items');
+            setImportOpen(true);
+          }}
+          onClose={() => setRagHubOpen(false)}
+        />
+      ) : (
+        renderModule()
+      )}
+
+      {searchOpen && (
+        <GlobalSearchModal
+          workspaceId={data.activeWorkspaceId}
+          apiCall={apiCall}
+          onNavigate={(mod) => {
+            setRagHubOpen(false);
+            setActiveModule(mod);
+          }}
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
+      {commandOpen && (
+        <AiCommandDrawer
+          workspaceId={data.activeWorkspaceId}
+          apiCall={apiCall}
+          onRefresh={() => loadBootstrap(data.activeWorkspaceId)}
+          onClose={() => setCommandOpen(false)}
+        />
+      )}
+      {importOpen && (
+        <DataImportModal
+          data={data}
+          initialEntity={importEntity}
+          apiCall={apiCall}
+          onRefresh={() => loadBootstrap(data.activeWorkspaceId)}
+          notify={notify}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
+      {notificationsOpen && (
+        <NotificationsDrawer
+          data={data}
+          apiCall={apiCall}
+          onRefresh={() => loadBootstrap(data.activeWorkspaceId)}
+          notify={notify}
+          onClose={() => setNotificationsOpen(false)}
+        />
+      )}
+      {activeApproval && (
+        <ApprovalReviewModal
+          approval={activeApproval}
+          workspaceId={data.activeWorkspaceId}
+          apiCall={apiCall}
+          onRefresh={() => loadBootstrap(data.activeWorkspaceId)}
+          notify={notify}
+          onClose={() => setReviewApprovalId(null)}
+        />
+      )}
+      {newWsOpen && (
+        <NewWorkspaceModal
+          apiCall={apiCall}
+          onCreated={async (wsId) => {
+            notify('Customer SaaS workspace created.', 'success');
+            await loadBootstrap(wsId);
+          }}
+          onClose={() => setNewWsOpen(false)}
+        />
+      )}
+      {toast && (
+        <div
+          className={`fixed bottom-5 right-5 z-[60] rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-2xl ${
+            toast.tone === 'error'
+              ? 'border-rose-500/50 bg-rose-950/95 text-rose-200'
+              : toast.tone === 'success'
+                ? 'border-emerald-500/50 bg-emerald-950/95 text-emerald-200'
+                : 'border-sky-500/50 bg-slate-900/95 text-sky-200'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+    </ShellLayout>
+    </ErrorBoundary>
+  );
+}

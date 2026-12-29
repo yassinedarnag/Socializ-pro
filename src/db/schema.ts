@@ -1,0 +1,994 @@
+import {
+  boolean,
+  customType,
+  doublePrecision,
+  integer,
+  jsonb,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+} from 'drizzle-orm/pg-core';
+
+const pgVector = customType<{ data: number[] | null; driverData: string | null }>({
+  dataType() {
+    return 'vector';
+  },
+  toDriver(val: number[] | null): string | null {
+    if (!val || !Array.isArray(val) || val.length === 0) return null;
+    return `[${val.map((n) => (Number.isFinite(n) ? Number(n.toFixed(6)) : 0)).join(',')}]`;
+  },
+  fromDriver(val: string | null): number[] | null {
+    if (!val || typeof val !== 'string') return null;
+    try {
+      const cleaned = val.trim().replace(/^\[/, '').replace(/\]$/, '');
+      if (!cleaned) return null;
+      return cleaned.split(',').map((s) => Number(s));
+    } catch {
+      return null;
+    }
+  },
+});
+
+// 1. Human Users (linked to Firebase Auth UID)
+export const users = pgTable('users', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').notNull().unique(),
+  email: text('email').notNull(),
+  displayName: text('display_name').notNull().default('Administrator'),
+  role: text('role').notNull().default('owner'), // owner | admin | manager | viewer
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 2. Multi-Tenant Workspaces (Internal Company + Customer SaaS Workspaces)
+export const workspaces = pgTable('workspaces', {
+  id: text('id').primaryKey(),
+  ownerUid: text('owner_uid')
+    .references(() => users.uid)
+    .notNull(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  type: text('type').notNull().default('internal_company'), // internal_company | customer_workspace
+  industry: text('industry').notNull().default('AI Business Operations'),
+  plan: text('plan').notNull().default('Enterprise BOS'),
+  monthlyFee: doublePrecision('monthly_fee').notNull().default(0),
+  currency: text('currency').notNull().default('USD'),
+  timezone: text('timezone').notNull().default('Africa/Casablanca'),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 3. Departments (18 canonical departments per workspace)
+export const departments = pgTable('departments', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  shortName: text('short_name').notNull(),
+  directorAgentId: text('director_agent_id'),
+  color: text('color').notNull().default('orange'),
+  icon: text('icon').notNull().default('building'),
+  mission: text('mission').notNull().default(''),
+  responsibilities: jsonb('responsibilities').$type<string[]>().notNull().default([]),
+  monthlyTarget: text('monthly_target').notNull().default(''),
+  monthlyBudget: doublePrecision('monthly_budget').notNull().default(0),
+  seatCount: integer('seat_count').notNull().default(1),
+  status: text('status').notNull().default('active'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 4. Organization Positions
+export const positions = pgTable('positions', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  departmentId: text('department_id')
+    .references(() => departments.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  tier: text('tier').notNull().default('specialist'), // executive | director | manager | specialist | operational
+  description: text('description').notNull().default(''),
+  assignedAgentId: text('assigned_agent_id'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 5. AI Workforce Employees
+export const aiAgents = pgTable('ai_agents', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  employeeCode: text('employee_code').notNull(),
+  name: text('name').notNull(),
+  shortTitle: text('short_title').notNull(),
+  role: text('role').notNull(),
+  tier: text('tier').notNull().default('specialist'), // executive | director | manager | specialist | operational
+  departmentId: text('department_id')
+    .references(() => departments.id, { onDelete: 'set null' }),
+  managerId: text('manager_id'),
+  model: text('model').notNull().default('gemini-helium'),
+  thinkingLevel: text('thinking_level').notNull().default('low'),
+  autonomyLevel: text('autonomy_level').notNull().default('supervised'), // autonomous | supervised | approval_required
+  status: text('status').notNull().default('active'), // active | executing | idle | awaiting_approval | paused | error
+  jobDescription: text('job_description').notNull().default(''),
+  responsibilities: jsonb('responsibilities').$type<string[]>().notNull().default([]),
+  instructions: text('instructions').notNull().default(''),
+  objectives: jsonb('objectives').$type<string[]>().notNull().default([]),
+  toolPermissions: jsonb('tool_permissions').$type<string[]>().notNull().default([]),
+  knowledgeScopes: jsonb('knowledge_scopes').$type<string[]>().notNull().default([]),
+  memoryNotes: jsonb('memory_notes').$type<string[]>().notNull().default([]),
+  avatarSeed: text('avatar_seed').notNull().default('ceo'),
+  accentColor: text('accent_color').notNull().default('orange'),
+  costPerRunUsd: doublePrecision('cost_per_run_usd').notNull().default(0.004),
+  monthlyBudgetUsd: doublePrecision('monthly_budget_usd').notNull().default(25),
+  autoRouteTier: text('auto_route_tier').notNull().default('balanced'), // fast | balanced | deep | local
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 6. Clients & CRM
+export const clients = pgTable('clients', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  industry: text('industry').notNull().default(''),
+  contactName: text('contact_name').notNull().default(''),
+  email: text('email').notNull().default(''),
+  phone: text('phone').notNull().default(''),
+  accountManagerId: text('account_manager_id'),
+  status: text('status').notNull().default('active'), // prospect | onboarding | active | at_risk | overdue | paused
+  tier: text('tier').notNull().default('Growth'),
+  monthlyValueUsd: doublePrecision('monthly_value_usd').notNull().default(0),
+  leadSource: text('lead_source').notNull().default('Direct'),
+  leadScore: integer('lead_score').notNull().default(70),
+  pipelineStage: text('pipeline_stage').notNull().default('won'), // new_lead | contacted | qualified | proposal | negotiation | won | lost
+  nextAction: text('next_action').notNull().default(''),
+  onboardingStep: integer('onboarding_step').notNull().default(8),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 7. Sales Opportunities
+export const opportunities = pgTable('opportunities', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  valueUsd: doublePrecision('value_usd').notNull().default(0),
+  stage: text('stage').notNull().default('new_lead'),
+  probabilityPct: integer('probability_pct').notNull().default(25),
+  ownerAgentId: text('owner_agent_id'),
+  expectedCloseDate: text('expected_close_date').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 8. Projects (Operations)
+export const projects = pgTable('projects', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  name: text('name').notNull(),
+  managerId: text('manager_id'),
+  budgetUsd: doublePrecision('budget_usd').notNull().default(0),
+  status: text('status').notNull().default('active'), // active | on_hold | completed
+  progressPct: integer('progress_pct').notNull().default(0),
+  startDate: text('start_date').notNull().default(''),
+  endDate: text('end_date').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 9. Tasks (with idempotency key & locking)
+export const tasks = pgTable('tasks', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  taskCode: text('task_code').notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  objective: text('objective').notNull().default(''),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  assigneeId: text('assignee_id').references(() => aiAgents.id, { onDelete: 'set null' }),
+  managerId: text('manager_id'),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  priority: text('priority').notNull().default('medium'), // low | medium | high | critical
+  category: text('category').notNull().default('routine'),
+  status: text('status').notNull().default('pending'), // backlog | pending | assigned | in_progress | awaiting_approval | completed | failed | cancelled
+  dueDate: text('due_date').notNull().default(''),
+  dependencies: jsonb('dependencies').$type<string[]>().notNull().default([]),
+  estimatedCostUsd: doublePrecision('estimated_cost_usd').notNull().default(0),
+  requiresApproval: boolean('requires_approval').notNull().default(false),
+  approvalId: text('approval_id'),
+  output: text('output'),
+  error: text('error'),
+  verificationHash: text('verification_hash'),
+  lockedBy: text('locked_by'),
+  idempotencyKey: text('idempotency_key').unique(),
+  retryCount: integer('retry_count').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  completedAt: timestamp('completed_at'),
+});
+
+// 10. Task Execution History (verifiable outputs & real metrics)
+export const taskExecutions = pgTable('task_executions', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  taskId: text('task_id')
+    .references(() => tasks.id, { onDelete: 'cascade' })
+    .notNull(),
+  agentId: text('agent_id')
+    .references(() => aiAgents.id, { onDelete: 'set null' }),
+  model: text('model').notNull(),
+  status: text('status').notNull(), // completed | failed | blocked
+  outputSummary: text('output_summary').notNull().default(''),
+  fullOutput: text('full_output').notNull().default(''),
+  errorMessage: text('error_message'),
+  latencyMs: integer('latency_ms').notNull().default(0),
+  estimatedCostUsd: doublePrecision('estimated_cost_usd').notNull().default(0),
+  verificationHash: text('verification_hash').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 11. Human-in-the-Loop Approvals
+export const approvals = pgTable('approvals', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  description: text('description').notNull().default(''),
+  category: text('category').notNull().default('budget_spend'),
+  amountUsd: doublePrecision('amount_usd'),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  requesterId: text('requester_id'),
+  taskId: text('task_id'),
+  riskLevel: text('risk_level').notNull().default('medium'), // low | medium | high
+  rationale: text('rationale').notNull().default(''),
+  impactSummary: text('impact_summary').notNull().default(''),
+  status: text('status').notNull().default('pending'), // pending | approved | rejected | changes_requested
+  decisionNote: text('decision_note'),
+  decidedByUid: text('decided_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  decidedAt: timestamp('decided_at'),
+});
+
+// 12. Internal Messaging & Escalation Channels
+export const messages = pgTable('messages', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  channel: text('channel').notNull().default('#executive'),
+  channelType: text('channel_type').notNull().default('department'), // direct | department | management | project | escalation
+  senderId: text('sender_id').notNull(),
+  senderName: text('sender_name').notNull(),
+  recipientId: text('recipient_id'),
+  subject: text('subject').notNull(),
+  body: text('body').notNull(),
+  taskId: text('task_id'),
+  read: boolean('read').notNull().default(false),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 13. AI Meetings & Announcements
+export const meetings = pgTable('meetings', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  objective: text('objective').notNull(),
+  participants: jsonb('participants').$type<string[]>().notNull().default([]),
+  agenda: text('agenda').notNull().default(''),
+  discussionSummary: text('discussion_summary').notNull().default(''),
+  decisions: jsonb('decisions').$type<string[]>().notNull().default([]),
+  actionItems: jsonb('action_items').$type<string[]>().notNull().default([]),
+  status: text('status').notNull().default('scheduled'), // scheduled | completed
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const announcements = pgTable('announcements', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  authorName: text('author_name').notNull(),
+  priority: text('priority').notNull().default('normal'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 14. Social Media Accounts & Posts
+export const socialAccounts = pgTable('social_accounts', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  platform: text('platform').notNull(),
+  accountName: text('account_name').notNull(),
+  handle: text('handle').notNull(),
+  connectionStatus: text('connection_status').notNull().default('not_connected'), // not_connected | connected | error
+  permissions: text('permissions').notNull().default('Not authorized'),
+  lastSyncAt: timestamp('last_sync_at'),
+  notes: text('notes').notNull().default('External API credentials not configured.'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const posts = pgTable('posts', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  platform: text('platform').notNull(),
+  handle: text('handle').notNull(),
+  caption: text('caption').notNull(),
+  hashtags: text('hashtags').notNull().default(''),
+  status: text('status').notNull().default('draft'), // draft | pending_review | scheduled | published | failed
+  authorAgentId: text('author_agent_id'),
+  scheduledFor: text('scheduled_for').notNull().default(''),
+  publishMode: text('publish_mode').notNull().default('manual_draft'), // manual_draft | api_published
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 15. Content Studio Assets & Brands
+export const contentAssets = pgTable('content_assets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  assetType: text('asset_type').notNull().default('article'), // caption | article | blog | script | ad_copy | email | image_prompt | video_script
+  brandName: text('brand_name').notNull().default(''),
+  body: text('body').notNull(),
+  status: text('status').notNull().default('draft'), // draft | ai_review | approved | published
+  authorAgentId: text('author_agent_id'),
+  version: integer('version').notNull().default(1),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const brands = pgTable('brands', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  primaryColor: text('primary_color').notNull().default('#f97316'),
+  secondaryColor: text('secondary_color').notNull().default('#0c1322'),
+  toneOfVoice: text('tone_of_voice').notNull().default('Professional and clear'),
+  guidelines: text('guidelines').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 16. Marketing Campaigns & SEO
+export const campaigns = pgTable('campaigns', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  name: text('name').notNull(),
+  objective: text('objective').notNull().default(''),
+  audience: text('audience').notNull().default(''),
+  channels: text('channels').notNull().default(''),
+  budgetUsd: doublePrecision('budget_usd').notNull().default(0),
+  spentUsd: doublePrecision('spent_usd').notNull().default(0),
+  leadsGenerated: integer('leads_generated').notNull().default(0),
+  conversions: integer('conversions').notNull().default(0),
+  ownerAgentId: text('owner_agent_id'),
+  status: text('status').notNull().default('pending_approval'), // pending_approval | approved | active | paused | completed
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const seoItems = pgTable('seo_items', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  keyword: text('keyword').notNull(),
+  auditIssue: text('audit_issue').notNull().default(''),
+  recommendation: text('recommendation').notNull().default(''),
+  priority: text('priority').notNull().default('medium'),
+  status: text('status').notNull().default('open'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 17. Sales Proposals & Contracts
+export const proposals = pgTable('proposals', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  amountUsd: doublePrecision('amount_usd').notNull().default(0),
+  status: text('status').notNull().default('draft'), // draft | sent | accepted | declined
+  validUntil: text('valid_until').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const contracts = pgTable('contracts', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  valueUsd: doublePrecision('value_usd').notNull().default(0),
+  status: text('status').notNull().default('awaiting_approval'), // draft | awaiting_approval | active | renewal_due | expired
+  startDate: text('start_date').notNull().default(''),
+  renewalDate: text('renewal_date').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 18. Customer Success Tickets
+export const tickets = pgTable('tickets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  code: text('code').notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  subject: text('subject').notNull(),
+  description: text('description').notNull().default(''),
+  priority: text('priority').notNull().default('medium'),
+  assignedAgentId: text('assigned_agent_id'),
+  status: text('status').notNull().default('open'), // open | in_progress | escalated | resolved
+  satisfactionRating: integer('satisfaction_rating'),
+  resolutionNote: text('resolution_note'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 19. Finance & Double-Entry Accounting
+export const accounts = pgTable('accounts', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  accountType: text('account_type').notNull(), // asset | liability | equity | revenue | expense
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const journalEntries = pgTable('journal_entries', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  entryDate: text('entry_date').notNull(),
+  reference: text('reference').notNull(),
+  description: text('description').notNull(),
+  debitAccountCode: text('debit_account_code').notNull(),
+  creditAccountCode: text('credit_account_code').notNull(),
+  amountUsd: doublePrecision('amount_usd').notNull(),
+  status: text('status').notNull().default('posted'),
+  createdByUid: text('created_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const invoices = pgTable('invoices', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  number: text('number').notNull(),
+  clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  counterparty: text('counterparty').notNull(),
+  type: text('type').notNull().default('receivable'), // receivable | payable
+  category: text('category').notNull().default('Services'),
+  amountUsd: doublePrecision('amount_usd').notNull(),
+  currency: text('currency').notNull().default('USD'),
+  status: text('status').notNull().default('sent'), // draft | sent | awaiting_approval | paid | overdue
+  dueDate: text('due_date').notNull().default(''),
+  issuedAt: timestamp('issued_at').defaultNow().notNull(),
+});
+
+export const budgets = pgTable('budgets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'cascade' }),
+  period: text('period').notNull().default('2026-Q4'),
+  allocatedUsd: doublePrecision('allocated_usd').notNull().default(0),
+  spentUsd: doublePrecision('spent_usd').notNull().default(0),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 20. HR — Human Administrators & Personnel (separate from AI Agents!)
+export const humanStaff = pgTable('human_staff', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  fullName: text('full_name').notNull(),
+  jobTitle: text('job_title').notNull(),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  email: text('email').notNull(),
+  role: text('role').notNull().default('admin'), // owner | admin | manager | viewer
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 21. Operations — Procurement & SOPs
+export const procurements = pgTable('procurements', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  supplier: text('supplier').notNull(),
+  itemDescription: text('item_description').notNull(),
+  amountUsd: doublePrecision('amount_usd').notNull().default(0),
+  status: text('status').notNull().default('pending_approval'), // requested | pending_approval | ordered | delivered
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const sops = pgTable('sops', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  category: text('category').notNull().default('Procedure'),
+  content: text('content').notNull(),
+  version: text('version').notNull().default('1.0'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 22. Automation Workflows & Execution Runs
+export const workflows = pgTable('workflows', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  triggerEvent: text('trigger_event').notNull(),
+  actionSummary: text('action_summary').notNull(),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  enabled: boolean('enabled').notNull().default(true),
+  approvalThresholdUsd: doublePrecision('approval_threshold_usd').notNull().default(1000),
+  executionsCount: integer('executions_count').notNull().default(0),
+  lastStatus: text('last_status').notNull().default('idle'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const workflowRuns = pgTable('workflow_runs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  workflowId: text('workflow_id')
+    .references(() => workflows.id, { onDelete: 'cascade' })
+    .notNull(),
+  status: text('status').notNull(), // succeeded | failed | pending
+  errorDetails: text('error_details'),
+  outputSummary: text('output_summary').notNull().default(''),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+  finishedAt: timestamp('finished_at'),
+});
+
+// 23. Integrations (honest status tracking)
+export const integrations = pgTable('integrations', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  category: text('category').notNull(), // ai_model | automation | accounting | social | storage | cache
+  endpointUrl: text('endpoint_url').notNull().default(''),
+  status: text('status').notNull().default('not_connected'), // not_connected | configured | error
+  note: text('note').notNull().default(''),
+  lastCheckedAt: timestamp('last_checked_at'),
+});
+
+// 24. Shared Knowledge, Objectives, Decisions, Notifications, Audit Logs
+export const knowledgeItems = pgTable('knowledge_items', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  scope: text('scope').notNull().default('Company Policies'),
+  category: text('category').notNull().default('policy'), // policy | sop | client_guide | technical | sales | finance | faq | brand | research
+  departmentIds: jsonb('department_ids').$type<string[]>().notNull().default([]),
+  summary: text('summary').notNull(),
+  content: text('content').notNull().default(''),
+  tags: jsonb('tags').$type<string[]>().notNull().default([]),
+  sourceType: text('source_type').notNull().default('manual'), // manual | upload | import | synced_sop | web_note
+  sourceRef: text('source_ref').notNull().default(''),
+  version: integer('version').notNull().default(1),
+  status: text('status').notNull().default('published'), // draft | published | archived
+  chunkCount: integer('chunk_count').notNull().default(0),
+  embeddingStatus: text('embedding_status').notNull().default('pending'), // pending | indexed_hybrid | indexed_lexical | error
+  embeddingModel: text('embedding_model').notNull().default(''),
+  lastIndexedAt: timestamp('last_indexed_at'),
+  authorId: text('author_id'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 25. Knowledge Chunks & Portable Vector Index (BM25 + Dense Cosine RRF)
+export const knowledgeChunks = pgTable('knowledge_chunks', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  documentId: text('document_id')
+    .references(() => knowledgeItems.id, { onDelete: 'cascade' })
+    .notNull(),
+  chunkIndex: integer('chunk_index').notNull(),
+  heading: text('heading').notNull().default(''),
+  content: text('content').notNull(),
+  scope: text('scope').notNull().default('Company Policies'),
+  tokenCount: integer('token_count').notNull().default(0),
+  contentHash: text('content_hash').notNull(),
+  embeddingJson: jsonb('embedding_json').$type<number[] | null>(),
+  embeddingModel: text('embedding_model').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 26. Multi-Provider Open-Source AI Registry (Gemini, Ollama, vLLM, LM Studio, LocalAI, OpenRouter, Groq, Together)
+export const aiProviders = pgTable('ai_providers', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  providerType: text('provider_type').notNull().default('ollama'), // gemini | ollama | openai_compatible | vllm | lm_studio | localai | groq | together | openrouter
+  baseUrl: text('base_url').notNull().default('env:OLLAMA_BASE_URL'),
+  chatModel: text('chat_model').notNull().default('llama3.2'),
+  embeddingModel: text('embedding_model').notNull().default('nomic-embed-text'),
+  apiKeyEnvVar: text('api_key_env_var').notNull().default(''), // server env var name ONLY, never raw secret
+  contextWindow: integer('context_window').notNull().default(8192),
+  isDefault: boolean('is_default').notNull().default(false),
+  status: text('status').notNull().default('not_connected'), // active | configured | not_connected | error
+  lastLatencyMs: integer('last_latency_ms'),
+  discoveredModels: jsonb('discovered_models').$type<string[]>().notNull().default([]),
+  notes: text('notes').notNull().default(''),
+  priorityOrder: integer('priority_order').notNull().default(100),
+  fallbackEnabled: boolean('fallback_enabled').notNull().default(true),
+  rerankEndpoint: text('rerank_endpoint').notNull().default(''),
+  rerankModel: text('rerank_model').notNull().default(''),
+  supportsVision: boolean('supports_vision').notNull().default(false),
+  supportsTools: boolean('supports_tools').notNull().default(true),
+  lastCheckedAt: timestamp('last_checked_at'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 27. RAG Query & Grounding Logs
+export const ragQueryLogs = pgTable('rag_query_logs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  query: text('query').notNull(),
+  providerId: text('provider_id'),
+  providerName: text('provider_name').notNull().default('Gemini'),
+  model: text('model').notNull().default(''),
+  retrievalMode: text('retrieval_mode').notNull().default('hybrid'), // hybrid | vector | bm25
+  chunksRetrieved: integer('chunks_retrieved').notNull().default(0),
+  citedDocIds: jsonb('cited_doc_ids').$type<string[]>().notNull().default([]),
+  topScore: doublePrecision('top_score'),
+  answer: text('answer').notNull().default(''),
+  latencyMs: integer('latency_ms').notNull().default(0),
+  status: text('status').notNull().default('succeeded'), // succeeded | failed
+  errorMessage: text('error_message'),
+  feedback: text('feedback'), // helpful | needs_work | null
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 28. Training, Evaluation & Fine-Tuning Dataset Pairs
+export const trainingExamples = pgTable('training_examples', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  agentId: text('agent_id').references(() => aiAgents.id, { onDelete: 'set null' }),
+  sourceDocId: text('source_doc_id').references(() => knowledgeItems.id, { onDelete: 'set null' }),
+  question: text('question').notNull(),
+  idealAnswer: text('ideal_answer').notNull(),
+  contextSnippet: text('context_snippet').notNull().default(''),
+  category: text('category').notNull().default('general'),
+  difficulty: text('difficulty').notNull().default('medium'), // easy | medium | hard
+  tags: jsonb('tags').$type<string[]>().notNull().default([]),
+  status: text('status').notNull().default('approved'), // approved | pending_review | rejected
+  lastEvalScore: doublePrecision('last_eval_score'),
+  lastEvalModel: text('last_eval_model'),
+  lastEvalOutput: text('last_eval_output'),
+  lastEvalAt: timestamp('last_eval_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const objectives = pgTable('objectives', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
+  directorId: text('director_id'),
+  targetDate: text('target_date').notNull().default(''),
+  progressPct: integer('progress_pct').notNull().default(0),
+  outcome: text('outcome').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const decisions = pgTable('decisions', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  source: text('source').notNull().default('Executive Review'),
+  responsibleAgentId: text('responsible_agent_id'),
+  approvalStatus: text('approval_status').notNull().default('approved'),
+  outcome: text('outcome').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const notifications = pgTable('notifications', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  body: text('body').notNull().default(''),
+  category: text('category').notNull().default('info'),
+  read: boolean('read').notNull().default(false),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const auditLogs = pgTable('audit_logs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  actorUid: text('actor_uid').notNull(),
+  actorName: text('actor_name').notNull(),
+  action: text('action').notNull(),
+  entityType: text('entity_type').notNull(),
+  entityId: text('entity_id').notNull(),
+  details: text('details').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 29. Native pgvector Embeddings Table (multi-dimension safe cosine search)
+export const knowledgeVectors = pgTable('knowledge_vectors', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  documentId: text('document_id')
+    .references(() => knowledgeItems.id, { onDelete: 'cascade' })
+    .notNull(),
+  chunkId: text('chunk_id')
+    .references(() => knowledgeChunks.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  scope: text('scope').notNull().default('Company Policies'),
+  dimensions: integer('dimensions').notNull(),
+  embeddingModel: text('embedding_model').notNull().default(''),
+  embedding: pgVector('embedding'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 30. Model Context Protocol (MCP) Server Registry
+export const mcpServers = pgTable('mcp_servers', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  endpointUrl: text('endpoint_url').notNull(),
+  authEnvVar: text('auth_env_var').notNull().default(''),
+  transport: text('transport').notNull().default('http_jsonrpc'), // http_jsonrpc | streamable_http
+  enabled: boolean('enabled').notNull().default(true),
+  allowedTools: jsonb('allowed_tools').$type<string[]>().notNull().default([]),
+  discoveredTools: jsonb('discovered_tools').$type<Array<{ name: string; description: string; inputSchema?: Record<string, unknown> }>>().notNull().default([]),
+  status: text('status').notNull().default('not_connected'),
+  lastLatencyMs: integer('last_latency_ms'),
+  lastCheckedAt: timestamp('last_checked_at'),
+  notes: text('notes').notNull().default(''),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 31. Durable Background Scheduler & Job Queue
+export const scheduledJobs = pgTable('scheduled_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  jobType: text('job_type').notNull().default('workflow_rule_sweep'), // executive_briefing | overdue_invoice_scan | knowledge_sync_sops | workflow_rule_sweep | rag_eval_health | webhook_dispatch
+  intervalMinutes: integer('interval_minutes').notNull().default(60),
+  enabled: boolean('enabled').notNull().default(true),
+  maxRetries: integer('max_retries').notNull().default(3),
+  retryCount: integer('retry_count').notNull().default(0),
+  status: text('status').notNull().default('idle'), // idle | running | succeeded | failed | dead_letter
+  lastRunAt: timestamp('last_run_at'),
+  nextRunAt: timestamp('next_run_at'),
+  lastSummary: text('last_summary').notNull().default(''),
+  lastError: text('last_error'),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const jobRuns = pgTable('job_runs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  jobId: text('job_id')
+    .references(() => scheduledJobs.id, { onDelete: 'cascade' })
+    .notNull(),
+  status: text('status').notNull(), // succeeded | failed
+  attempt: integer('attempt').notNull().default(1),
+  latencyMs: integer('latency_ms').notNull().default(0),
+  outputSummary: text('output_summary').notNull().default(''),
+  errorMessage: text('error_message'),
+  startedAt: timestamp('started_at').defaultNow().notNull(),
+  finishedAt: timestamp('finished_at'),
+});
+
+// 32. Two-Way Outbound & Inbound Webhooks
+export const webhookEndpoints = pgTable('webhook_endpoints', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  direction: text('direction').notNull().default('outbound'), // outbound | inbound
+  url: text('url').notNull().default(''),
+  events: jsonb('events').$type<string[]>().notNull().default([]),
+  signingKeyEnvVar: text('signing_key_env_var').notNull().default('WEBHOOK_SIGNING_SECRET'),
+  enabled: boolean('enabled').notNull().default(true),
+  lastStatus: text('last_status').notNull().default('idle'),
+  lastTriggeredAt: timestamp('last_triggered_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const webhookDeliveries = pgTable('webhook_deliveries', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  endpointId: text('endpoint_id')
+    .references(() => webhookEndpoints.id, { onDelete: 'cascade' })
+    .notNull(),
+  eventType: text('event_type').notNull(),
+  direction: text('direction').notNull().default('outbound'),
+  statusCode: integer('status_code'),
+  ok: boolean('ok').notNull().default(false),
+  payloadSummary: text('payload_summary').notNull().default(''),
+  responseBody: text('response_body').notNull().default(''),
+  attempt: integer('attempt').notNull().default(1),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 33. Team RBAC & Enterprise IAM
+export const workspaceMembers = pgTable('workspace_members', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  email: text('email').notNull(),
+  uid: text('uid'),
+  displayName: text('display_name').notNull().default(''),
+  role: text('role').notNull().default('viewer'), // owner | admin | cfo | manager | editor | viewer
+  departmentIds: jsonb('department_ids').$type<string[]>().notNull().default([]),
+  status: text('status').notNull().default('invited'), // invited | active | suspended
+  mfaRequired: boolean('mfa_required').notNull().default(false),
+  invitedByUid: text('invited_by_uid'),
+  lastActiveAt: timestamp('last_active_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 34. Fine-Tuning, LoRA Adapter & Model Promotion Registry
+export const trainingJobs = pgTable('training_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  name: text('name').notNull(),
+  baseModel: text('base_model').notNull().default('llama3.2'),
+  providerType: text('provider_type').notNull().default('ollama'),
+  method: text('method').notNull().default('ollama_modelfile'), // ollama_modelfile | lora | qlora | dpo | prompt_tuning
+  datasetCount: integer('dataset_count').notNull().default(0),
+  epochs: integer('epochs').notNull().default(3),
+  learningRate: doublePrecision('learning_rate').notNull().default(0.0002),
+  loraRank: integer('lora_rank').notNull().default(16),
+  status: text('status').notNull().default('draft'), // draft | queued | evaluating | promoted | failed | rolled_back
+  evalScorePct: doublePrecision('eval_score_pct'),
+  baselineScorePct: doublePrecision('baseline_score_pct'),
+  adapterRef: text('adapter_ref').notNull().default(''),
+  configYaml: text('config_yaml').notNull().default(''),
+  notes: text('notes').notNull().default(''),
+  promotedAt: timestamp('promoted_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 35. Multimodal Studio Assets (Images, TTS Audio, Transcripts, Vision OCR Extracts)
+export const mediaAssets = pgTable('media_assets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  title: text('title').notNull(),
+  mediaType: text('media_type').notNull().default('ocr_extract'), // image | audio_tts | transcript | ocr_extract | video_plan
+  provider: text('provider').notNull().default('gemini'),
+  model: text('model').notNull().default(''),
+  prompt: text('prompt').notNull().default(''),
+  mimeType: text('mime_type').notNull().default(''),
+  contentUrl: text('content_url').notNull().default(''),
+  extractedText: text('extracted_text').notNull().default(''),
+  structuredJson: jsonb('structured_json').$type<Record<string, unknown> | null>(),
+  linkedEntityType: text('linked_entity_type'),
+  linkedEntityId: text('linked_entity_id'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 36. Workspace Security Guardrails & AI Policy
+export const workspaceGuardrails = pgTable('workspace_guardrails', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  piiRedactionEnabled: boolean('pii_redaction_enabled').notNull().default(true),
+  promptFirewallEnabled: boolean('prompt_firewall_enabled').notNull().default(true),
+  defaultMonthlyAgentCapUsd: doublePrecision('default_monthly_agent_cap_usd').notNull().default(25),
+  logRetentionDays: integer('log_retention_days').notNull().default(90),
+  allowExternalWebSearch: boolean('allow_external_web_search').notNull().default(true),
+  allowMcpTools: boolean('allow_mcp_tools').notNull().default(true),
+  requireApprovalOnMutations: boolean('require_approval_on_mutations').notNull().default(true),
+  autoRoutingEnabled: boolean('auto_routing_enabled').notNull().default(true),
+  rerankingEnabled: boolean('reranking_enabled').notNull().default(true),
+  hydeEnabled: boolean('hyde_enabled').notNull().default(false),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 37. Local Username/Email + Password Accounts (optional alongside Google Sign-In)
+export const localAuthAccounts = pgTable('local_auth_accounts', {
+  id: text('id').primaryKey(),
+  uid: text('uid')
+    .references(() => users.uid, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  email: text('email').notNull().unique(),
+  username: text('username').notNull().unique(),
+  displayName: text('display_name').notNull().default('Platform Owner'),
+  role: text('role').notNull().default('owner'), // owner | admin | manager | viewer
+  passwordHash: text('password_hash').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  lastLoginAt: timestamp('last_login_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 38. Server-Side Local Auth Sessions (stores SHA-256 hash of opaque Bearer token)
+export const localAuthSessions = pgTable('local_auth_sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  uid: text('uid')
+    .references(() => users.uid, { onDelete: 'cascade' })
+    .notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

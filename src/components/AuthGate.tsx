@@ -1,0 +1,335 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Lock,
+  ShieldCheck,
+  ArrowRight,
+  Layers,
+  Database,
+  Bot,
+  Mail,
+  Eye,
+  EyeOff,
+  UserPlus,
+} from 'lucide-react';
+import { setLocalSession, signInWithGoogle, type LocalSessionUser } from '../lib/firebase.ts';
+import { EarthHorizonGraphic, MultiverseLogo } from './MultiverseBranding.tsx';
+
+export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  // First-run owner claim state (only displayed if DB has zero local accounts)
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [setupDisplayName, setSetupDisplayName] = useState('');
+  const [setupUsername, setSetupUsername] = useState('');
+  const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
+  const [googleSigningIn, setGoogleSigningIn] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/config')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((cfg) => {
+        if (active && cfg && typeof cfg.setupRequired === 'boolean') {
+          setSetupRequired(cfg.setupRequired);
+        }
+      })
+      .catch(() => {
+        // Keep standard login form visible if config probe fails
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+
+    if (!identifier.trim() || !password) {
+      setLocalError('Please enter your email or username and password.');
+      return;
+    }
+
+    if (setupRequired) {
+      if (password.length < 8) {
+        setLocalError('Password must be at least 8 characters.');
+        return;
+      }
+      if (password !== setupConfirmPassword) {
+        setLocalError('Passwords do not match.');
+        return;
+      }
+    }
+
+    setSubmitting(true);
+    try {
+      const endpoint = setupRequired ? '/api/auth/setup' : '/api/auth/login';
+      const payload = setupRequired
+        ? {
+            email: identifier.trim(),
+            username: setupUsername.trim() || identifier.trim().split('@')[0],
+            displayName: setupDisplayName.trim() || 'Platform Owner',
+            password,
+          }
+        : {
+            identifier: identifier.trim(),
+            password,
+          };
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body?.error || 'Unable to sign in. Please check your credentials.');
+      }
+
+      if (!body?.token || !body?.user) {
+        throw new Error('Authentication server returned an invalid session response.');
+      }
+
+      setLocalSession(body.token as string, body.user as LocalSessionUser);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Sign-in failed. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setGoogleSigningIn(true);
+    setLocalError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.';
+      setLocalError(msg);
+    } finally {
+      setGoogleSigningIn(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen cockpit-bg flex items-center justify-center p-6 relative overflow-hidden">
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-slate-700/50 bg-[#0b1220]/90 backdrop-blur-xl shadow-2xl overflow-hidden">
+        {/* Left Brand Panel */}
+        <div className="order-2 lg:order-1 lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between relative border-t lg:border-t-0 lg:border-r border-slate-800/80">
+          <div>
+            <div className="flex items-center gap-3">
+              <MultiverseLogo className="h-10 w-10" />
+              <div>
+                <h1 className="font-display text-xl font-bold tracking-tight text-white">
+                  MULTIVERSE <span className="text-orange-400">ADVANCE</span>
+                </h1>
+                <p className="text-xs text-slate-400">AI Business Operating System (BOS)</p>
+              </div>
+            </div>
+
+            <h2 className="mt-8 font-display text-3xl sm:text-4xl font-bold leading-tight text-white">
+              One Operating System for Your <span className="text-orange-400">AI-Operated Company</span>.
+            </h2>
+            <p className="mt-4 text-sm text-slate-300 leading-relaxed max-w-lg">
+              Manage 18 integrated departments, hierarchical AI employees powered by Gemini or self-hosted open-source AI
+              (Ollama, vLLM, OpenAI-compatible), Hybrid RAG knowledge, controlled human approvals, and a balanced PostgreSQL double-entry ledger inside one secure workspace.
+            </p>
+
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
+                <Layers className="h-4 w-4 text-orange-400 mb-2" />
+                <div className="text-xs font-semibold text-white">18 Departments</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Executive to Security & Risk</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
+                <Bot className="h-4 w-4 text-purple-400 mb-2" />
+                <div className="text-xs font-semibold text-white">Controlled Autonomy</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Human sign-off on spend & contracts</div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
+                <Database className="h-4 w-4 text-sky-400 mb-2" />
+                <div className="text-xs font-semibold text-white">PostgreSQL Ledger</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Real SQL records & audit trails</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="h-6" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 overflow-hidden opacity-85">
+            <EarthHorizonGraphic className="w-full h-full" />
+          </div>
+        </div>
+
+        {/* Right Sign-In Panel */}
+        <div className="order-1 lg:order-2 lg:col-span-5 p-8 sm:p-10 flex flex-col justify-center bg-[#070b15]/85">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-400 mb-3">
+            <ShieldCheck className="h-4 w-4" />
+            {setupRequired ? 'First-Run Owner Setup' : 'Protected Workspace Access'}
+          </div>
+          <h3 className="font-display text-2xl font-bold text-white">
+            {setupRequired ? 'Create Owner Account' : 'Sign in to Command Center'}
+          </h3>
+          <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
+            {setupRequired
+              ? 'Claim the initial platform owner account to unlock your PostgreSQL-backed command center.'
+              : 'Enter your username or email and password to access your workspace.'}
+          </p>
+
+          {(localError || errorMessage) && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-300"
+            >
+              {localError || errorMessage}
+            </div>
+          )}
+
+          <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-3.5" noValidate>
+            {setupRequired && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label htmlFor="setup-name" className="block text-[11px] font-medium text-slate-300 mb-1">
+                    Full Name
+                  </label>
+                  <input
+                    id="setup-name"
+                    type="text"
+                    value={setupDisplayName}
+                    onChange={(e) => setSetupDisplayName(e.target.value)}
+                    placeholder="Owner Name"
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="setup-username" className="block text-[11px] font-medium text-slate-300 mb-1">
+                    Username
+                  </label>
+                  <input
+                    id="setup-username"
+                    type="text"
+                    value={setupUsername}
+                    onChange={(e) => setSetupUsername(e.target.value)}
+                    placeholder="owner"
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="login-identifier" className="block text-[11px] font-medium text-slate-300 mb-1">
+                {setupRequired ? 'Owner Email' : 'Email or Username'}
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <input
+                  id="login-identifier"
+                  name="identifier"
+                  type="text"
+                  autoComplete={setupRequired ? 'email' : 'username'}
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder={setupRequired ? 'you@company.com' : 'Email or username'}
+                  required
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/40 focus:outline-none transition-colors"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="login-password" className="block text-[11px] font-medium text-slate-300 mb-1">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={setupRequired ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  required
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] pl-9 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/40 focus:outline-none transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-300 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+
+            {setupRequired && (
+              <div>
+                <label htmlFor="setup-confirm" className="block text-[11px] font-medium text-slate-300 mb-1">
+                  Confirm Password
+                </label>
+                <input
+                  id="setup-confirm"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={setupConfirmPassword}
+                  onChange={(e) => setSetupConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  required
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting || googleSigningIn}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 disabled:opacity-60 text-white font-semibold text-sm py-2.5 px-4 transition-all shadow-lg shadow-orange-500/20 cursor-pointer"
+            >
+              {setupRequired ? <UserPlus className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+              {submitting
+                ? setupRequired
+                  ? 'Creating Owner Account…'
+                  : 'Signing In…'
+                : setupRequired
+                  ? 'Create Owner Account'
+                  : 'Sign In'}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
+
+          <div className="my-4 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-800" />
+            <span className="text-[11px] uppercase tracking-wider text-slate-500">or optional</span>
+            <div className="h-px flex-1 bg-slate-800" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={googleSigningIn || submitting}
+            className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-[#0f172a]/80 hover:bg-slate-800/90 hover:border-slate-600 disabled:opacity-60 text-slate-200 font-medium text-xs py-2.5 px-4 transition-colors cursor-pointer"
+          >
+            <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#EA4335"
+                d="M12 10.2v3.9h5.5c-.2 1.2-1.4 3.6-5.5 3.6-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.1 14.6 2 12 2 6.5 2 2 6.5 2 12s4.5 10 10 10c5.8 0 9.6-4.1 9.6-9.8 0-.7-.1-1.3-.2-2H12z"
+              />
+            </svg>
+            {googleSigningIn ? 'Opening Google Sign-In…' : 'Continue with Google'}
+          </button>
+
+          <p className="mt-4 text-[11px] text-slate-500 leading-relaxed">
+            Passwords are hashed server-side with salted scrypt. Sessions stay verified in PostgreSQL with full workspace isolation.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

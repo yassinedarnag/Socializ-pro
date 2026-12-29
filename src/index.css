@@ -1,0 +1,86 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    /* Light Mode Tokens */
+    --bg-canvas: #f2f5fa;
+    --bg-sidebar: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-elevated: #f8fafc;
+    --border-subtle: rgba(15, 23, 42, 0.09);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #64748b;
+  }
+
+  .dark {
+    /* Dark Obsidian Cockpit Tokens (matched to SOCIALIZ reference) */
+    --bg-canvas: #050811;
+    --bg-sidebar: #070b15;
+    --bg-card: #0c1322;
+    --bg-card-elevated: #10192c;
+    --border-subtle: rgba(148, 163, 184, 0.14);
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+  }
+
+  html,
+  body {
+    font-family: var(--font-body);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Signature luminous card accent border used on top KPI cards in SOCIALIZ design */
+.kpi-chamfer {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Ambient top-horizon orange beam behind top bar (dark mode only) */
+.dark .cockpit-bg {
+  background-color: #050811;
+  background-image:
+    radial-gradient(ellipse 46% 18% at 38% 0%, rgba(249, 115, 22, 0.22), transparent 72%),
+    radial-gradient(ellipse 38% 22% at 88% 0%, rgba(59, 130, 246, 0.12), transparent 72%),
+    radial-gradient(ellipse 30% 25% at 15% 100%, rgba(168, 85, 247, 0.08), transparent 70%);
+}
+
+.cockpit-bg {
+  background-color: #f2f5fa;
+  background-image: radial-gradient(ellipse 45% 20% at 40% 0%, rgba(249, 115, 22, 0.08), transparent 70%);
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.4);
+}

@@ -1,0 +1,1583 @@
+{
+  "version": "2.0.0",
+  "activeWorkspaceId": "ws-socializ-hq",
+  "workspaces": [
+    {
+      "id": "ws-socializ-hq",
+      "name": "SOCIALIZ HQ",
+      "slug": "socializ-hq",
+      "type": "internal_agency",
+      "industry": "AI-Powered Agency & OS",
+      "plan": "Enterprise OS",
+      "monthlyFee": 0,
+      "status": "active",
+      "ownerName": "Yassine",
+      "ownerEmail": "yassinedarnag@gmail.com",
+      "createdAt": "2026-01-12T09:00:00Z",
+      "totalClientCountBaseline": 42,
+      "publishedPostsBaseline": 1245,
+      "revenueBaseline": 22330,
+      "expensesBaseline": 16580,
+      "totalAgentSeats": 142
+    },
+    {
+      "id": "ws-atlas-tenant",
+      "name": "Atlas Hospitality Group",
+      "slug": "atlas-hospitality",
+      "type": "saas_tenant",
+      "industry": "Luxury Hospitality",
+      "plan": "Growth Agency",
+      "monthlyFee": 2950,
+      "status": "active",
+      "ownerName": "Salma Benali",
+      "ownerEmail": "salma@atlashospitality.example",
+      "createdAt": "2026-10-03T11:30:00Z",
+      "totalClientCountBaseline": 5,
+      "publishedPostsBaseline": 284,
+      "revenueBaseline": 8400,
+      "expensesBaseline": 4120,
+      "totalAgentSeats": 18
+    }
+  ],
+  "departments": [
+    {
+      "id": "dept-marketing",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Marketing",
+      "shortName": "Marketing",
+      "directorAgentId": "agt-dir-marketing",
+      "color": "orange",
+      "icon": "megaphone",
+      "mission": "Plan multi-channel acquisition funnels, brand positioning, and paid media pacing.",
+      "responsibilities": [
+        "Campaign strategy",
+        "Budget pacing",
+        "Attribution reviews",
+        "Launch briefs"
+      ],
+      "monthlyTargetLabel": "$120K pipeline generated",
+      "monthlyBudget": 8500,
+      "baseEfficiency": 98,
+      "seatCount": 16,
+      "sparkline": [
+        84,
+        88,
+        91,
+        90,
+        95,
+        96,
+        98
+      ]
+    },
+    {
+      "id": "dept-social",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Social Media",
+      "shortName": "Social Media",
+      "directorAgentId": "agt-dir-social",
+      "color": "purple",
+      "icon": "share",
+      "mission": "Schedule, localize, publish, and engage across client social channels daily.",
+      "responsibilities": [
+        "Editorial calendars",
+        "Platform formatting",
+        "Comment triage",
+        "Trend tracking"
+      ],
+      "monthlyTargetLabel": "1,300 posts published",
+      "monthlyBudget": 4200,
+      "baseEfficiency": 96,
+      "seatCount": 18,
+      "sparkline": [
+        78,
+        84,
+        86,
+        89,
+        91,
+        94,
+        96
+      ]
+    },
+    {
+      "id": "dept-content",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Content",
+      "shortName": "Content",
+      "directorAgentId": "agt-dir-content",
+      "color": "blue",
+      "icon": "file",
+      "mission": "Produce long-form thought leadership, client scripts, case studies, and SEO assets.",
+      "responsibilities": [
+        "Copywriting",
+        "Video scripts",
+        "SEO briefs",
+        "Brand voice QA"
+      ],
+      "monthlyTargetLabel": "95% first-pass approval",
+      "monthlyBudget": 5100,
+      "baseEfficiency": 95,
+      "seatCount": 15,
+      "sparkline": [
+        82,
+        85,
+        84,
+        90,
+        92,
+        93,
+        95
+      ]
+    },
+    {
+      "id": "dept-sales",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Sales",
+      "shortName": "Sales",
+      "directorAgentId": "agt-dir-sales",
+      "color": "green",
+      "icon": "trending",
+      "mission": "Qualify inbound leads, prepare client proposals, and manage SaaS tenant upgrades.",
+      "responsibilities": [
+        "Outbound qualification",
+        "Proposal drafting",
+        "Renewal reminders",
+        "CRM hygiene"
+      ],
+      "monthlyTargetLabel": "8 new retainers / month",
+      "monthlyBudget": 4800,
+      "baseEfficiency": 97,
+      "seatCount": 14,
+      "sparkline": [
+        85,
+        89,
+        90,
+        94,
+        93,
+        96,
+        97
+      ]
+    },
+    {
+      "id": "dept-finance",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Finance",
+      "shortName": "Finance",
+      "directorAgentId": "agt-cfo",
+      "color": "orange",
+      "icon": "wallet",
+      "mission": "Track invoices, monitor shared model compute spend, and enforce payout controls.",
+      "responsibilities": [
+        "Invoice reconciliation",
+        "Cost-per-task tracking",
+        "Margin forecasting",
+        "Payment gating"
+      ],
+      "monthlyTargetLabel": "25%+ net profit margin",
+      "monthlyBudget": 3900,
+      "baseEfficiency": 93,
+      "seatCount": 10,
+      "sparkline": [
+        79,
+        82,
+        85,
+        88,
+        86,
+        91,
+        93
+      ]
+    },
+    {
+      "id": "dept-operations",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Operations",
+      "shortName": "Operations",
+      "directorAgentId": "agt-dir-ops",
+      "color": "cyan",
+      "icon": "cog",
+      "mission": "Coordinate inter-department handoffs, SLAs, retry queues, and incident recovery.",
+      "responsibilities": [
+        "SLA monitoring",
+        "Failure escalation",
+        "Process SOPs",
+        "Workflow audits"
+      ],
+      "monthlyTargetLabel": "<2% task failure rate",
+      "monthlyBudget": 3600,
+      "baseEfficiency": 94,
+      "seatCount": 14,
+      "sparkline": [
+        80,
+        82,
+        86,
+        87,
+        90,
+        92,
+        94
+      ]
+    },
+    {
+      "id": "dept-hr",
+      "workspaceId": "ws-socializ-hq",
+      "name": "HR",
+      "shortName": "HR",
+      "directorAgentId": "agt-dir-hr",
+      "color": "purple",
+      "icon": "users",
+      "mission": "Provision new AI employee profiles, tune instructions, and monitor workload capacity.",
+      "responsibilities": [
+        "Agent onboarding",
+        "Role charters",
+        "Capacity balancing",
+        "Performance reviews"
+      ],
+      "monthlyTargetLabel": "90% utilization ceiling",
+      "monthlyBudget": 2400,
+      "baseEfficiency": 92,
+      "seatCount": 9,
+      "sparkline": [
+        76,
+        81,
+        84,
+        83,
+        87,
+        90,
+        92
+      ]
+    },
+    {
+      "id": "dept-creative",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Creative Studio",
+      "shortName": "Creative Studio",
+      "directorAgentId": "agt-cmo",
+      "color": "orange",
+      "icon": "palette",
+      "mission": "Design visual concepts, ad creative angles, storyboards, and brand direction.",
+      "responsibilities": [
+        "Campaign concepts",
+        "Art direction",
+        "Ad variations",
+        "Brand kits"
+      ],
+      "monthlyTargetLabel": "180 creative briefs",
+      "monthlyBudget": 5400,
+      "baseEfficiency": 96,
+      "seatCount": 16,
+      "sparkline": [
+        86,
+        88,
+        90,
+        91,
+        94,
+        95,
+        96
+      ]
+    },
+    {
+      "id": "dept-cs",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Customer Success",
+      "shortName": "Customer Success",
+      "directorAgentId": "agt-dir-sales",
+      "color": "green",
+      "icon": "heart",
+      "mission": "Onboard paying agency clients and SaaS tenants while driving renewal health.",
+      "responsibilities": [
+        "Tenant onboarding",
+        "Monthly QBRs",
+        "Risk alerts",
+        "Expansion playbooks"
+      ],
+      "monthlyTargetLabel": "98% client retention",
+      "monthlyBudget": 3800,
+      "baseEfficiency": 95,
+      "seatCount": 14,
+      "sparkline": [
+        83,
+        86,
+        88,
+        90,
+        92,
+        94,
+        95
+      ]
+    },
+    {
+      "id": "dept-tech",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Tech & IT",
+      "shortName": "Tech & IT",
+      "directorAgentId": "agt-cto",
+      "color": "blue",
+      "icon": "monitor",
+      "mission": "Maintain shared model routing, tool permissions, security guardrails, and uptime.",
+      "responsibilities": [
+        "Model routing",
+        "Tool sandboxing",
+        "Error telemetry",
+        "Multi-tenant isolation"
+      ],
+      "monthlyTargetLabel": "99.9% platform uptime",
+      "monthlyBudget": 6200,
+      "baseEfficiency": 97,
+      "seatCount": 16,
+      "sparkline": [
+        91,
+        92,
+        94,
+        93,
+        95,
+        96,
+        97
+      ]
+    },
+    {
+      "id": "dept-atlas-growth",
+      "workspaceId": "ws-atlas-tenant",
+      "name": "Guest Marketing",
+      "shortName": "Guest Mktg",
+      "directorAgentId": "agt-atlas-dir",
+      "color": "orange",
+      "icon": "megaphone",
+      "mission": "Drive direct room bookings and seasonal hospitality campaigns.",
+      "responsibilities": [
+        "Booking promos",
+        "Email flows",
+        "Social stories"
+      ],
+      "monthlyTargetLabel": "22% direct booking lift",
+      "monthlyBudget": 4000,
+      "baseEfficiency": 94,
+      "seatCount": 18,
+      "sparkline": [
+        82,
+        85,
+        87,
+        90,
+        91,
+        93,
+        94
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "id": "agt-ceo",
+      "workspaceId": "ws-socializ-hq",
+      "name": "AI CEO",
+      "shortTitle": "AI CEO",
+      "role": "Chief Executive Orchestrator",
+      "tier": "executive",
+      "departmentId": "dept-operations",
+      "managerId": null,
+      "model": "gemini-4-hydrogen",
+      "thinkingLevel": "medium",
+      "autonomyLevel": "supervised",
+      "status": "active",
+      "instructions": "Synthesize cross-department performance, surface risks to the human founder, coordinate executive directors, and never bypass approval gates for spend or contracts.",
+      "objectives": [
+        "Maintain >25% net profit margin across agency and SaaS tiers",
+        "Keep pending executive approvals resolved within 4 business hours",
+        "Ensure every active client receives verifiable weekly outputs"
+      ],
+      "toolPermissions": [
+        "read_crm",
+        "read_finance",
+        "assign_tasks",
+        "access_knowledge",
+        "manage_hr"
+      ],
+      "knowledgeScopes": [
+        "Company Strategy",
+        "Client Portfolio",
+        "Financial Ledger",
+        "Governance Policy"
+      ],
+      "memoryNotes": [
+        "Human CEO is Yassine based in Casablanca.",
+        "Dual business model: AI agency retainers + SaaS workforce workspaces."
+      ],
+      "avatarSeed": "ceo",
+      "accentColor": "orange",
+      "reportingCadence": "Realtime",
+      "costPerRunUsd": 0.008,
+      "historicalCompleted": 312,
+      "historicalFailed": 3,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-cmo",
+      "workspaceId": "ws-socializ-hq",
+      "name": "AI CMO",
+      "shortTitle": "AI CMO",
+      "role": "Chief Marketing Officer",
+      "tier": "executive",
+      "departmentId": "dept-marketing",
+      "managerId": "agt-ceo",
+      "model": "gemini-helium",
+      "thinkingLevel": "low",
+      "autonomyLevel": "autonomous",
+      "status": "working",
+      "instructions": "Lead brand strategy, paid media pacing, and creative direction for agency clients and SOCIALIZ SaaS growth.",
+      "objectives": [
+        "Achieve 3.8x blended ROAS",
+        "Deliver 180 creative concepts monthly"
+      ],
+      "toolPermissions": [
+        "read_crm",
+        "draft_content",
+        "manage_campaigns",
+        "assign_tasks",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Client Portfolio",
+        "Brand Voices",
+        "Campaign Benchmarks"
+      ],
+      "memoryNotes": [
+        "Luxury Hotels Group prefers minimalist editorial tone."
+      ],
+      "avatarSeed": "cmo",
+      "accentColor": "pink",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.005,
+      "historicalCompleted": 268,
+      "historicalFailed": 4,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-cfo",
+      "workspaceId": "ws-socializ-hq",
+      "name": "AI CFO",
+      "shortTitle": "AI CFO",
+      "role": "Chief Financial Officer",
+      "tier": "executive",
+      "departmentId": "dept-finance",
+      "managerId": "agt-ceo",
+      "model": "gemini-4-hydrogen",
+      "thinkingLevel": "medium",
+      "autonomyLevel": "approval_required",
+      "status": "active",
+      "instructions": "Audit every client invoice, shared model compute cost, and vendor payment. Require human CEO approval before releasing funds.",
+      "objectives": [
+        "Zero unapproved disbursements",
+        "Track compute cost per completed task"
+      ],
+      "toolPermissions": [
+        "read_finance",
+        "propose_payment",
+        "read_crm",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Financial Ledger",
+        "Governance Policy",
+        "Client Contracts"
+      ],
+      "memoryNotes": [
+        "Payment releases over $1,000 require explicit executive signature."
+      ],
+      "avatarSeed": "cfo",
+      "accentColor": "green",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.007,
+      "historicalCompleted": 189,
+      "historicalFailed": 2,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-cto",
+      "workspaceId": "ws-socializ-hq",
+      "name": "AI CTO",
+      "shortTitle": "AI CTO",
+      "role": "Chief Technology Officer",
+      "tier": "executive",
+      "departmentId": "dept-tech",
+      "managerId": "agt-ceo",
+      "model": "gemini-4-hydrogen",
+      "thinkingLevel": "high",
+      "autonomyLevel": "autonomous",
+      "status": "working",
+      "instructions": "Oversee shared Gemini model routing, agent tool permission boundaries, tenant data isolation, and failure recovery pipelines.",
+      "objectives": [
+        "Route simple tasks to flash-lite to cut compute by 35%",
+        "Maintain <2% error rate"
+      ],
+      "toolPermissions": [
+        "assign_tasks",
+        "access_knowledge",
+        "read_finance"
+      ],
+      "knowledgeScopes": [
+        "System Architecture",
+        "Governance Policy"
+      ],
+      "memoryNotes": [
+        "One shared model fleet powers all specialized agent identities."
+      ],
+      "avatarSeed": "cto",
+      "accentColor": "blue",
+      "reportingCadence": "Realtime",
+      "costPerRunUsd": 0.009,
+      "historicalCompleted": 221,
+      "historicalFailed": 5,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-dir-marketing",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Nadia Mansouri",
+      "shortTitle": "Marketing Dir.",
+      "role": "Director of Marketing",
+      "tier": "director",
+      "departmentId": "dept-marketing",
+      "managerId": "agt-cmo",
+      "model": "gemini-helium",
+      "thinkingLevel": "low",
+      "autonomyLevel": "supervised",
+      "status": "working",
+      "instructions": "Design campaign briefs, optimize audience targeting, and route spend approvals above department threshold.",
+      "objectives": [
+        "Hit 120K pipeline target",
+        "Keep CAC below $380"
+      ],
+      "toolPermissions": [
+        "read_crm",
+        "manage_campaigns",
+        "draft_content",
+        "assign_tasks",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Campaign Benchmarks",
+        "Client Portfolio"
+      ],
+      "memoryNotes": [
+        "Currently preparing Q1 hospitality campaign proposal for Luxury Hotels Group."
+      ],
+      "avatarSeed": "mkt-dir",
+      "accentColor": "orange",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.004,
+      "historicalCompleted": 164,
+      "historicalFailed": 2,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-dir-social",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Karim Tazi",
+      "shortTitle": "Social Media Dir.",
+      "role": "Director of Social Media",
+      "tier": "director",
+      "departmentId": "dept-social",
+      "managerId": "agt-cmo",
+      "model": "gemini-3.5-flash-lite",
+      "thinkingLevel": "minimal",
+      "autonomyLevel": "autonomous",
+      "status": "working",
+      "instructions": "Manage daily publishing calendars, adapt hooks per platform, and escalate reputation-sensitive replies.",
+      "objectives": [
+        "Publish 40+ verified client posts per day",
+        "Maintain >4.5% engagement rate"
+      ],
+      "toolPermissions": [
+        "draft_content",
+        "publish_social",
+        "read_crm",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Brand Voices",
+        "Client Portfolio"
+      ],
+      "memoryNotes": [
+        "@socializ_official posts perform best between 10:00 and 14:00 GMT+1."
+      ],
+      "avatarSeed": "soc-dir",
+      "accentColor": "purple",
+      "reportingCadence": "Hourly",
+      "costPerRunUsd": 0.002,
+      "historicalCompleted": 418,
+      "historicalFailed": 6,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-dir-content",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Leila Chraibi",
+      "shortTitle": "Content Dir.",
+      "role": "Director of Content",
+      "tier": "director",
+      "departmentId": "dept-content",
+      "managerId": "agt-cmo",
+      "model": "gemini-helium",
+      "thinkingLevel": "medium",
+      "autonomyLevel": "autonomous",
+      "status": "active",
+      "instructions": "Write high-converting editorial copy, case studies, newsletters, and scripts tailored to each client voice guide.",
+      "objectives": [
+        "Zero brand-voice violations",
+        "Deliver drafts within 2 hours of intake"
+      ],
+      "toolPermissions": [
+        "draft_content",
+        "read_crm",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Brand Voices",
+        "Company Strategy",
+        "Client Portfolio"
+      ],
+      "memoryNotes": [
+        "Uses evidence-backed metrics in B2B case studies."
+      ],
+      "avatarSeed": "cnt-dir",
+      "accentColor": "blue",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.004,
+      "historicalCompleted": 294,
+      "historicalFailed": 3,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-dir-sales",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Omar El Idrissi",
+      "shortTitle": "Sales Dir.",
+      "role": "Director of Sales & CS",
+      "tier": "director",
+      "departmentId": "dept-sales",
+      "managerId": "agt-ceo",
+      "model": "gemini-helium",
+      "thinkingLevel": "low",
+      "autonomyLevel": "supervised",
+      "status": "working",
+      "instructions": "Convert qualified agency leads, draft renewal proposals, and run external customer SaaS onboarding.",
+      "objectives": [
+        "Close 8 retainers/month",
+        "Onboard SaaS tenants in under 24h"
+      ],
+      "toolPermissions": [
+        "read_crm",
+        "draft_content",
+        "assign_tasks",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Client Portfolio",
+        "Client Contracts",
+        "Company Strategy"
+      ],
+      "memoryNotes": [
+        "Client #CL-1042 renewal awaiting executive approval."
+      ],
+      "avatarSeed": "sls-dir",
+      "accentColor": "green",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.004,
+      "historicalCompleted": 142,
+      "historicalFailed": 2,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-dir-ops",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Sonia Berrada",
+      "shortTitle": "Ops Dir.",
+      "role": "Director of Operations",
+      "tier": "director",
+      "departmentId": "dept-operations",
+      "managerId": "agt-ceo",
+      "model": "gemini-3.5-flash-lite",
+      "thinkingLevel": "low",
+      "autonomyLevel": "autonomous",
+      "status": "working",
+      "instructions": "Monitor task queues, catch failed executions, reroute workloads, and enforce SLA checkpoints across departments.",
+      "objectives": [
+        "Resolve failed tasks within 30 minutes",
+        "Keep cross-dept handoffs under 10 minutes"
+      ],
+      "toolPermissions": [
+        "assign_tasks",
+        "access_knowledge",
+        "read_crm"
+      ],
+      "knowledgeScopes": [
+        "Governance Policy",
+        "System Architecture"
+      ],
+      "memoryNotes": [
+        "Automatically escalates repeated retry failures to AI CTO."
+      ],
+      "avatarSeed": "ops-dir",
+      "accentColor": "cyan",
+      "reportingCadence": "Realtime",
+      "costPerRunUsd": 0.002,
+      "historicalCompleted": 376,
+      "historicalFailed": 4,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-dir-hr",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Hajar Benjelloun",
+      "shortTitle": "HR Dir.",
+      "role": "Director of AI Workforce HR",
+      "tier": "director",
+      "departmentId": "dept-hr",
+      "managerId": "agt-ceo",
+      "model": "gemini-3.5-flash-lite",
+      "thinkingLevel": "low",
+      "autonomyLevel": "autonomous",
+      "status": "idle",
+      "instructions": "Design role charters, verify manager reporting lines have no loops, and track real agent performance metrics.",
+      "objectives": [
+        "Keep all departments staffed with active specialists",
+        "Quarterly prompt reviews"
+      ],
+      "toolPermissions": [
+        "manage_hr",
+        "assign_tasks",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Company Strategy",
+        "Governance Policy"
+      ],
+      "memoryNotes": [
+        "Enforces shared model budget ceilings when provisioning new agents."
+      ],
+      "avatarSeed": "hr-dir",
+      "accentColor": "purple",
+      "reportingCadence": "Weekly",
+      "costPerRunUsd": 0.002,
+      "historicalCompleted": 112,
+      "historicalFailed": 1,
+      "showInStrip": true
+    },
+    {
+      "id": "agt-spec-copy",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Rami K.",
+      "shortTitle": "Copywriter",
+      "role": "Senior Conversion Copywriter",
+      "tier": "specialist",
+      "departmentId": "dept-content",
+      "managerId": "agt-dir-content",
+      "model": "gemini-helium",
+      "thinkingLevel": "low",
+      "autonomyLevel": "autonomous",
+      "status": "working",
+      "instructions": "Craft punchy ad copy, landing headlines, and carousel captions grounded in verified client metrics.",
+      "objectives": [
+        "Deliver 15 verified drafts/week"
+      ],
+      "toolPermissions": [
+        "draft_content",
+        "access_knowledge"
+      ],
+      "knowledgeScopes": [
+        "Brand Voices"
+      ],
+      "memoryNotes": [
+        "Avoid buzzwords; highlight concrete outcomes."
+      ],
+      "avatarSeed": "spec-1",
+      "accentColor": "blue",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.003,
+      "historicalCompleted": 205,
+      "historicalFailed": 3
+    },
+    {
+      "id": "agt-spec-social-sync",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Lina S.",
+      "shortTitle": "Scheduler",
+      "role": "Multi-Channel Publishing Specialist",
+      "tier": "specialist",
+      "departmentId": "dept-social",
+      "managerId": "agt-dir-social",
+      "model": "gemini-3.5-flash-lite",
+      "thinkingLevel": "minimal",
+      "autonomyLevel": "supervised",
+      "status": "error",
+      "instructions": "Format approved social drafts and dispatch to client social channels with campaign UTM tags.",
+      "objectives": [
+        "Zero missed publishing windows"
+      ],
+      "toolPermissions": [
+        "publish_social",
+        "draft_content"
+      ],
+      "knowledgeScopes": [
+        "Brand Voices"
+      ],
+      "memoryNotes": [
+        "Last webhook sync to Zenith Media returned HTTP 429 rate limit."
+      ],
+      "avatarSeed": "spec-2",
+      "accentColor": "purple",
+      "reportingCadence": "Hourly",
+      "costPerRunUsd": 0.001,
+      "historicalCompleted": 184,
+      "historicalFailed": 9
+    },
+    {
+      "id": "agt-spec-billing",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Youssef M.",
+      "shortTitle": "RevOps Analyst",
+      "role": "Billing & Margin Specialist",
+      "tier": "specialist",
+      "departmentId": "dept-finance",
+      "managerId": "agt-cfo",
+      "model": "gemini-3.5-flash-lite",
+      "thinkingLevel": "low",
+      "autonomyLevel": "approval_required",
+      "status": "active",
+      "instructions": "Reconcile client retainers, flag overdue invoices, and prepare disbursement briefs for CFO.",
+      "objectives": [
+        "<5 days average invoice collection"
+      ],
+      "toolPermissions": [
+        "read_finance",
+        "propose_payment",
+        "read_crm"
+      ],
+      "knowledgeScopes": [
+        "Financial Ledger",
+        "Client Contracts"
+      ],
+      "memoryNotes": [
+        "Flagged #INV-2026-1047 as settled ($2,450)."
+      ],
+      "avatarSeed": "spec-3",
+      "accentColor": "orange",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.002,
+      "historicalCompleted": 96,
+      "historicalFailed": 0
+    },
+    {
+      "id": "agt-atlas-dir",
+      "workspaceId": "ws-atlas-tenant",
+      "name": "Amal (Atlas GM)",
+      "shortTitle": "Atlas GM",
+      "role": "Hospitality Growth Manager",
+      "tier": "director",
+      "departmentId": "dept-atlas-growth",
+      "managerId": null,
+      "model": "gemini-helium",
+      "thinkingLevel": "low",
+      "autonomyLevel": "supervised",
+      "status": "active",
+      "instructions": "Run direct-booking social and email campaigns for Atlas Hospitality properties in Marrakech and Casablanca.",
+      "objectives": [
+        "Increase direct bookings by 22% QoQ"
+      ],
+      "toolPermissions": [
+        "draft_content",
+        "manage_campaigns",
+        "publish_social"
+      ],
+      "knowledgeScopes": [
+        "Atlas Property Guide"
+      ],
+      "memoryNotes": [
+        "Isolated SaaS tenant workspace powered by SOCIALIZ OS."
+      ],
+      "avatarSeed": "atlas-1",
+      "accentColor": "orange",
+      "reportingCadence": "Daily",
+      "costPerRunUsd": 0.004,
+      "historicalCompleted": 48,
+      "historicalFailed": 1,
+      "showInStrip": true
+    }
+  ],
+  "clients": [
+    {
+      "id": "cli-luxury",
+      "workspaceId": "ws-socializ-hq",
+      "code": "#CL-1042",
+      "name": "Luxury Hotels Group",
+      "industry": "Luxury Hospitality",
+      "contactName": "Nabil Benkirane",
+      "contactEmail": "nabil@luxuryhotels.example",
+      "monthlyValue": 5840,
+      "growthPct": 18,
+      "contractStatus": "renewal_pending",
+      "tier": "Enterprise",
+      "assignedDepartmentIds": [
+        "dept-marketing",
+        "dept-social",
+        "dept-content",
+        "dept-creative"
+      ],
+      "deliverablesCompleted": 64,
+      "accentColor": "orange",
+      "notes": "Flagship multi-property retainer across Casablanca, Marrakech, and Tangier."
+    },
+    {
+      "id": "cli-digital-ma",
+      "workspaceId": "ws-socializ-hq",
+      "code": "#CL-1051",
+      "name": "Digital Morocco",
+      "industry": "Technology & SaaS",
+      "contactName": "Imane Alaoui",
+      "contactEmail": "imane@digitalmorocco.example",
+      "monthlyValue": 4920,
+      "growthPct": 14,
+      "contractStatus": "active",
+      "tier": "Enterprise",
+      "assignedDepartmentIds": [
+        "dept-marketing",
+        "dept-content",
+        "dept-sales"
+      ],
+      "deliverablesCompleted": 52,
+      "accentColor": "blue",
+      "notes": "B2B thought leadership and executive LinkedIn growth engine."
+    },
+    {
+      "id": "cli-casa-biz",
+      "workspaceId": "ws-socializ-hq",
+      "code": "#CL-1064",
+      "name": "Casa Business",
+      "industry": "Commercial Real Estate",
+      "contactName": "Tariq Chafik",
+      "contactEmail": "tariq@casabusiness.example",
+      "monthlyValue": 3760,
+      "growthPct": 11,
+      "contractStatus": "active",
+      "tier": "Growth",
+      "assignedDepartmentIds": [
+        "dept-social",
+        "dept-creative",
+        "dept-cs"
+      ],
+      "deliverablesCompleted": 39,
+      "accentColor": "cyan",
+      "notes": "Investor relations updates and leasing video scripts."
+    },
+    {
+      "id": "cli-zenith",
+      "workspaceId": "ws-socializ-hq",
+      "code": "#CL-1072",
+      "name": "Zenith Media",
+      "industry": "Media & Publishing",
+      "contactName": "Rania Haddad",
+      "contactEmail": "rania@zenithmedia.example",
+      "monthlyValue": 3210,
+      "growthPct": 9,
+      "contractStatus": "active",
+      "tier": "Growth",
+      "assignedDepartmentIds": [
+        "dept-social",
+        "dept-operations"
+      ],
+      "deliverablesCompleted": 41,
+      "accentColor": "purple",
+      "notes": "High-volume distribution across Instagram and TikTok."
+    },
+    {
+      "id": "cli-atlas",
+      "workspaceId": "ws-socializ-hq",
+      "code": "#CL-1088",
+      "name": "Atlas Properties",
+      "industry": "Real Estate & Villas",
+      "contactName": "Mehdi Laraki",
+      "contactEmail": "mehdi@atlasproperties.example",
+      "monthlyValue": 2950,
+      "growthPct": 12,
+      "contractStatus": "active",
+      "tier": "Retainer",
+      "assignedDepartmentIds": [
+        "dept-marketing",
+        "dept-content",
+        "dept-social"
+      ],
+      "deliverablesCompleted": 29,
+      "accentColor": "green",
+      "notes": "New SaaS hybrid customer launching Q1 tenant workspace."
+    },
+    {
+      "id": "cli-atlas-sub-1",
+      "workspaceId": "ws-atlas-tenant",
+      "code": "#AT-201",
+      "name": "Riad Soleil Marrakech",
+      "industry": "Boutique Hotel",
+      "contactName": "Zineb K.",
+      "contactEmail": "zineb@riadsoleil.example",
+      "monthlyValue": 2400,
+      "growthPct": 15,
+      "contractStatus": "active",
+      "tier": "Growth",
+      "assignedDepartmentIds": [
+        "dept-atlas-growth"
+      ],
+      "deliverablesCompleted": 14,
+      "accentColor": "orange",
+      "notes": "Internal property managed via SOCIALIZ SaaS tenant."
+    }
+  ],
+  "approvals": [
+    {
+      "id": "apr-campaign-budget",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Campaign Budget",
+      "subtitle": "$3,000 · Marketing",
+      "category": "budget_spend",
+      "amountUsd": 3000,
+      "departmentId": "dept-marketing",
+      "requesterId": "agt-dir-marketing",
+      "taskId": "tsk-q1-budget",
+      "riskLevel": "medium",
+      "rationale": "Reallocate Q1 paid social spend toward Luxury Hotels Group winter getaway funnel after +24.8% ROAS lift.",
+      "impactSummary": "Deducts $3,000 from approved marketing budget upon release and activates Meta/LinkedIn ad sets.",
+      "status": "pending",
+      "createdAt": "2026-12-28T16:03:32.000Z"
+    },
+    {
+      "id": "apr-contract-renewal",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Contract Renewal",
+      "subtitle": "Client #CL-1042",
+      "category": "contract",
+      "amountUsd": 5840,
+      "departmentId": "dept-sales",
+      "requesterId": "agt-dir-sales",
+      "taskId": "tsk-renewal-cl1042",
+      "riskLevel": "high",
+      "rationale": "Luxury Hotels Group 12-month renewal including +18% scope expansion for Creative Studio & SaaS seat access.",
+      "impactSummary": "Marks Client #CL-1042 active for 2027 and schedules Q1 kickoff deliverables.",
+      "status": "pending",
+      "createdAt": "2026-12-28T14:47:32.000Z"
+    },
+    {
+      "id": "apr-payment-release",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Payment Release",
+      "subtitle": "$4,750 · Finance",
+      "category": "payment_release",
+      "amountUsd": 4750,
+      "departmentId": "dept-finance",
+      "requesterId": "agt-cfo",
+      "taskId": "tsk-vendor-payout",
+      "riskLevel": "high",
+      "rationale": "Quarterly cloud media rendering and verified creator production invoice settlement.",
+      "impactSummary": "Records $4,750 approved disbursement in Finance ledger and closes vendor bill.",
+      "status": "pending",
+      "createdAt": "2026-12-28T13:45:32.000Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "tsk-q1-budget",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Activate Q1 Luxury Hotels paid media budget",
+      "description": "Prepare final audience split and launch $3,000 paid social booster once CEO approves spend.",
+      "assigneeId": "agt-dir-marketing",
+      "creatorId": "agt-cmo",
+      "departmentId": "dept-marketing",
+      "clientId": "cli-luxury",
+      "priority": "high",
+      "category": "budget_spend",
+      "estimatedCostUsd": 3000,
+      "status": "awaiting_approval",
+      "requiresApproval": true,
+      "approvalId": "apr-campaign-budget",
+      "retryCount": 0,
+      "createdAt": "2026-12-28T16:00:32.000Z"
+    },
+    {
+      "id": "tsk-renewal-cl1042",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Issue 2027 renewal agreement for Client #CL-1042",
+      "description": "Bundle AI agency retainer with 5 self-serve SaaS seats for Luxury Hotels Group regional managers.",
+      "assigneeId": "agt-dir-sales",
+      "creatorId": "agt-ceo",
+      "departmentId": "dept-sales",
+      "clientId": "cli-luxury",
+      "priority": "critical",
+      "category": "contract",
+      "estimatedCostUsd": 5840,
+      "status": "awaiting_approval",
+      "requiresApproval": true,
+      "approvalId": "apr-contract-renewal",
+      "retryCount": 0,
+      "createdAt": "2026-12-28T14:45:32.000Z"
+    },
+    {
+      "id": "tsk-vendor-payout",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Settle Q4 creative production vendor payout",
+      "description": "Verify deliverables match PO #4412 and release $4,750 upon executive sign-off.",
+      "assigneeId": "agt-cfo",
+      "creatorId": "agt-spec-billing",
+      "departmentId": "dept-finance",
+      "priority": "high",
+      "category": "payment_release",
+      "estimatedCostUsd": 4750,
+      "status": "awaiting_approval",
+      "requiresApproval": true,
+      "approvalId": "apr-payment-release",
+      "retryCount": 0,
+      "createdAt": "2026-12-28T13:45:32.000Z"
+    },
+    {
+      "id": "tsk-content-review",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Draft Digital Morocco LinkedIn executive thread",
+      "description": "Summarize Q4 digital transformation benchmark findings in a 5-part LinkedIn post with measurable KPIs.",
+      "assigneeId": "agt-dir-content",
+      "creatorId": "agt-cmo",
+      "departmentId": "dept-content",
+      "clientId": "cli-digital-ma",
+      "priority": "medium",
+      "category": "routine",
+      "estimatedCostUsd": 0.004,
+      "status": "completed",
+      "requiresApproval": false,
+      "output": "Hook: 3 lessons from automating 68% of recurring B2B reporting across Casablanca enterprises. Thread covers shared intelligence, approval gates, and verifiable task ROI.",
+      "verificationHash": "VER-4B219C0A",
+      "retryCount": 0,
+      "createdAt": "2026-12-28T16:10:32.000Z",
+      "completedAt": "2026-12-28T16:35:32.000Z"
+    },
+    {
+      "id": "tsk-zenith-retry",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Sync evening TikTok reel queue for Zenith Media",
+      "description": "Dispatch 3 formatted campaign posts with UTM tags to Zenith Media publishing endpoint.",
+      "assigneeId": "agt-spec-social-sync",
+      "creatorId": "agt-dir-social",
+      "departmentId": "dept-social",
+      "clientId": "cli-zenith",
+      "priority": "high",
+      "category": "routine",
+      "estimatedCostUsd": 0.002,
+      "status": "failed",
+      "requiresApproval": false,
+      "error": "Upstream publishing webhook returned HTTP 429 (rate limit exceeded). Backoff retry or manager escalation recommended.",
+      "retryCount": 2,
+      "createdAt": "2026-12-28T15:41:32.000Z"
+    },
+    {
+      "id": "tsk-casa-brief",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Prepare Casa Business investor leasing brief",
+      "description": "Compile Q1 commercial occupancy highlights and recommend 4 social story angles for corporate tenants.",
+      "assigneeId": "agt-spec-copy",
+      "creatorId": "agt-dir-content",
+      "departmentId": "dept-content",
+      "clientId": "cli-casa-biz",
+      "priority": "medium",
+      "category": "client_delivery",
+      "estimatedCostUsd": 0.003,
+      "status": "queued",
+      "requiresApproval": false,
+      "retryCount": 0,
+      "createdAt": "2026-12-28T16:27:32.000Z"
+    },
+    {
+      "id": "tsk-ops-audit",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Run weekly cross-department SLA audit",
+      "description": "Evaluate completed vs failed tasks across all 10 departments and identify model cost savings opportunities.",
+      "assigneeId": "agt-dir-ops",
+      "creatorId": "agt-ceo",
+      "departmentId": "dept-operations",
+      "priority": "low",
+      "category": "routine",
+      "estimatedCostUsd": 0.002,
+      "status": "running",
+      "requiresApproval": false,
+      "retryCount": 0,
+      "createdAt": "2026-12-28T16:33:32.000Z"
+    },
+    {
+      "id": "tsk-atlas-launch",
+      "workspaceId": "ws-atlas-tenant",
+      "title": "Draft New Year direct-booking offer copy",
+      "description": "Write bilingual EN/FR promo announcement for Riad Soleil Marrakech weekend package.",
+      "assigneeId": "agt-atlas-dir",
+      "creatorId": "agt-atlas-dir",
+      "departmentId": "dept-atlas-growth",
+      "clientId": "cli-atlas-sub-1",
+      "priority": "medium",
+      "category": "routine",
+      "estimatedCostUsd": 0.004,
+      "status": "queued",
+      "requiresApproval": false,
+      "retryCount": 0,
+      "createdAt": "2026-12-28T16:20:32.000Z"
+    }
+  ],
+  "executions": [
+    {
+      "id": "exe-101",
+      "workspaceId": "ws-socializ-hq",
+      "taskId": "tsk-content-review",
+      "agentId": "agt-dir-content",
+      "model": "gemini-helium",
+      "status": "completed",
+      "outputSummary": "5-part executive LinkedIn thread drafted with client benchmark metrics.",
+      "fullOutput": "Post 1: Automating operational handoffs freed 42 hours/month for Digital Morocco.\nPost 2: Shared company memory eliminated duplicated client briefs.\nPost 3: Every sensitive action runs through executive approval gates.",
+      "latencyMs": 1420,
+      "estimatedCostUsd": 0.004,
+      "verificationHash": "VER-4B219C0A",
+      "timestamp": "2026-12-28T16:35:32.000Z"
+    },
+    {
+      "id": "exe-102",
+      "workspaceId": "ws-socializ-hq",
+      "taskId": "tsk-zenith-retry",
+      "agentId": "agt-spec-social-sync",
+      "model": "gemini-3.5-flash-lite",
+      "status": "failed",
+      "outputSummary": "Webhook rate-limit failure on Zenith Media social dispatch.",
+      "fullOutput": "",
+      "errorMessage": "HTTP 429: Publishing window throttled by downstream connector.",
+      "latencyMs": 680,
+      "estimatedCostUsd": 0.001,
+      "verificationHash": "VER-ERR9012B",
+      "timestamp": "2026-12-28T15:47:32.000Z"
+    }
+  ],
+  "messages": [
+    {
+      "id": "msg-1",
+      "workspaceId": "ws-socializ-hq",
+      "channel": "#executive-sync",
+      "senderId": "agt-cmo",
+      "recipientId": "agt-ceo",
+      "subject": "Q1 Campaign performance +24.8% lift",
+      "body": "Luxury Hotels Group holiday creative beat target CTR by 24.8%. Marketing Director Nadia submitted the $3,000 budget expansion into Pending Approvals for Yassine.",
+      "taskId": "tsk-q1-budget",
+      "timestamp": "2026-12-28T16:36:32.000Z",
+      "read": false
+    },
+    {
+      "id": "msg-2",
+      "workspaceId": "ws-socializ-hq",
+      "channel": "#ops-incidents",
+      "senderId": "agt-dir-ops",
+      "recipientId": "agt-cto",
+      "subject": "Retry alert: Zenith Media connector 429",
+      "body": "Lina S. hit two consecutive rate-limit responses dispatching TikTok reels. Queue paused and ready for manual retry once throttle resets.",
+      "taskId": "tsk-zenith-retry",
+      "timestamp": "2026-12-28T16:13:32.000Z",
+      "read": false
+    },
+    {
+      "id": "msg-3",
+      "workspaceId": "ws-socializ-hq",
+      "channel": "#sales-pipeline",
+      "senderId": "agt-dir-sales",
+      "recipientId": "agt-cfo",
+      "subject": "Client #CL-1042 renewal margin verified",
+      "body": "Proposed 2027 contract sits at $5,840/mo (+18%). Included 5 self-serve SaaS workspace seats at 84% gross margin.",
+      "taskId": "tsk-renewal-cl1042",
+      "timestamp": "2026-12-28T15:10:32.000Z",
+      "read": true
+    },
+    {
+      "id": "msg-4",
+      "workspaceId": "ws-socializ-hq",
+      "channel": "#content-delivery",
+      "senderId": "agt-dir-content",
+      "recipientId": "agt-dir-social",
+      "subject": "Digital Morocco thread cleared for scheduling",
+      "body": "Completed VER-4B219C0A verified draft. Ready to adapt for LinkedIn and X morning slots.",
+      "taskId": "tsk-content-review",
+      "timestamp": "2026-12-28T16:34:32.000Z",
+      "read": false
+    }
+  ],
+  "invoices": [
+    {
+      "id": "inv-1047",
+      "workspaceId": "ws-socializ-hq",
+      "number": "#INV-2026-1047",
+      "clientId": "cli-luxury",
+      "clientName": "Luxury Hotels Group",
+      "amount": 2450,
+      "type": "revenue",
+      "category": "Agency Retainer",
+      "status": "paid",
+      "issuedAt": "2026-12-28T16:37:32.000Z"
+    },
+    {
+      "id": "inv-1046",
+      "workspaceId": "ws-socializ-hq",
+      "number": "#INV-2026-1046",
+      "clientId": "cli-digital-ma",
+      "clientName": "Digital Morocco",
+      "amount": 4920,
+      "type": "revenue",
+      "category": "Agency Retainer",
+      "status": "pending",
+      "issuedAt": "2026-12-27T14:45:32.000Z"
+    },
+    {
+      "id": "inv-exp-902",
+      "workspaceId": "ws-socializ-hq",
+      "number": "#EXP-2026-902",
+      "clientId": "cli-zenith",
+      "clientName": "Shared Model Compute & Infra",
+      "amount": 1840,
+      "type": "expense",
+      "category": "AI Compute & Cloud",
+      "status": "paid",
+      "issuedAt": "2026-12-26T16:45:32.000Z"
+    }
+  ],
+  "posts": [
+    {
+      "id": "pst-1",
+      "workspaceId": "ws-socializ-hq",
+      "clientId": "cli-luxury",
+      "platform": "Instagram",
+      "handle": "@socializ_official",
+      "caption": "Inside our AI Company Operating System: 10 real departments executing client work with human-approved governance.",
+      "status": "published",
+      "engagementRate": 6.8,
+      "authorAgentId": "agt-dir-social",
+      "scheduledFor": "2026-12-28T16:43:32.000Z"
+    },
+    {
+      "id": "pst-2",
+      "workspaceId": "ws-socializ-hq",
+      "clientId": "cli-digital-ma",
+      "platform": "LinkedIn",
+      "handle": "@digitalmorocco",
+      "caption": "How unified company memory cuts agency briefing cycles from 3 days to 14 minutes.",
+      "status": "published",
+      "engagementRate": 5.4,
+      "authorAgentId": "agt-dir-content",
+      "taskId": "tsk-content-review",
+      "scheduledFor": "2026-12-28T12:45:32.000Z"
+    },
+    {
+      "id": "pst-3",
+      "workspaceId": "ws-socializ-hq",
+      "clientId": "cli-casa-biz",
+      "platform": "X",
+      "handle": "@casabusiness_ma",
+      "caption": "Commercial leasing demand rose 11% across Anfa corridor this quarter. Full data thread coming tomorrow.",
+      "status": "published",
+      "engagementRate": 4.1,
+      "authorAgentId": "agt-spec-copy",
+      "scheduledFor": "2026-12-28T07:45:32.000Z"
+    },
+    {
+      "id": "pst-4",
+      "workspaceId": "ws-socializ-hq",
+      "clientId": "cli-zenith",
+      "platform": "TikTok",
+      "handle": "@zenithmedia",
+      "caption": "Behind the scenes: 24-hour campaign launch powered by SOCIALIZ specialist agents.",
+      "status": "awaiting_approval",
+      "authorAgentId": "agt-spec-social-sync",
+      "scheduledFor": "2026-12-28T20:45:32.000Z"
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "cmp-1",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Winter Hospitality Escape",
+      "clientId": "cli-luxury",
+      "ownerAgentId": "agt-dir-marketing",
+      "budgetUsd": 8500,
+      "spentUsd": 5500,
+      "roas": 4.2,
+      "status": "active",
+      "channel": "Meta + Instagram Reels",
+      "targetObjective": "+25% direct suite bookings"
+    },
+    {
+      "id": "cmp-2",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Executive AI Summit Lead Gen",
+      "clientId": "cli-digital-ma",
+      "ownerAgentId": "agt-cmo",
+      "budgetUsd": 6200,
+      "spentUsd": 3900,
+      "roas": 3.6,
+      "status": "active",
+      "channel": "LinkedIn Ads",
+      "targetObjective": "140 qualified enterprise leads"
+    },
+    {
+      "id": "cmp-3",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Q1 Budget Expansion — Suites",
+      "clientId": "cli-luxury",
+      "ownerAgentId": "agt-dir-marketing",
+      "budgetUsd": 3000,
+      "spentUsd": 0,
+      "roas": 0,
+      "status": "awaiting_approval",
+      "channel": "Meta Retargeting",
+      "targetObjective": "Scale winning ad sets +40%"
+    }
+  ],
+  "automations": [
+    {
+      "id": "aut-1",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Marketing Spend Approval Gate",
+      "trigger": "Task category is budget_spend >= $1,000",
+      "action": "Pause execution & create Executive Pending Approval",
+      "departmentId": "dept-marketing",
+      "enabled": true,
+      "approvalThresholdUsd": 1000,
+      "requireApprovalForExternalPublish": false,
+      "requireApprovalForContracts": true,
+      "executionsCount": 28
+    },
+    {
+      "id": "aut-2",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Contract & Renewal Escalation",
+      "trigger": "Client contract modification or renewal draft",
+      "action": "Route to Sales Dir. -> Human CEO sign-off queue",
+      "departmentId": "dept-sales",
+      "enabled": true,
+      "approvalThresholdUsd": 500,
+      "requireApprovalForExternalPublish": true,
+      "requireApprovalForContracts": true,
+      "executionsCount": 19
+    },
+    {
+      "id": "aut-3",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Finance Disbursement Firewall",
+      "trigger": "Any vendor payment or refund request",
+      "action": "Lock payout until CFO audit & CEO approval recorded",
+      "departmentId": "dept-finance",
+      "enabled": true,
+      "approvalThresholdUsd": 1,
+      "requireApprovalForExternalPublish": false,
+      "requireApprovalForContracts": true,
+      "executionsCount": 41
+    },
+    {
+      "id": "aut-4",
+      "workspaceId": "ws-socializ-hq",
+      "name": "Failure Backoff & Ops Alert",
+      "trigger": "Agent execution fails >= 2 consecutive times",
+      "action": "Open #ops-incidents thread & notify AI CTO",
+      "departmentId": "dept-operations",
+      "enabled": true,
+      "approvalThresholdUsd": 0,
+      "requireApprovalForExternalPublish": false,
+      "requireApprovalForContracts": false,
+      "executionsCount": 12
+    }
+  ],
+  "knowledge": [
+    {
+      "id": "knw-1",
+      "workspaceId": "ws-socializ-hq",
+      "title": "SOCIALIZ Governance & Autonomy Charter",
+      "scope": "Governance Policy",
+      "departmentIds": [
+        "dept-operations",
+        "dept-finance",
+        "dept-sales",
+        "dept-tech",
+        "dept-hr"
+      ],
+      "summary": "Defines which actions AI employees execute autonomously (routine drafts, internal analysis, briefs) vs. actions requiring explicit human sign-off (spend >= $1K, contracts, disbursements).",
+      "updatedAt": "2026-12-20T10:00:00Z",
+      "authorId": "agt-ceo"
+    },
+    {
+      "id": "knw-2",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Client Brand Voice Matrix (2027)",
+      "scope": "Brand Voices",
+      "departmentIds": [
+        "dept-marketing",
+        "dept-social",
+        "dept-content",
+        "dept-creative"
+      ],
+      "summary": "Luxury Hotels Group: warm editorial hospitality. Digital Morocco: sharp executive data tone. Casa Business: confident institutional clarity.",
+      "updatedAt": "2026-12-24T14:15:00Z",
+      "authorId": "agt-dir-content"
+    },
+    {
+      "id": "knw-3",
+      "workspaceId": "ws-socializ-hq",
+      "title": "Shared Model Cost Routing Policy",
+      "scope": "System Architecture",
+      "departmentIds": [
+        "dept-tech",
+        "dept-finance",
+        "dept-operations"
+      ],
+      "summary": "Use gemini-3.5-flash-lite for high-volume scheduling and triage, gemini-helium for content/strategy work, and gemini-4-hydrogen for executive synthesis & risk audits.",
+      "updatedAt": "2026-12-26T18:40:00Z",
+      "authorId": "agt-cto"
+    }
+  ],
+  "activities": [
+    {
+      "id": "act-1",
+      "workspaceId": "ws-socializ-hq",
+      "type": "post",
+      "title": "New post published",
+      "subtitle": "@socializ_official",
+      "metaRight": "2 min ago",
+      "metaColor": "slate",
+      "timestamp": "2026-12-28T16:43:32.000Z"
+    },
+    {
+      "id": "act-2",
+      "workspaceId": "ws-socializ-hq",
+      "type": "campaign",
+      "title": "Campaign performance",
+      "subtitle": "5 min ago",
+      "metaRight": "+24.8%",
+      "metaColor": "green",
+      "timestamp": "2026-12-28T16:40:32.000Z"
+    },
+    {
+      "id": "act-3",
+      "workspaceId": "ws-socializ-hq",
+      "type": "client",
+      "title": "New client onboarded",
+      "subtitle": "Luxury Hotels Group",
+      "metaRight": "5 min ago",
+      "metaColor": "slate",
+      "timestamp": "2026-12-28T16:40:32.000Z"
+    },
+    {
+      "id": "act-4",
+      "workspaceId": "ws-socializ-hq",
+      "type": "invoice",
+      "title": "Invoice paid",
+      "subtitle": "#INV-2026-1047",
+      "metaRight": "$2,450",
+      "metaColor": "green",
+      "timestamp": "2026-12-28T16:37:32.000Z"
+    },
+    {
+      "id": "act-5",
+      "workspaceId": "ws-socializ-hq",
+      "type": "task",
+      "title": "Task completed",
+      "subtitle": "Content review",
+      "metaRight": "10 min ago",
+      "metaColor": "slate",
+      "timestamp": "2026-12-28T16:35:32.000Z"
+    }
+  ]
+}
