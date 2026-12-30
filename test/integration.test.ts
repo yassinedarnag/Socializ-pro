@@ -1115,6 +1115,119 @@ test('loyalty: points from sales, refunds, rewards, card, retention and email', 
   assert.equal((await pool.query('SELECT 1 FROM loyalty_entries WHERE client_id = $1', [lena])).rowCount, 0);
 });
 
+test('reviews: ask, public form, answer, landing page, email and deletion', { skip }, async () => {
+  const u = earlyAccount;
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  const mail = (n: string) => `${n}-review-${run}@example.com`;
+  const state = async () => (await api('GET', '/api/customer/reviews')).body;
+  const setRole = (role: string) => pool.query('UPDATE workspace_members SET role = $3 WHERE workspace_id = $1 AND uid = $2', [u.ws, other.uid, role]);
+  const ids: Record<string, string> = {};
+  for (const n of ['happy', 'cross', 'later', 'prospect']) {
+    await api('POST', '/api/customer/leads', { name: `${n} Person`, email: mail(n), leadSource: 'Shop' });
+    ids[n] = (await pool.query('SELECT id FROM clients WHERE email = $1', [mail(n)])).rows[0].id;
+    if (n !== 'prospect') assert.equal((await api('POST', '/api/customer/transactions', { amountUsd: 20, occurredOn: day(2), clientId: ids[n], kind: 'sale' })).status, 201);
+  }
+  const person = async (n: string) => (await state()).people.find((p: any) => p.id === ids[n]);
+  const empty = await state();
+  assert.deepEqual([empty.total.count, empty.total.average, empty.asked], [0, null, 0], 'no reviews is unknown, not zero stars');
+  assert.ok(empty.suggestions.some((f: any) => f.key === 'reviews:ask'));
+  assert.equal(await person('prospect'), undefined, 'someone who never bought cannot judge');
+  const month = new Date().toISOString().slice(0, 7);
+  const action = await api('POST', '/api/customer/actions', { period: month, findingKey: 'reviews:ask', status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule, action.body.action.goalMetric], [201, 'reviews', 'new_customers']);
+
+  // Links and requests, with roles and another workspace.
+  await setRole('viewer');
+  const ask = (n: string, token = u.token, ws = u.ws) => call('POST', '/api/customer/reviews/requests', { token, body: { workspaceId: ws, clientId: ids[n] } });
+  assert.deepEqual([(await ask('happy', other.token)).status, (await ask('happy', other.token, other.ws)).status], [403, 404]);
+  assert.equal((await api('PUT', '/api/customer/reviews/links', { links: [{ name: 'Google', url: 'javascript:alert(1)' }] })).status, 400);
+  assert.equal((await api('PUT', '/api/customer/reviews/links', { links: [{ name: 'Google', url: 'https://g.example/review' }] })).status, 200);
+  const happy = (await ask('happy')).body.path;
+  assert.equal((await ask('happy')).body.path, happy, 'the link stays the same');
+  const cross = (await ask('cross')).body.path;
+  assert.equal((await person('happy')).askedVia, 'link');
+
+  // The form: no sign-in, mistakes keep the text, a double click counts once.
+  const open = (path: string, form?: Record<string, string>) => fetch(`${BASE}${path}`, { method: form ? 'POST' : 'GET', redirect: 'manual', body: form && new URLSearchParams(form), headers: { 'X-Forwarded-For': '10.3.0.1' } });
+  const blank = await open(happy);
+  assert.match(blank.headers.get('content-security-policy')!, /default-src 'none'/);
+  const blankHtml = await blank.text();
+  assert.ok(!blankHtml.includes('g.example') && !blankHtml.includes(mail('happy')));
+  const wrong = await open(happy, { text: 'I forgot <b>the stars' });
+  assert.deepEqual([wrong.status, (await wrong.text()).includes('I forgot &#60;b&#62;the stars')], [400, true]);
+  assert.equal((await open('/r/' + 'a'.repeat(48), { rating: '5' })).status, 404);
+  const sent = await Promise.all([1, 2].map(() => open(happy, { rating: '5', text: 'Great <b>bread</b>', name: 'Hanna Holm', publish: 'yes' })));
+  assert.deepEqual(sent.map((r) => r.status), [303, 303]);
+  await open(happy, { rating: '1', text: 'changed' });
+  await open(cross, { rating: '2', text: 'Waited too long', name: 'Carl' });
+  for (const path of [happy, cross]) assert.ok((await (await open(path)).text()).includes('https://g.example/review'), 'the same links after a good and a bad rating');
+  const after = await state();
+  assert.deepEqual([after.total, after.asked, after.askedAndReviewed, after.unanswered], [{ count: 2, average: 3.5, stars: [0, 1, 0, 0, 1] }, 2, 2, 2]);
+  assert.ok(['reviews:low', 'reviews:show'].every((k) => after.suggestions.some((f: any) => f.key === k)));
+  const find = (n: number) => after.reviews.find((r: any) => r.rating === n);
+
+  // Entered reviews count too, are labelled, and only these can be removed.
+  assert.equal((await api('POST', '/api/customer/reviews', { source: 'form', rating: 5 })).status, 400, 'nobody can fake a review from the form');
+  const google = (await api('POST', '/api/customer/reviews', { source: 'google', rating: 4, text: 'Nice', name: 'Gus', reviewedOn: day(40) })).body.id;
+  assert.deepEqual((await state()).sources.map((s: any) => [s.source, s.count]), [['form', 2], ['google', 1]]);
+  assert.equal((await api('DELETE', `/api/customer/reviews/${find(2).id}`, {})).status, 409);
+  assert.equal((await call('DELETE', `/api/customer/reviews/${google}`, { token: other.token, body: { workspaceId: other.ws } })).status, 404);
+
+  // Answers: a first version, saved, and visible to the person who wrote.
+  const reply = (id: string, body: object, token = u.token) => api('PUT', `/api/customer/reviews/${id}/reply`, body, token);
+  const first = (await api('POST', `/api/customer/reviews/${find(2).id}/draft-reply`, {})).body;
+  assert.ok(first.source === 'template' && first.text.startsWith('Hi Carl,') && first.text.includes('sorry'));
+  assert.deepEqual([(await reply(find(2).id, { reply: 'x' }, other.token)).status, (await reply(find(2).id, {})).status, (await reply(find(2).id, { reply: 'Sorry <i>Carl' })).status, (await reply(find(5).id, { handled: true })).status], [403, 400, 200, 200]);
+  assert.ok((await (await open(cross)).text()).includes('Sorry &#60;i&#62;Carl'));
+  assert.equal((await state()).unanswered, 1);
+  const explained = (await api('POST', '/api/customer/reviews/explain', {})).body;
+  assert.ok(explained.source === 'rules' && explained.text.includes('3.7 out of 5'));
+
+  // Landing page: only with permission of the writer, chosen by someone who may publish.
+  await setRole('editor');
+  const show = (id: string, value: boolean, token = u.token) => api('PUT', `/api/customer/reviews/${id}/shown`, { show: value }, token);
+  assert.deepEqual([(await show(find(2).id, true)).status, (await show(google, true)).status, (await show(find(5).id, true, other.token)).status, (await show(find(5).id, true)).status], [409, 409, 403, 200]);
+  const { content } = (await api('POST', '/api/customer/pages/draft', { offer: 'Bread' })).body;
+  const landing = (await api('POST', '/api/customer/pages', { name: 'With reviews', content: { ...content, showReviews: true } })).body.page;
+  assert.ok((await api('POST', '/api/customer/pages/preview', { content: { ...content, showReviews: true } })).body.html.includes('Great &#60;b&#62;bread'));
+  assert.equal((await api('POST', `/api/customer/pages/${landing.id}/publish`, { version: landing.version })).status, 200);
+  const live = async () => (await fetch(`${BASE}/p/${landing.slug}`, { headers: { 'X-Forwarded-For': '10.3.0.2' } })).text();
+  const html = await live();
+  assert.ok(html.includes('3.5 out of 5 on average, from all 2 reviews') && html.includes('<footer>Hanna</footer>') && !html.includes('Waited too long') && !html.includes('Holm'));
+
+  // By email: only customers who agreed and were never asked, each with their own link.
+  for (const n of ['later', 'happy', 'prospect']) assert.equal((await api('POST', '/api/customer/email/contacts', { clientId: ids[n], evidence: 'Asked for it in our shop' })).status, 201);
+  // Other tests left customers in this workspace. Only the people of this test should get the email.
+  await pool.query(`INSERT INTO review_requests (client_id, workspace_id, token, asked_at) SELECT id, workspace_id, 'old-' || id, now() FROM clients WHERE workspace_id = $1 AND id <> $2 ON CONFLICT (client_id) DO NOTHING`, [u.ws, ids.later]);
+  const mailContent = { subject: 'How was it?', preheader: '', body: 'Hi {name}, please tell us how it was.', ctaLabel: 'Write a review', pageId: 'review' };
+  const { campaign } = (await api('POST', '/api/customer/email/campaigns', { name: 'Ask', audience: 'review', content: mailContent })).body;
+  assert.equal((await api('POST', `/api/customer/email/campaigns/${campaign.id}/send`, { version: 1 })).status, 200);
+  const got = await until('the review email', async () => mailsTo(mail('later'))[0]);
+  assert.equal(mailsTo(mail('happy')).length + mailsTo(mail('prospect')).length, 0);
+  const path = new URL(got.mail.text.match(/Write a review: (\S+)/)[1]).pathname;
+  assert.equal((await open(path, { rating: '4' })).status, 303);
+  await until('asked by email', async () => (await person('later')).askedVia === 'email');
+  const story = (await api('GET', `/api/customer/leads/${ids.later}/journey`)).body.timeline.map((t: any) => t.title);
+  assert.ok(story.includes('Was asked for a review') && story.includes('Gave you 4 of 5 stars'));
+  const again = (await api('POST', '/api/customer/email/campaigns', { name: 'Again', audience: 'review', content: mailContent })).body.campaign;
+  assert.match((await api('POST', `/api/customer/email/campaigns/${again.id}/send`, { version: 1 })).body.error, /Nobody/);
+
+  // Deleting a person deletes their review, link and public words. Entered reviews can be removed.
+  await api('DELETE', `/api/customer/leads/${ids.happy}`);
+  assert.equal((await open(happy)).status, 404);
+  assert.ok(!(await live()).includes('bread'));
+  assert.equal((await api('DELETE', `/api/customer/reviews/${google}`, {})).status, 200);
+  assert.deepEqual((await state()).total, { count: 2, average: 3, stars: [0, 1, 0, 1, 0] });
+
+  // Without a plan, the form closes like the other public pages.
+  const plan = (await pool.query('SELECT status FROM workspace_subscriptions WHERE workspace_id = $1', [u.ws])).rows[0];
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'canceled' WHERE workspace_id = $1`, [u.ws]);
+  assert.deepEqual([(await open(cross)).status, (await ask('cross')).status], [404, 402]);
+  await pool.query('UPDATE workspace_subscriptions SET status = $2 WHERE workspace_id = $1', [u.ws, plan.status]);
+});
+
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
   const u = earlyAccount;
   const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });

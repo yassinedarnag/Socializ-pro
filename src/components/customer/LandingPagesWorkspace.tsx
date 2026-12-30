@@ -260,6 +260,9 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={editor.content.askNews === true} onChange={(e) => set({ askNews: e.target.checked })} /> Offer email news (visitors choose)
               </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={editor.content.showReviews === true} onChange={(e) => set({ showReviews: e.target.checked })} /> Show my reviews (choose them in Reviews)
+              </label>
             </div>
           </fieldset>
           <div className="space-y-5 min-w-0">

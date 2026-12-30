@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Check, Circle, Plus, RefreshCw, Send, Sparkles, Trash2 } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { Finding, Section } from '../../utils/businessIntelligence.ts';
-import { AUDIENCE_LABELS, AUDIENCES, checkEmail, findBlockers, type Audience, type EmailContent } from '../../utils/emailContent.ts';
+import { AUDIENCE_LABELS, AUDIENCES, checkEmail, findBlockers, REVIEW_BUTTON, type Audience, type EmailContent } from '../../utils/emailContent.ts';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 import { SuggestionList } from './SuggestionList.tsx';
 
@@ -245,10 +245,11 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
                 Button leads to
                 <select value={editor.content.pageId ?? ''} onChange={(e) => set({ pageId: e.target.value || null })} className={`${inputCls} mt-1`}>
                   <option value="">No button</option>
+                  <option value={REVIEW_BUTTON}>Their own review form</option>
                   {data.pages.map((p) => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
-                  {editor.content.pageId && !data.pages.some((p) => p.id === editor.content.pageId) && <option value={editor.content.pageId}>A page that is not online</option>}
+                  {editor.content.pageId && editor.content.pageId !== REVIEW_BUTTON && !data.pages.some((p) => p.id === editor.content.pageId) && <option value={editor.content.pageId}>A page that is not online</option>}
                 </select>
               </label>
               {editor.content.pageId && (

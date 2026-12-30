@@ -1,4 +1,5 @@
 import type { EmailContent } from '../utils/emailContent.ts';
+import type { ReviewLink } from '../utils/reviews.ts';
 import type { Reward } from '../utils/loyalty.ts';
 import type { PageContent } from '../utils/landingPage.ts';
 import { sql } from 'drizzle-orm';
@@ -1493,3 +1494,56 @@ export const loyaltyCards = pgTable('loyalty_cards', {
   token: text('token').notNull().unique(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// 64. Where people can also leave a public review, for example Google.
+export const reviewSettings = pgTable('review_settings', {
+  workspaceId: text('workspace_id')
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  links: jsonb('links').$type<ReviewLink[]>().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 65. One private review link per customer. askedAt stays empty until the link was copied or really emailed.
+export const reviewRequests = pgTable(
+  'review_requests',
+  {
+    clientId: text('client_id')
+      .primaryKey()
+      .references(() => clients.id, { onDelete: 'cascade' }),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    token: text('token').notNull().unique(),
+    askedAt: timestamp('asked_at'),
+    askedVia: text('asked_via'), // link | email
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('review_requests_workspace').on(t.workspaceId)],
+);
+
+// 66. Reviews: sent through the private link (form), or entered by hand from another site.
+export const customerReviews = pgTable(
+  'customer_reviews',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    // Only set for the form. Unique, so one person counts once.
+    clientId: text('client_id')
+      .unique()
+      .references(() => clients.id, { onDelete: 'cascade' }),
+    source: text('source').notNull(), // form | google | facebook | other
+    rating: integer('rating').notNull(),
+    body: text('body').notNull().default(''),
+    authorName: text('author_name').notNull().default(''),
+    reviewedOn: text('reviewed_on').notNull(), // YYYY-MM-DD
+    mayPublish: boolean('may_publish').notNull().default(false),
+    showOnPages: boolean('show_on_pages').notNull().default(false),
+    reply: text('reply').notNull().default(''),
+    answeredAt: timestamp('answered_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('customer_reviews_workspace').on(t.workspaceId, t.reviewedOn)],
+);

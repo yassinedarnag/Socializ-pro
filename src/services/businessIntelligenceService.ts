@@ -9,6 +9,7 @@ import {
   businessTransactions,
   clients,
   customerCampaignMetrics,
+  customerReviews,
   emailMessages,
   healthLimits,
   posts,
@@ -93,20 +94,21 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
 
 /** Where the numbers come from, and what is not connected. */
 async function listDataSources(workspaceId: string) {
-  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits | typeof emailMessages) => {
+  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits | typeof emailMessages | typeof customerReviews) => {
     const [row] = await db
       .select({ n: sql<number>`count(*)::int`, at: sql<string | null>`max(${table.createdAt})` })
       .from(table)
       .where(and(eq(table.workspaceId, workspaceId), table === emailMessages ? isNotNull(emailMessages.sentAt) : undefined));
     return row;
   };
-  const [tx, leads, campaigns, content, visits, emails, linkedin] = await Promise.all([
+  const [tx, leads, campaigns, content, visits, emails, reviews, linkedin] = await Promise.all([
     last(businessTransactions),
     last(clients),
     last(customerCampaignMetrics),
     last(posts),
     last(webVisits),
     last(emailMessages),
+    last(customerReviews),
     db
       .select({ expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
@@ -132,6 +134,8 @@ async function listDataSources(workspaceId: string) {
       : missing('linkedin', 'LinkedIn publishing', 'Connect it in the Content Calendar'),
     own('visits', 'Landing page visits and forms', visits, 'Counted on your landing pages, without cookies'),
     own('email', 'Marketing emails', emails, 'Emails handed to the email service. Tests do not count'),
+    own('reviews', 'Reviews', reviews, 'Your own review form, or entered by you'),
+    missing('google_reviews', 'Google and Facebook reviews', 'No integration yet. Enter those reviews by hand'),
     missing('website', 'Your own website', 'No integration yet. Link it to a landing page to see those visits'),
     missing('ads', 'Ad platforms (Meta, Google)', 'No integration yet'),
     missing('shop', 'Online shop', 'No integration yet'),

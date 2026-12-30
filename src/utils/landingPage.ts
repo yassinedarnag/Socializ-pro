@@ -1,4 +1,5 @@
 /** Landing pages: what a page contains, the advice on it, and the HTML visitors get. */
+import { renderPublicReviews, type PublicReviews } from './reviews.ts';
 
 export interface PageContent {
   headline: string;
@@ -15,6 +16,8 @@ export interface PageContent {
   askMessage: boolean;
   /** Adds an unticked box to agree to marketing emails. Missing on pages from before email marketing. */
   askNews?: boolean;
+  /** Adds the reviews chosen in the Reviews section. Missing on pages from before reviews. */
+  showReviews?: boolean;
 }
 
 /** What a visitor agrees to. Stored word for word as proof of the consent. */
@@ -51,6 +54,7 @@ export function parsePageContent(raw: unknown): PageContent {
     askPhone: r.askPhone === true,
     askMessage: r.askMessage === true,
     askNews: r.askNews === true,
+    showReviews: r.showReviews === true,
   };
 }
 
@@ -92,7 +96,7 @@ export function checkPage(c: PageContent): PageCheck[] {
     { key: 'headline', ok: c.headline.length > 0 && c.headline.length <= 80, label: 'The headline says what you offer in 80 characters or less' },
     { key: 'benefits', ok: c.benefits.length >= 3, label: 'At least 3 benefits for the customer' },
     { key: 'cta', ok: c.ctaLabel.length > 0 && !/^(submit|send|click here|ok)$/i.test(c.ctaLabel), label: 'The button says what happens next, not just "Submit"' },
-    { key: 'quote', ok: c.quote.length > 0 && c.quoteName.length > 0, label: 'Words from a real customer, with their name' },
+    { key: 'quote', ok: c.showReviews === true || (c.quote.length > 0 && c.quoteName.length > 0), label: 'Words from a real customer with their name, or your reviews' },
     { key: 'privacy', ok: c.privacyUrl.length > 0, label: 'A link to your privacy policy, because the form collects personal details' },
   ];
 }
@@ -119,6 +123,7 @@ export interface PageView {
   query: string;
   countVisit: boolean;
   sent: boolean;
+  reviews?: PublicReviews | null;
   error?: string;
   values?: Partial<Record<'name' | 'email' | 'phone' | 'message' | 'news', string>>;
 }
@@ -156,6 +161,7 @@ main{max-width:1040px;margin:0 auto;padding:40px 20px;display:grid;gap:40px}@med
 .brand{font-weight:600;border-left:4px solid ${color};padding-left:10px;margin:0 0 20px}h1{font-size:clamp(30px,5vw,46px);line-height:1.12;margin:0 0 14px;overflow-wrap:anywhere}
 .lead{font-size:19px;color:#475569;margin:0 0 24px}ul{padding-left:22px;margin:0 0 24px}li{margin:8px 0}li::marker{color:${color}}.details{white-space:pre-line}
 blockquote{margin:28px 0 0;padding:16px 20px;background:#fff;border-radius:12px;border:1px solid #e2e8f0}blockquote footer{margin-top:8px;color:#475569;font-size:15px}
+.reviews h2{font-size:22px;margin:36px 0 0}.reviews blockquote{margin-top:14px;overflow-wrap:anywhere;white-space:pre-line}
 .card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;box-shadow:0 8px 30px rgb(15 23 42/.06)}.card h2{margin:0;font-size:20px}
 label{display:block;font-size:14px;font-weight:600;margin-bottom:14px}input,textarea{display:block;width:100%;margin-top:5px;padding:11px 12px;font:inherit;font-weight:400;border:1px solid #94a3b8;border-radius:9px;background:#fff;color:inherit}
 input:focus,textarea:focus,button:focus-visible{outline:3px solid ${color}66;outline-offset:1px}button{width:100%;padding:13px;font:inherit;font-weight:700;border:0;border-radius:9px;background:${color};color:${readableTextOn(color)};cursor:pointer}
@@ -165,5 +171,5 @@ input:focus,textarea:focus,button:focus-visible{outline:3px solid ${color}66;out
 <p class="brand">${esc(v.businessName)}</p><h1>${esc(c.headline)}</h1>${c.subheadline ? `<p class="lead">${esc(c.subheadline)}</p>` : ''}
 ${c.benefits.length > 0 ? `<ul>${c.benefits.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${c.details ? `<p class="details">${esc(c.details)}</p>` : ''}
 ${c.quote ? `<blockquote>${esc(c.quote)}${c.quoteName ? `<footer>${esc(c.quoteName)}</footer>` : ''}</blockquote>` : ''}
-</section>${form}</main>${script}</body></html>`;
+${c.showReviews && v.reviews ? renderPublicReviews(v.reviews) : ''}</section>${form}</main>${script}</body></html>`;
 }

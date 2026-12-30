@@ -16,6 +16,7 @@ import {
 } from '../services/businessIntelligenceService.ts';
 import { explainHealth, getBusinessHealth, getRadar } from '../services/businessHealthService.ts';
 import { getEmailFindings, isEmailFinding } from '../services/emailService.ts';
+import { getReviewFindings, isReviewFinding } from '../services/reviewService.ts';
 import { getLoyaltyFindings, isLoyaltyFinding } from '../services/loyaltyService.ts';
 import { getWebsiteFindings, isWebsiteFinding } from '../services/websiteService.ts';
 import { GOAL_METRICS, isValidPastDate } from '../utils/businessIntelligence.ts';
@@ -112,7 +113,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
       const status = assertEnumValue(req.body.status, 'status', ['open', 'dismissed'], 'open');
       const completedAt = status === 'open' ? null : new Date();
       const fromRadar = findingKey.startsWith('radar:');
-      const loadFindings = isWebsiteFinding(findingKey) ? getWebsiteFindings : isEmailFinding(findingKey) ? getEmailFindings : isLoyaltyFinding(findingKey) ? getLoyaltyFindings : null;
+      const loadFindings = isWebsiteFinding(findingKey) ? getWebsiteFindings : isEmailFinding(findingKey) ? getEmailFindings : isLoyaltyFinding(findingKey) ? getLoyaltyFindings : isReviewFinding(findingKey) ? getReviewFindings : null;
       let finding: { goalMetric: string; title: string; detail: string; clientId: string | null } | undefined;
       if (fromRadar) {
         const o = (await getRadar(workspaceId)).opportunities.find((x) => x.key === findingKey);

@@ -26,7 +26,7 @@ Status words used here:
 | 7 | Loyalty & Retention | **Complete (AI wording not tested live)** | Who comes back and who is late, from recorded sales. Points program, rewards, private points cards, emails to people with a reward waiting |
 | 12 | Experimentation | Not started | – |
 | 2 | SEO & Organic Growth | Not started | – |
-| 4 | Reputation & Reviews | Not started | – |
+| 4 | Reputation & Reviews | **Complete for your own review form (AI wording not tested live)** | Private review links, requests by link or email, public form, answers, reviews on landing pages, ratings. Google and Facebook reviews are entered by hand |
 | 6 | E-commerce Growth | Not started | – |
 
 ## 1. Architecture assessment
@@ -87,7 +87,7 @@ Business intelligence layer (done)
 ├── 15 Subscription & Usage (done, except live Stripe)
 ├── 14 Collaboration (sign-in and roles, done) ── shared permissions for everything else
 ├── Contact consent and send queue (done for email)
-│   └── 3 Email (built) / SMS / WhatsApp ── 7 Loyalty (done) ── 4 Review requests
+│   └── 3 Email (built) / SMS / WhatsApp ── 7 Loyalty (done) ── 4 Review requests (done)
 ├── Visit tracking (done)
 │   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping (done) ── 12 Experiments
 ├── 2 SEO (site checks, then Search Console)
@@ -104,7 +104,7 @@ Business intelligence layer (done)
 | 2 (done) | 13, 16 | Existing data only, no outside accounts | – |
 | 3 (done) | 14, 15 | Real team access before more modules multiply the permission work | Stripe test; email sender (optional) |
 | 4 (done) | 1, 9, 10 | Visits make attribution and journeys real | – |
-| 5 (email built, 7 done) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
+| 5 (email built, 7 and 4 done) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
 | 6 | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
 | 8 | 12, 11, 17 | Pointless without traffic and months of history | – |
@@ -124,6 +124,9 @@ usage row per workspace and month.
 record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change it in the owner console).
 
 **Added in step 5 (loyalty):** `loyalty_programs`, `loyalty_entries` (points ledger), `loyalty_cards` (private links).
+
+**Added in step 5 (reviews):** `review_settings` (public links), `review_requests` (one private link per customer),
+`customer_reviews`.
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -156,6 +159,10 @@ record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change i
 | `PUT /loyalty/program` | Set up, change or turn off the points program |
 | `GET /loyalty/members/:id` | Points history of one customer |
 | `POST /loyalty/members/:id/redeem`, `/adjust`, `/card` | Give a reward; correct points; get or renew the card link |
+| `GET /reviews`, `POST /reviews/explain` | Ratings, reviews, who was asked; the same in plain words |
+| `PUT /reviews/links`, `POST /reviews/requests` | Public review sites; the private link of one customer |
+| `POST /reviews`, `DELETE /reviews/:id` | Enter or remove a review from another site |
+| `POST /reviews/:id/draft-reply`, `PUT /reviews/:id/reply`, `/shown` | Suggest and save an answer; show on landing pages |
 
 Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
 `GET` and `POST /e/confirm/:token` and `/e/stop/:id` (agree and unsubscribe), `POST /api/webhooks/email` (delivery reports).
@@ -167,7 +174,6 @@ Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a 
 | Modules | New records |
 | --- | --- |
 | 12 | `experiments`, `experiment_assignments` |
-| 4 | `reviews` |
 | 6 | `shop_connections`, `products`, `orders` (orders create `business_transactions`) |
 | 2, 5, 8 | `site_audits`, `search_metrics`, `competitors`, `competitor_snapshots`, `brand_assets` |
 
@@ -245,6 +251,22 @@ to what was used.
 - While the program is off, nobody earns or uses points, and cards do not open. Sales recorded meanwhile count once it is on again.
 - Reward cost is the customer's own estimate and is labelled so. "Bought again after a reward" is not shown as proof.
 - Not built: automatic win-back emails (a person approves every email), expiry of points, levels, more than one currency.
+
+**Module 4:** 1–6 pass for the own review form, except AI wording with a real key. It serves "revenue", "new customers" and
+"new leads".
+
+**Review rules**
+- Everyone gets the same form and afterwards the same public links, whatever rating they gave. Sending only happy customers to
+  Google breaks Google's rules and is unlawful in some countries, so the app must never do it.
+- One review per person. Reviews from the form cannot be edited, or removed one by one, by the team. They go when the person is
+  deleted from the Leads Inbox.
+- A review is shown on landing pages only if its writer ticked the box, someone who may publish chose it, and the page has "Show
+  my reviews" on. The page says that reviews were chosen, and gives the average of all reviews from the form.
+- Entered reviews are labelled with their site, and never shown on landing pages.
+- Copying a link counts as asking. An email counts once the email service accepted it. Test emails do not count.
+- Without reviews the average is "unknown", never 0.
+- Not built: reading or answering Google and Facebook reviews inside the app (needs approved access to the Google Business
+  Profile API and a Meta app), automatic requests after a sale, a second review by the same person.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

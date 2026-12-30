@@ -21,6 +21,7 @@ import {
   recordPageVisit,
   resolvePost,
 } from '../services/websiteService.ts';
+import { getPublicReviews } from '../services/reviewService.ts';
 import { ATTRIBUTION_MODELS, parseVisitSource } from '../utils/attribution.ts';
 import { sanitizeLeadCaptureInput } from '../utils/customerWorkspaceEngine.ts';
 import { newsConsentText, parsePageContent, renderLandingPage, type PageView } from '../utils/landingPage.ts';
@@ -31,7 +32,8 @@ const BOT_RE = /bot|crawl|spider|slurp|facebookexternalhit|preview/i;
 
 /** Pages visitors open without signing in. Plain HTML: fast, readable by search engines, works without scripts. */
 export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: string, max: number) => RequestHandler) {
-  const send = (res: Response, status: number, page: LivePage, slug: string, view: Partial<PageView>) => {
+  const send = async (res: Response, status: number, page: LivePage, slug: string, view: Partial<PageView>) => {
+    const reviews = page.content.showReviews ? await getPublicReviews(page.workspaceId) : null;
     const nonce = crypto.randomBytes(16).toString('base64');
     res
       .status(status)
@@ -41,7 +43,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
         'X-Frame-Options': 'DENY',
         'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       })
-      .send(renderLandingPage(page.content, { slug, businessName: page.businessName, color: page.color, nonce, visitId: newVisitId(), query: '', countVisit: false, sent: false, ...view }));
+      .send(renderLandingPage(page.content, { slug, businessName: page.businessName, color: page.color, nonce, visitId: newVisitId(), query: '', countVisit: false, sent: false, reviews, ...view }));
   };
   const notFound = (res: Response) => res.status(404).type('text/plain').send('This page is not available.');
   const route = (fn: (req: Request, res: Response, page: LivePage, slug: string) => Promise<unknown>) => async (req: Request, res: Response) => {
@@ -62,7 +64,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
     route(async (req, res, page, slug) => {
       const at = req.originalUrl.indexOf('?');
       const query = at < 0 ? '' : req.originalUrl.slice(at, at + 1000);
-      send(res, 200, page, slug, { query, sent: req.query.sent === '1', countVisit: req.query.nocount !== '1' });
+      await send(res, 200, page, slug, { query, sent: req.query.sent === '1', countVisit: req.query.nocount !== '1' });
     }),
   );
 
@@ -156,7 +158,9 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
         .from(workspaces)
         .leftJoin(customerBrandKits, eq(customerBrandKits.workspaceId, workspaces.id))
         .where(eq(workspaces.id, workspaceId));
-      const html = renderLandingPage(parsePageContent(req.body.content), {
+      const content = parsePageContent(req.body.content);
+      const html = renderLandingPage(content, {
+        reviews: content.showReviews ? await getPublicReviews(workspaceId) : null,
         slug: 'preview', businessName: kit.businessName || kit.name, color: kit.color ?? '', nonce: 'preview', visitId: '', query: '', countVisit: false, sent: req.body.sent === true,
       });
       res.json({ html });

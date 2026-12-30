@@ -8,11 +8,13 @@ export interface EmailContent {
   /** Plain text. An empty line starts a new paragraph; {name} becomes the first name. */
   body: string;
   ctaLabel: string;
-  /** Landing page behind the button. */
+  /** Landing page behind the button, or REVIEW_BUTTON for each person's own review form. */
   pageId: string | null;
 }
 
-export const AUDIENCES = ['all', 'open', 'customers', 'quiet', 'reward'] as const;
+export const REVIEW_BUTTON = 'review';
+
+export const AUDIENCES = ['all', 'open', 'customers', 'quiet', 'reward', 'review'] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export const QUIET_DAYS = 60;
 export const AUDIENCE_LABELS: Record<Audience, string> = {
@@ -21,6 +23,7 @@ export const AUDIENCE_LABELS: Record<Audience, string> = {
   customers: 'Customers',
   quiet: `Customers whose last recorded sale was over ${QUIET_DAYS} days ago`,
   reward: 'Customers with enough points for a reward',
+  review: 'Customers who were never asked for a review',
 };
 
 export interface AudienceContact {
@@ -31,6 +34,7 @@ export interface AudienceContact {
   /** Date of the last recorded sale (YYYY-MM-DD). */
   lastSaleOn: string | null;
   points: number;
+  askedForReview: boolean;
 }
 
 /** Who gets the email: one entry per address, even when the same person is in the inbox twice. */
@@ -49,6 +53,7 @@ export function pickAudience(contacts: AudienceContact[], audience: Audience, no
       customers: isCustomer,
       quiet: isCustomer && lastSaleOn !== null && lastSaleOn < cutoff,
       reward: cheapestReward !== null && person.points >= cheapestReward,
+      review: (isCustomer || lastSaleOn !== null) && !same.some((c) => c.askedForReview),
     }[audience];
     if (fits) out.push({ ...person, email });
   }
@@ -65,7 +70,7 @@ export function findBlockers(c: EmailContent): string[] {
   return [
     !c.subject && 'Write a subject.',
     !c.body && 'Write a message.',
-    /https?:\/\/|www\./i.test(`${c.subject} ${c.body}`) && 'Remove links from the text. Use the button instead: it leads to your landing page and its visits are counted.',
+    /https?:\/\/|www\./i.test(`${c.subject} ${c.body}`) && 'Remove links from the text. Use the button instead: it leads to your landing page or review form.',
     c.pageId && !c.ctaLabel && 'Write a text for the button.',
   ].filter((x): x is string => Boolean(x));
 }
@@ -104,7 +109,7 @@ export function checkEmail(c: EmailContent): Array<{ key: string; ok: boolean; l
     { key: 'subject', ok: c.subject.length > 0 && c.subject.length <= 60, label: 'The subject fits on a phone (60 characters or less)' },
     { key: 'calm', ok: c.subject.length > 0 && !/!!|\p{Lu}{5,}/u.test(c.subject), label: 'The subject has no shouting (capitals, "!!")' },
     { key: 'body', ok: c.body.length >= 40 && c.body.length <= 1500, label: 'The message is short: 40 to 1,500 characters' },
-    { key: 'link', ok: Boolean(c.pageId), label: 'A button leads to a landing page, so you see what the email brings in' },
+    { key: 'link', ok: Boolean(c.pageId), label: 'A button leads to a landing page or your review form, so you see what the email brings in' },
   ];
 }
 

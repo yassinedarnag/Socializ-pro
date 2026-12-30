@@ -112,6 +112,8 @@ export function buildTimeline(input: {
     if (e.type === 'lead.stage_changed') push(e.at, `Moved to ${STAGE_NAMES[String(e.properties.to)] ?? e.properties.to}`, `From ${STAGE_NAMES[String(e.properties.from)] ?? e.properties.from}`);
     if (e.type === 'lead.returned') push(e.at, 'Wrote again', String(e.properties.message ?? ''));
     if (e.type === 'loyalty.redeemed') push(e.at, `Got the reward "${e.properties.reward}"`, `For ${e.properties.points} points`);
+    if (e.type === 'review.asked') push(e.at, 'Was asked for a review', e.properties.via === 'email' ? 'By email' : 'With a copied link');
+    if (e.type === 'review.received') push(e.at, `Gave you ${e.properties.rating} of 5 stars`);
     if (e.type === 'email.subscribed') push(e.at, 'Agreed to marketing emails');
     if (e.type === 'email.unsubscribed') push(e.at, 'Stopped marketing emails');
   }

@@ -17,12 +17,14 @@ import {
   pickAudience,
   renderCampaignEmail,
   renderConfirmEmail,
+  REVIEW_BUTTON,
   shouldStopSending,
   usesPoints,
   type Audience,
   type EmailContent,
 } from '../utils/emailContent.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
+import { ensureReviewToken, listAskedClients, markAsked } from './reviewService.ts';
 import { getActiveProgram, getBalances, syncLoyalty } from './loyaltyService.ts';
 import { newId, recordActivity } from './businessIntelligenceService.ts';
 import { getEmailMode, sendEmail } from './emailProvider.ts';
@@ -190,7 +192,8 @@ async function loadContacts(tx: Pick<typeof db, 'select'>, workspaceId: string) 
     .where(and(eq(businessTransactions.workspaceId, workspaceId), eq(businessTransactions.kind, 'sale'), isNotNull(businessTransactions.clientId), sql`${businessTransactions.voidedAt} IS NULL`))
     .groupBy(businessTransactions.clientId);
   const balances = await getBalances(tx, workspaceId);
-  return rows.map(({ contactName, ...r }) => ({ ...r, name: contactName || r.name, points: balances.get(r.id) ?? 0, lastSaleOn: sales.find((s) => s.clientId === r.id)?.last ?? null }));
+  const asked = await listAskedClients(tx, workspaceId);
+  return rows.map(({ contactName, ...r }) => ({ ...r, name: contactName || r.name, points: balances.get(r.id) ?? 0, askedForReview: asked.has(r.id), lastSaleOn: sales.find((s) => s.clientId === r.id)?.last ?? null }));
 }
 
 export async function getEmailUsage(tx: Pick<typeof db, 'select'>, workspaceId: string, now = new Date()) {
@@ -215,7 +218,7 @@ async function checkSendable(tx: Pick<typeof db, 'select'>, campaign: Campaign, 
   const [ws] = await tx.select({ status: workspaces.status }).from(workspaces).where(eq(workspaces.id, workspaceId));
   const entitlement = evaluateEntitlement(await ensureWorkspaceSubscription(workspaceId));
   if (ws?.status !== 'active' || !entitlement.ok) return stop(entitlement.ok ? 'This workspace is not active.' : entitlement.reason);
-  if (campaign.content.pageId) {
+  if (campaign.content.pageId && campaign.content.pageId !== REVIEW_BUTTON) {
     const [page] = await tx.select({ id: landingPages.id }).from(landingPages).where(and(eq(landingPages.id, campaign.content.pageId), eq(landingPages.workspaceId, workspaceId), isNotNull(landingPages.live)));
     if (!page) return stop('The landing page behind the button is not online.');
   }
@@ -492,6 +495,7 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
   const sender = await loadSender(m.workspaceId);
   let email: { subject: string; html: string; text: string };
   let unsubscribeUrl: string | null = null;
+  let asksReview = false;
   if (m.kind === 'confirm') {
     if (consent?.status !== 'pending' || !consent.confirmToken || now.getTime() - m.createdAt.getTime() > MAX_CAMPAIGN_MS) {
       await setMessage(m.id, { status: 'skipped' });
@@ -512,6 +516,8 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
       return true;
     }
     const [page] = campaign.content.pageId ? await db.select({ slug: landingPages.slug }).from(landingPages).where(eq(landingPages.id, campaign.content.pageId)) : [];
+    asksReview = campaign.content.pageId === REVIEW_BUTTON && m.clientId !== null;
+    const reviewUrl = asksReview ? `${appUrl}/r/${await ensureReviewToken(m.workspaceId, m.clientId!)}` : null;
     unsubscribeUrl = `${appUrl}/e/stop/${m.id}`;
     email = renderCampaignEmail(campaign.content, {
       businessName: sender.businessName,
@@ -519,7 +525,7 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
       postalAddress: sender.settings.postalAddress,
       recipientName: m.name,
       points: m.clientId && usesPoints(campaign.content) ? ((await getBalances(db, m.workspaceId, m.clientId)).get(m.clientId) ?? 0) : 0,
-      ctaUrl: page ? `${appUrl}/p/${page.slug}?${new URLSearchParams({ utm_source: 'email', utm_medium: 'email', utm_campaign: campaign.linkKey })}` : null,
+      ctaUrl: page ? `${appUrl}/p/${page.slug}?${new URLSearchParams({ utm_source: 'email', utm_medium: 'email', utm_campaign: campaign.linkKey })}` : reviewUrl,
       unsubscribeUrl,
     });
   }
@@ -529,8 +535,10 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
     return true;
   }
   const result = await sendEmail({ messageId: m.id, fromName: sender.settings?.senderName ?? sender.businessName, replyTo: sender.settings?.replyTo ?? null, to: m.email, ...email, unsubscribeUrl });
-  if (result.kind === 'accepted') await setMessage(m.id, { status: 'sent', providerId: result.id, sentAt: new Date(), error: null });
-  else if (result.kind === 'rejected') await setMessage(m.id, { status: 'failed', error: 'The email service refused this address or email.' });
+  if (result.kind === 'accepted') {
+    await setMessage(m.id, { status: 'sent', providerId: result.id, sentAt: new Date(), error: null });
+    if (asksReview) await markAsked(m.workspaceId, m.clientId!, 'email');
+  } else if (result.kind === 'rejected') await setMessage(m.id, { status: 'failed', error: 'The email service refused this address or email.' });
   else if (result.kind === 'paused') await setMessage(m.id, { status: 'queued', nextAttemptAt: new Date(now.getTime() + 60_000) });
   else if (m.attempts >= RETRY_AFTER_MS.length) await setMessage(m.id, { status: 'failed', error: 'The email service did not answer. It may or may not have arrived.' });
   else await setMessage(m.id, { status: 'queued', attempts: m.attempts + 1, nextAttemptAt: new Date(now.getTime() + RETRY_AFTER_MS[m.attempts]) });
