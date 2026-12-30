@@ -129,6 +129,7 @@ before(async () => {
       SOCIAL_TOKEN_KEY: crypto.randomBytes(32).toString('base64'),
       GEMINI_API_KEY: '',
       PUBLISH_INTERVAL_SECONDS: '1',
+      HEALTH_INTERVAL_SECONDS: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -436,4 +437,99 @@ test('business review: goal, real sales, action and written review', { skip }, a
   // Naming your own workspace does not help with someone else's record.
   const cross = await call('DELETE', `/api/customer/goals/${result.goals[0].id}?workspaceId=${outsider.ws}`, { token: outsider.token });
   assert.equal(cross.status, 404);
+});
+
+test('health and radar: daily check, opportunity, action and its real result', { skip }, async () => {
+  const u = await register('radar');
+  const other = await stranger();
+  const ym = new Date().toISOString().slice(0, 7);
+  const mine = (method: string, path: string, body?: object) =>
+    call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });
+  const health = async () => (await mine('GET', '/api/customer/health')).body;
+  const radar = async () => (await mine('GET', '/api/customer/radar')).body;
+  const statusOf = (h: any, key: string) => h.checks.find((c: any) => c.key === key).status;
+  const addLead = async (name: string, ageDays: number, monthlyValueUsd = 0) => {
+    const { lead } = (await mine('POST', '/api/customer/leads', { name, leadSource: 'Web', monthlyValueUsd })).body;
+    await pool.query(`UPDATE clients SET created_at = now() - make_interval(days => $2) WHERE id = $1`, [lead.id, ageDays]);
+    return lead.id as string;
+  };
+  const snapshots = async (ws: string) => (await pool.query('SELECT * FROM health_snapshots WHERE workspace_id = $1 ORDER BY day', [ws])).rows;
+  const waitForSnapshot = async () => {
+    for (let i = 0; i < 40 && (await snapshots(u.ws)).length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+    return snapshots(u.ws);
+  };
+
+  // Empty business: nothing is judged and nothing is suggested.
+  const start = await health();
+  assert.ok(start.checks.every((c: any) => c.status === 'unknown'));
+  assert.deepEqual((await radar()).opportunities, []);
+
+  // A waiting lead shows up in both places, and the customer's own limit decides.
+  const dana = await addLead('Dana', 5, 800);
+  const erik = await addLead('Erik', 4);
+  assert.equal(statusOf(await health(), 'lead_response'), 'watch');
+  assert.equal((await mine('PUT', '/api/customer/health/limits', { leadWaitDays: 0, postGapDays: 7 })).status, 400);
+  assert.equal((await mine('PUT', '/api/customer/health/limits', { leadWaitDays: 10, postGapDays: 7 })).status, 200);
+  assert.equal(statusOf(await health(), 'lead_response'), 'good');
+  assert.equal((await radar()).total, 0);
+  await mine('PUT', '/api/customer/health/limits', { leadWaitDays: 2, postGapDays: 7 });
+  const found = (await radar()).opportunities;
+  assert.deepEqual(found.map((o: any) => [o.clientId, o.estimateUsd]), [[dana, 800], [erik, null]]);
+
+  // The monitor saves one check a day by itself, and compares it with the day before.
+  await waitForSnapshot();
+  await pool.query('DELETE FROM health_snapshots WHERE workspace_id = $1', [u.ws]);
+  await pool.query(`INSERT INTO health_snapshots (id, workspace_id, day, checks) VALUES ($1, $2, to_char(now() AT TIME ZONE 'utc' - interval '1 day', 'YYYY-MM-DD'), $3)`, [
+    `hs-${run}`,
+    u.ws,
+    JSON.stringify([{ key: 'lead_response', status: 'good' }]),
+  ]);
+  for (let i = 0; i < 40 && (await snapshots(u.ws)).length < 2; i++) await new Promise((r) => setTimeout(r, 100));
+  const watched = await health();
+  assert.equal(watched.daysMonitored, 2);
+  assert.deepEqual(watched.changes.map((c: any) => [c.key, c.from, c.to]), [['lead_response', 'good', 'problem']]);
+
+  // Accept one, hide the other. Both leave the list; a second click changes nothing.
+  const decide = (o: any, status: string) => mine('POST', '/api/customer/actions', { period: ym, findingKey: o.key, status });
+  const [accepted] = await Promise.all([decide(found[0], 'open'), decide(found[0], 'open')]);
+  assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+  assert.equal(accepted.body.action.sourceModule, 'opportunity_radar');
+  assert.equal((await decide(found[1], 'dismissed')).status, 201);
+  let view = await radar();
+  assert.equal(view.total, 0);
+  assert.equal(view.actions.length, 1);
+  assert.deepEqual(view.actions[0].outcome, { movedTo: null, salesUsd: null });
+  assert.equal((await mine('POST', '/api/customer/actions', { period: ym, findingKey: 'radar:waiting_lead:nobody' })).status, 409);
+
+  // Do it: message, then win the deal. The result comes from the records.
+  const draft = await mine('POST', `/api/customer/leads/${dana}/ai-followup`, { channel: 'email' });
+  assert.match(draft.body.message, /Dana/);
+  assert.equal((await mine('POST', `/api/customer/leads/${dana}/convert-to-revenue`, { revenueUsd: 640 })).status, 200);
+  await mine('PATCH', `/api/customer/actions/${view.actions[0].id}`, { status: 'done' });
+  view = await radar();
+  assert.deepEqual([view.actions[0].status, view.actions[0].outcome], ['done', { movedTo: 'won', salesUsd: 640 }]);
+  const review = (await call('GET', `/api/customer/intelligence?workspaceId=${u.ws}&period=${ym}`, { token: u.token })).body;
+  assert.ok(review.actions.some((a: any) => a.id === view.actions[0].id), 'the Business Review shows the same action');
+
+  // Without AI, the explanation is built from the checks.
+  const explained = await mine('POST', '/api/customer/health/explain', {});
+  assert.deepEqual([explained.status, explained.body.source], [200, 'rules']);
+
+  // Another customer sees none of it.
+  for (const path of ['/api/customer/health', '/api/customer/radar']) {
+    assert.equal((await call('GET', `${path}?workspaceId=${u.ws}`, { token: other.token })).status, 403, path);
+  }
+  assert.equal((await call('PUT', '/api/customer/health/limits', { token: other.token, body: { workspaceId: u.ws, leadWaitDays: 1, postGapDays: 1 } })).status, 403);
+  const foreign = await call('POST', '/api/customer/actions', { token: other.token, body: { workspaceId: other.ws, period: ym, findingKey: found[1].key } });
+  assert.equal(foreign.status, 409);
+
+  // Trial over: results stay readable, but paid work and daily checks stop.
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'trialing', current_period_end = now() - interval '1 day' WHERE workspace_id = $1`, [u.ws]);
+  await pool.query('DELETE FROM health_snapshots WHERE workspace_id = $1', [u.ws]);
+  for (const path of ['/api/customer/health/explain', '/api/customer/reviews/generate']) {
+    assert.equal((await mine('POST', path, { period: ym })).status, 402, path);
+  }
+  assert.equal((await mine('GET', '/api/customer/health')).status, 200);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal((await snapshots(u.ws)).length, 0);
 });

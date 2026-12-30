@@ -1,7 +1,7 @@
 import type { Express, Response } from 'express';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { businessActions, businessGoals, businessTransactions } from '../db/schema.ts';
+import { businessActions, businessGoals, businessTransactions, healthLimits } from '../db/schema.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { HttpError } from '../middleware/security.ts';
@@ -15,10 +15,11 @@ import {
   recordActivity,
   requirePeriod,
 } from '../services/businessIntelligenceService.ts';
+import { explainHealth, getBusinessHealth, getRadar } from '../services/businessHealthService.ts';
 import { GOAL_METRICS, isValidPastDate } from '../utils/businessIntelligence.ts';
 import { createWorkspaceGuards, sendError, type RouteHelpers } from './workspaceGuards.ts';
 
-/** Business intelligence layer and the Monthly Business Review module. */
+/** Business intelligence layer, Monthly Business Review, Business Health and Opportunity Radar. */
 export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
   const { requireWs, requirePaidWs } = createWorkspaceGuards(helpers);
 
@@ -120,26 +121,39 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
     handle(requireWs, async (req, res, workspaceId) => {
       const period = requirePeriod(String(req.body.period || ''));
       const findingKey = assertNonEmptyString(req.body.findingKey, 'findingKey', { maxLen: 200 });
-      const finding = (await computeBusinessFacts(workspaceId, period)).findings.find((f) => f.key === findingKey);
+      const status = assertEnumValue(req.body.status, 'status', ['open', 'dismissed'], 'open');
+      const completedAt = status === 'open' ? null : new Date();
+      const fromRadar = findingKey.startsWith('radar:');
+      let finding: { goalMetric: string; title: string; detail: string; clientId: string | null } | undefined;
+      if (fromRadar) {
+        const o = (await getRadar(workspaceId)).opportunities.find((x) => x.key === findingKey);
+        if (o) finding = { ...o, detail: o.evidence };
+      } else {
+        const f = (await computeBusinessFacts(workspaceId, period)).findings.find((x) => x.key === findingKey);
+        if (f) finding = { ...f, clientId: null };
+      }
       if (!finding) throw new HttpError(409, 'This suggestion no longer applies. Refresh the page.');
       const [action] = await db
         .insert(businessActions)
         .values({
           id: newId('act'),
           workspaceId,
-          sourceModule: 'business_review',
+          sourceModule: fromRadar ? 'opportunity_radar' : 'business_review',
           findingKey,
           goalMetric: finding.goalMetric,
           periodYm: period.ym,
+          clientId: finding.clientId,
           title: finding.title,
           detail: finding.detail,
+          status,
+          completedAt,
         })
         .onConflictDoUpdate({
           target: [businessActions.workspaceId, businessActions.periodYm, businessActions.findingKey],
-          set: { status: 'open', completedAt: null, title: finding.title, detail: finding.detail },
+          set: { status, completedAt, title: finding.title, detail: finding.detail },
         })
         .returning();
-      await helpers.writeAudit(workspaceId, req, 'customer.action_added', 'business_action', action.id, `Added action: ${action.title}`);
+      await helpers.writeAudit(workspaceId, req, status === 'open' ? 'customer.action_added' : 'customer.action_dismissed', 'business_action', action.id, `${status === 'open' ? 'Added action' : 'Hid suggestion'}: ${action.title}`);
       res.status(201).json({ action });
     }),
   );
@@ -150,12 +164,50 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
       const status = assertEnumValue(req.body.status, 'status', ['open', 'done', 'dismissed']);
       const [action] = await db
         .update(businessActions)
-        .set({ status, completedAt: status === 'done' ? new Date() : null })
+        .set({ status, completedAt: status === 'open' ? null : new Date() })
         .where(and(eq(businessActions.id, String(req.params.id)), eq(businessActions.workspaceId, workspaceId)))
         .returning();
       if (!action) throw new HttpError(404, 'Action not found.');
       await helpers.writeAudit(workspaceId, req, `customer.action_${status}`, 'business_action', action.id, `Marked "${action.title}" as ${status}.`);
       res.json({ action });
+    }),
+  );
+
+  app.get(
+    '/api/customer/health',
+    handle(requireWs, async (_req, res, workspaceId) => {
+      res.json(await getBusinessHealth(workspaceId));
+    }),
+  );
+
+  app.put(
+    '/api/customer/health/limits',
+    handle(requireWs, async (req, res, workspaceId) => {
+      const limits = {
+        leadWaitDays: assertFiniteNumber(req.body.leadWaitDays, 'Days a lead may wait', { min: 1, max: 60, integer: true }),
+        postGapDays: assertFiniteNumber(req.body.postGapDays, 'Days between posts', { min: 1, max: 90, integer: true }),
+      };
+      await db
+        .insert(healthLimits)
+        .values({ workspaceId, ...limits })
+        .onConflictDoUpdate({ target: healthLimits.workspaceId, set: { ...limits, updatedAt: new Date() } });
+      await helpers.writeAudit(workspaceId, req, 'customer.health_limits_set', 'workspace', workspaceId, `Health limits: contact leads within ${limits.leadWaitDays} days, post every ${limits.postGapDays} days.`);
+      res.json({ limits });
+    }),
+  );
+
+  app.post(
+    '/api/customer/health/explain',
+    handle(requirePaidWs, async (_req, res, workspaceId) => {
+      res.json(await explainHealth(workspaceId));
+    }),
+  );
+
+  app.get(
+    '/api/customer/radar',
+    handle(requireWs, async (_req, res, workspaceId) => {
+      const radar = await getRadar(workspaceId);
+      res.json({ ...radar, opportunities: radar.opportunities.slice(0, 20), total: radar.opportunities.length });
     }),
   );
 

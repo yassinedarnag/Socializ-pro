@@ -99,9 +99,9 @@ describe('contributions and findings', () => {
   });
 
   it('reports only what the records show, and only today\'s issues for the open month', () => {
-    assert.deepEqual(buildFindings(empty, march, computeMetrics(empty, march, null), [], now), []);
+    assert.deepEqual(buildFindings(empty, march, computeMetrics(empty, march, null), [], now, 3), []);
     const r = { ...empty, leads: [lead('old'), lead('fresh', { createdAt: new Date('2027-03-10T00:00:00Z') })], campaigns: [{ campaignName: 'Ad', periodYm: '2027-03', adSpendUsd: 50, leads: 0 }] };
-    const keys = (p: typeof march) => buildFindings(r, p, computeMetrics(r, p, null), [], now).map((f) => f.key);
+    const keys = (p: typeof march) => buildFindings(r, p, computeMetrics(r, p, null), [], now, 3).map((f) => f.key);
     assert.deepEqual(keys(march), ['spend-no-leads:Ad', 'waiting-leads']);
     assert.deepEqual(keys(feb), []);
   });

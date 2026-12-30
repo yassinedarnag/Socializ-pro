@@ -1227,6 +1227,7 @@ export const businessActions = pgTable(
     sourceModule: text('source_module').notNull(),
     findingKey: text('finding_key').notNull(),
     goalMetric: text('goal_metric').notNull(),
+    clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }), // whose later results to show
     periodYm: text('period_ym').notNull(),
     title: text('title').notNull(),
     detail: text('detail').notNull().default(''),
@@ -1254,3 +1255,28 @@ export const businessReviews = pgTable(
   },
   (t) => [uniqueIndex('business_reviews_unique').on(t.workspaceId, t.periodYm)],
 );
+
+// 52. One saved health check per workspace and day, so changes can be shown over time.
+export const healthSnapshots = pgTable(
+  'health_snapshots',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    day: text('day').notNull(), // YYYY-MM-DD, UTC
+    checks: jsonb('checks').$type<Array<{ key: string; status: 'good' | 'watch' | 'problem' | 'unknown' }>>().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('health_snapshots_unique').on(t.workspaceId, t.day)],
+);
+
+// 53. Limits a customer chose for the health checks. No row means the defaults.
+export const healthLimits = pgTable('health_limits', {
+  workspaceId: text('workspace_id')
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  leadWaitDays: integer('lead_wait_days').notNull(),
+  postGapDays: integer('post_gap_days').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});

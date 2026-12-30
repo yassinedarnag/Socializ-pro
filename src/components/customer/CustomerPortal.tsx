@@ -5,6 +5,7 @@ import {
   PenTool,
   Calendar,
   ClipboardList,
+  HeartPulse,
   Users,
   TrendingUp,
   CreditCard,
@@ -28,6 +29,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
+import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
 import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
 import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
@@ -38,7 +40,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'leads' | 'roi' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'leads' | 'roi' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -149,6 +151,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'calendar', label: 'Content Calendar', icon: Calendar },
   { id: 'leads', label: 'Leads Inbox', icon: Users },
   { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
+  { id: 'health', label: 'Health & Opportunities', icon: HeartPulse },
   { id: 'review', label: 'Business Review', icon: ClipboardList },
   { id: 'team', label: 'Team & Approvals', icon: ShieldCheck },
   { id: 'billing', label: 'Plan & Usage', icon: CreditCard },
@@ -1386,6 +1389,11 @@ export function CustomerPortal({
                   onRefresh={loadOverview}
                   onCopy={copyCaption}
                 />
+              )}
+
+              {/* Business Health and Opportunity Radar */}
+              {tab === 'health' && (
+                <HealthRadarWorkspace workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />
               )}
 
               {/* Business Review: goals, actual results, actions, monthly summary */}

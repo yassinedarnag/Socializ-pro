@@ -116,6 +116,7 @@ import {
 } from './src/routes/saasRoutes.ts';
 import { registerGrowthRoutes } from './src/routes/growthRoutes.ts';
 import type { RouteHelpers } from './src/routes/workspaceGuards.ts';
+import { startHealthMonitor, stopHealthMonitor } from './src/services/businessHealthService.ts';
 import { startPostPublisher, stopPostPublisher } from './src/services/postPublisher.ts';
 import { ensureDefaultSaasPlans } from './src/services/saasPlatformService.ts';
 
@@ -351,6 +352,7 @@ async function startServer() {
       '/api/customer/leads/:id/ai-followup',
       '/api/customer/roi/ai-coach',
       '/api/customer/reviews/generate',
+      '/api/customer/health/explain',
       '/api/customer/studio/storyboard',
       '/api/customer/competitors/analyze',
     ],
@@ -4188,6 +4190,7 @@ Return ONLY raw JSON with no markdown fences.`,
 
   startBackgroundJobScheduler();
   startPostPublisher();
+  startHealthMonitor();
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     logger.info('MULTIVERSE ADVANCE BOS server started', { port: PORT, nodeEnv: config.nodeEnv });
@@ -4201,6 +4204,7 @@ Return ONLY raw JSON with no markdown fences.`,
 
     stopBackgroundJobScheduler();
     stopPostPublisher();
+    stopHealthMonitor();
     rateLimiter.stopCleanup();
     const closedSse = closeAllSseClients(signal);
     logger.info('Closed active SSE subscribers', { closedSse });

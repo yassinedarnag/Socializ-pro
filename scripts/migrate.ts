@@ -1,5 +1,6 @@
 /**
  * Applies migrations/*.sql in order, each one once and in its own transaction.
+ * From 0003 on, write files so they also work when the objects exist (IF NOT EXISTS).
  * Uses the SQL_ADMIN_* account. For an empty database run `db:push` first, then this.
  */
 import fs from 'node:fs';
@@ -30,24 +31,26 @@ try {
   const applied = new Set(rows.map((r) => r.name as string));
 
   if (applied.size === 0 && base[0].goals) {
-    // Created by db:push from the current schema, so everything is already in place.
-    for (const f of files) await client.query('INSERT INTO migrations.applied (name) VALUES ($1)', [f]);
-    console.log(`Schema is already current. Recorded ${files.length} migration(s).`);
-  } else {
-    for (const f of files.filter((x) => !applied.has(x))) {
-      await client.query('BEGIN');
-      try {
-        await client.query(fs.readFileSync(path.join(dir, f), 'utf8'));
-        await client.query('INSERT INTO migrations.applied (name) VALUES ($1)', [f]);
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK');
-        throw new Error(`${f} failed and was rolled back: ${(err as Error).message}`);
-      }
-      console.log(`Applied ${f}`);
+    // Created by db:push, so these two are already in place. Later files may or may not be:
+    // they are written to be safe either way, and simply run.
+    for (const f of ['0001_payments_and_publishing.sql', '0002_business_intelligence.sql']) {
+      await client.query('INSERT INTO migrations.applied (name) VALUES ($1)', [f]);
+      applied.add(f);
     }
-    console.log('Database is up to date.');
   }
+  for (const f of files.filter((x) => !applied.has(x))) {
+    await client.query('BEGIN');
+    try {
+      await client.query(fs.readFileSync(path.join(dir, f), 'utf8'));
+      await client.query('INSERT INTO migrations.applied (name) VALUES ($1)', [f]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw new Error(`${f} failed and was rolled back: ${(err as Error).message}`);
+    }
+    console.log(`Applied ${f}`);
+  }
+  console.log('Database is up to date.');
 } catch (err) {
   console.error((err as Error).message);
   process.exitCode = 1;

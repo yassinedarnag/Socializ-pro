@@ -268,6 +268,19 @@ export function buildFallbackLeadFollowUp(params: {
     };
   }
 
+  if (stage === 'won') {
+    return {
+      subject: `Checking in from ${brand}`,
+      message: `Hi ${firstName}, thank you again for choosing ${brand}. How is everything going? If it would help, I can tell you more about ${offer}.`,
+    };
+  }
+  if (stage === 'lost') {
+    return {
+      subject: `Checking in from ${brand}`,
+      message: `Hi ${firstName}, we spoke a while ago about ${offer}. Has anything changed on your side? If now is a better time, I am happy to pick it up again.`,
+    };
+  }
+
   if (params.channel === 'dm') {
     return {
       subject: '',

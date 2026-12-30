@@ -1,3 +1,5 @@
+import { findWaitingLeads, plural } from './businessHealth.ts';
+
 /**
  * Business intelligence layer: pure calculations shared by all customer growth modules.
  *
@@ -262,18 +264,19 @@ export function computeContributions(records: BusinessRecords, period: Reporting
   return [...out.values()].sort((a, b) => b.revenueUsd - a.revenueUsd || b.leads - a.leads);
 }
 
+/** Pages a suggestion can lead to. */
+export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review';
+
 export interface Finding {
   key: string;
   goalMetric: GoalMetric;
   title: string;
   detail: string;
-  section: 'leads' | 'calendar' | 'roi' | 'studio' | 'review';
+  section: Section;
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /** Rule-based observations. Each one states the records it is based on. */
-export function buildFindings(records: BusinessRecords, period: ReportingPeriod, metrics: Metric[], goals: GoalProgress[], now: Date): Finding[] {
+export function buildFindings(records: BusinessRecords, period: ReportingPeriod, metrics: Metric[], goals: GoalProgress[], now: Date, leadWaitDays: number): Finding[] {
   const findings: Finding[] = [];
   const value = (key: string) => metrics.find((m) => m.key === key)?.value ?? null;
 
@@ -308,14 +311,13 @@ export function buildFindings(records: BusinessRecords, period: ReportingPeriod,
 
   // The rest describe the situation today, so they do not belong in a past month's review.
   if (!period.isClosed) {
-    const cutoff = now.getTime() - 3 * DAY;
-    const waiting = records.leads.filter((l) => l.pipelineStage === 'new_lead' && l.createdAt.getTime() < cutoff);
+    const waiting = findWaitingLeads(records, now, leadWaitDays).map((w) => w.lead);
     if (waiting.length > 0) {
       findings.push({
         key: 'waiting-leads',
         goalMetric: 'new_customers',
         title: `Contact ${plural(waiting.length, 'waiting lead')}`,
-        detail: `Still marked "New" after more than 3 days: ${waiting.slice(0, 3).map((l) => l.name).join(', ')}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ''}.`,
+        detail: `Still marked "New" after ${plural(leadWaitDays, 'day')} or more: ${waiting.slice(0, 3).map((l) => l.name).join(', ')}${waiting.length > 3 ? ` and ${waiting.length - 3} more` : ''}.`,
         section: 'leads',
       });
     }

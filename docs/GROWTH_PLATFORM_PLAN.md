@@ -11,13 +11,13 @@ Status words used here:
 | --- | --- | --- | --- |
 | – | Business intelligence layer | **Complete (first version)** | Goals, sales, events, actions, periods, data labels, source list |
 | 18 | Monthly Executive Business Review | **Complete (AI wording not tested live)** | Goals, actual results, actions, written review |
+| 13 | Business Health Monitoring | **Complete (AI wording not tested live)** | 7 checks with evidence, saved daily, own limits, change history. No email alerts |
+| 16 | Growth Opportunity Radar | **Complete (AI wording not tested live)** | 6 kinds of opportunity, message drafts, actions with later results |
 | 15 | Subscription & Usage | Partial | Stripe checkout, plan change, quotas. Not tested with real Stripe. No usage history |
 | 8 | Brand & Creative Studio | Partial | Brand kit, post studio, carousel export, storyboards. No asset library |
 | 5 | Competitor Intelligence | Partial | One-off page analysis. Nothing is saved or tracked |
 | 9 | Marketing Attribution | Partial | UTM links, lead source, sales by source. No website tracking |
 | 14 | Customer Collaboration | Partial | Public approval link. Teammates cannot sign in |
-| 13 | Business Health Monitoring | Not started | Can reuse metrics and findings |
-| 16 | Growth Opportunity Radar | Not started | Can reuse findings and actions |
 | 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
 | 17 | What-If Simulator | Not started | – |
 | 7 | Loyalty & Retention | Not started | – |
@@ -48,6 +48,8 @@ signed webhooks.
 
 **Still open**
 - Only the workspace owner can sign in. Real shared permissions need module 14.
+- Refreshing the page signs people out, because the session is kept only in memory. Fix this with module 14.
+- Health changes are shown in the app only. Email alerts need an email sender.
 - "Campaigns & ROI" and "Today's Growth" still show campaign revenue typed in by the customer. It is separate from the
   recorded sales in Business Review, and the two can differ.
 - Reports use UTC months and US dollars only.
@@ -70,7 +72,7 @@ use the same AI router with a role written for the job; here, a business reviewe
 ```
 Business intelligence layer (done)
 ├── 18 Business Review (done)
-├── 13 Health ── 16 Opportunity Radar
+├── 13 Health ── 16 Opportunity Radar (done)
 ├── 11 Forecasting (needs about 6 months of data) ── 17 What-If Simulator
 ├── 15 Subscription & Usage
 ├── 14 Collaboration (sign-in and roles) ── shared permissions for everything else
@@ -89,7 +91,7 @@ Business intelligence layer (done)
 | Step | Modules | Why in this order | Needs from you |
 | --- | --- | --- | --- |
 | 1 (done) | Layer, 18 | Everything reads from it | – |
-| 2 | 13, 16 | Existing data only, no outside accounts | – |
+| 2 (done) | 13, 16 | Existing data only, no outside accounts | – |
 | 3 | 14, 15 | Real team access before more modules multiply the permission work | Email sender, Stripe |
 | 4 | 1, 9, 10 | Website events make attribution and journeys real | Domain for hosted pages |
 | 5 | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Email, SMS and WhatsApp accounts |
@@ -101,6 +103,8 @@ Business intelligence layer (done)
 
 **Added in step 1:** `business_goals`, `business_transactions`, `activity_events`, `business_actions`, `business_reviews`.
 
+**Added in step 2:** `health_snapshots`, `health_limits`, and `business_actions.client_id`.
+
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
 | `GET /intelligence?period=YYYY-MM` | Metrics, goals, sources, findings, actions, review |
@@ -108,12 +112,14 @@ Business intelligence layer (done)
 | `POST /transactions`, `DELETE /transactions/:id` | Record a sale or refund; remove it (kept as voided) |
 | `POST /actions`, `PATCH /actions/:id` | Accept a suggestion; mark it done or dismissed |
 | `POST /reviews/generate` | Write and save the month's review |
+| `GET /health`, `PUT /health/limits` | Current checks and recent changes; set the limits |
+| `POST /health/explain` | Explain the checks in plain words |
+| `GET /radar` | Opportunities, and accepted ones with what happened next |
 
 **Planned**
 
 | Modules | New records |
 | --- | --- |
-| 13, 16 | `health_snapshots`; radar reuses `business_actions` |
 | 14 | invitations; membership checks in `verifyWorkspaceAccess` |
 | 1, 9, 10, 12 | `pages`, `web_events`, `touchpoints`, `experiments`, `experiment_assignments` |
 | 3, 4, 7 | `contact_consents`, `segments`, `messages`, `message_events`, `reviews`, `loyalty_accounts` |
@@ -147,7 +153,11 @@ A module is **Complete** only when all of these are true:
 5. It improves at least one goal metric through a recorded action or result.
 6. Any outside service was tried once with a real account. Until then the status is "built, not tested live".
 
-**Module 18:** 1–5 pass. For 6, the review was tested with AI switched off, where it uses the summary built from records.
-Try it once with a real AI key.
+**Modules 13, 16 and 18:** 1–5 pass. For 6, they were tested with AI switched off, where the text is built from records or
+a template. Try each once with a real AI key.
+
+**Module 13 rules:** there is no overall score. A check says "not enough data" when the records cannot answer it.
+**Module 16 rules:** a money value is shown only when the customer entered it on the lead, and is labelled an estimate.
+Results count only what happened, and was recorded, after the action was added.
 
 Run: `npm test`, and `npm run test:integration` (see `ARCHITECTURE_AND_SELF_HOSTING.md`).
