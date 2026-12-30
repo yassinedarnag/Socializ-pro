@@ -23,7 +23,7 @@ import {
 } from '../services/websiteService.ts';
 import { ATTRIBUTION_MODELS, parseVisitSource } from '../utils/attribution.ts';
 import { sanitizeLeadCaptureInput } from '../utils/customerWorkspaceEngine.ts';
-import { parsePageContent, renderLandingPage, type PageView } from '../utils/landingPage.ts';
+import { newsConsentText, parsePageContent, renderLandingPage, type PageView } from '../utils/landingPage.ts';
 import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
 
 type LivePage = NonNullable<Awaited<ReturnType<typeof findLivePage>>>;
@@ -75,7 +75,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
       const text = (key: string) => (typeof body[key] === 'string' ? (body[key] as string).slice(0, 1000) : '');
       const input = sanitizeLeadCaptureInput(body);
       if (input.ok === false) {
-        const values = { name: text('name'), email: text('email'), phone: text('phone'), message: text('message') };
+        const values = { name: text('name'), email: text('email'), phone: text('phone'), message: text('message'), news: text('news') };
         return send(res, 400, page, slug, { error: input.error, values, query: text('query'), visitId: text('visitId') || newVisitId() });
       }
       if (!input.isBotTrap) {
@@ -86,6 +86,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
           page.workspaceId,
           { name, email, phone, message },
           { kind: 'page', pageId: page.id, visitId: text('visitId'), campaign: from.campaign, channel: post?.platform ?? from.channel, medium: post ? 'social' : from.medium, postId: post?.id },
+          page.content.askNews && body.news === 'yes' ? newsConsentText(page.businessName) : undefined,
         );
       }
       return res.redirect(303, `/p/${slug}?sent=1`); // so that reloading does not send the form again

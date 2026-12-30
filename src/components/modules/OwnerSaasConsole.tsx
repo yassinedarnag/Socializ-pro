@@ -61,6 +61,7 @@ export function OwnerSaasConsole({
     maxAiCreditsPerMonth: number;
     maxSocialAccounts: number;
     maxTeamSeats: number;
+    maxEmailsPerMonth: number;
   } | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -419,6 +420,7 @@ export function OwnerSaasConsole({
                           maxAiCreditsPerMonth: Number(p.maxAiCreditsPerMonth),
                           maxSocialAccounts: Number(p.maxSocialAccounts),
                           maxTeamSeats: Number(p.maxTeamSeats),
+                          maxEmailsPerMonth: Number(p.maxEmailsPerMonth),
                         });
                       }}
                       className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:border-orange-500 cursor-pointer"
@@ -518,6 +520,16 @@ export function OwnerSaasConsole({
                           min={10}
                           value={planDraft.maxAiCreditsPerMonth}
                           onChange={(e) => setPlanDraft({ ...planDraft, maxAiCreditsPerMonth: Number(e.target.value) })}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-500 mb-1">Marketing emails / mo</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={planDraft.maxEmailsPerMonth}
+                          onChange={(e) => setPlanDraft({ ...planDraft, maxEmailsPerMonth: Number(e.target.value) })}
                           className={inputCls}
                         />
                       </div>

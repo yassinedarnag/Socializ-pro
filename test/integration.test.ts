@@ -1,5 +1,5 @@
 /**
- * Runs the real server against a real PostgreSQL database, with fake Stripe and LinkedIn servers.
+ * Runs the real server against a real PostgreSQL database, with fake Stripe, LinkedIn and Resend servers.
  *
  * Needs an empty database with the schema pushed, and the usual SQL_* variables. SQL_DB_NAME
  * must contain "test", so this can never write to a live database by accident.
@@ -27,6 +27,8 @@ type Call = { method: string; path: string; body: string; headers: http.Incoming
 const calls: Call[] = [];
 const stripeSubs = new Map<string, any>();
 let linkedInStatus = 201;
+const EMAIL_SECRET = crypto.randomBytes(24);
+const mailbox = new Map<string, { id: string; mail: any; tries: number }>(); // by idempotency key, as Resend does
 const fake = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
@@ -54,9 +56,21 @@ const fake = http.createServer((req, res) => {
       // Slow enough for a double click to overlap.
       return setTimeout(() => send(linkedInStatus, linkedInStatus === 201 ? { id: `urn:li:share:${calls.length}` } : { message: 'nope' }), 300);
     }
+    if (path === '/api.resend.com/emails') {
+      const mail = JSON.parse(body);
+      const key = String(req.headers['idempotency-key']);
+      const known = mailbox.get(key) ?? { id: `re_${crypto.randomUUID()}`, mail, tries: 0 };
+      if (mail.to[0].startsWith('refused')) return send(422, { message: 'Invalid address' });
+      known.tries += 1;
+      mailbox.set(key, known);
+      // Taken, but the answer got lost.
+      if (mail.to[0].startsWith('flaky') && known.tries === 1) return send(500, {});
+      return send(200, { id: known.id });
+    }
     return send(404, {});
   });
 });
+const mailsTo = (address: string) => [...mailbox.values()].filter((m) => m.mail.to[0] === address);
 const linkedInPosts = () => calls.filter((c) => c.path.includes('/ugcPosts'));
 
 // ---- helpers ----
@@ -110,12 +124,7 @@ async function createPost(u: { token: string; ws: string }, platform = 'LinkedIn
   return r.body.post;
 }
 
-before(async () => {
-  if (skip) return;
-  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
-  pool = new pg.Pool({ host: process.env.SQL_HOST, user: process.env.SQL_USER, password: process.env.SQL_PASSWORD, database: process.env.SQL_DB_NAME });
-  // A previous run may have left an owner, which would close owner setup.
-  await pool.query(`DELETE FROM local_auth_accounts WHERE role = 'owner'`);
+async function startServer(extra: Record<string, string> = {}) {
   server = spawn(process.execPath, ['--import', 'tsx', '--import', './test/fake-providers.mjs', 'server.ts'], {
     env: {
       ...process.env,
@@ -133,6 +142,12 @@ before(async () => {
       TRUST_PROXY_HOPS: '1',
       PUBLISH_INTERVAL_SECONDS: '1',
       HEALTH_INTERVAL_SECONDS: '1',
+      EMAIL_INTERVAL_SECONDS: '1',
+      EMAIL_PER_SECOND: '100',
+      EMAIL_FROM_ADDRESS: 'news@mail.example.com',
+      RESEND_API_KEY: 're_test',
+      RESEND_WEBHOOK_SECRET: `whsec_${EMAIL_SECRET.toString('base64')}`,
+      ...extra,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -143,6 +158,15 @@ before(async () => {
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`Server did not start:\n${serverLog.slice(-3000)}`);
+}
+
+before(async () => {
+  if (skip) return;
+  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
+  pool = new pg.Pool({ host: process.env.SQL_HOST, user: process.env.SQL_USER, password: process.env.SQL_PASSWORD, database: process.env.SQL_DB_NAME });
+  // A previous run may have left an owner, which would close owner setup.
+  await pool.query(`DELETE FROM local_auth_accounts WHERE role = 'owner'`);
+  await startServer();
 });
 
 after(async () => {
@@ -846,4 +870,210 @@ test('landing page: draft, publish, visit, request, sale, attribution and journe
   // Deleting the lead also deletes what she wrote.
   assert.equal((await api('DELETE', `/api/customer/leads/${miaId}`)).status, 200);
   assert.equal((await pool.query(`SELECT 1 FROM activity_events WHERE entity_id = $1 AND type = 'lead.returned'`, [miaId])).rowCount, 0);
+});
+
+const until = async <T>(what: string, fn: () => Promise<T | undefined | false>): Promise<T> => {
+  for (let i = 0; i < 80; i += 1) {
+    const value = await fn();
+    if (value) return value;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Timed out: ${what}\n${serverLog.slice(-1500)}`);
+};
+
+test('email marketing: consent, approval, sending, reports, unsubscribe and results', { skip }, async () => {
+  const u = earlyAccount;
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) =>
+    call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const mail = (n: string) => `${n}-${run}@example.com`;
+  const state = async () => (await api('GET', '/api/customer/email')).body;
+  const campaignOf = async (id: string) => (await state()).campaigns.find((c: any) => c.id === id);
+  const page = (path: string, method = 'GET', body?: string) =>
+    fetch(`${BASE}${path}`, { method, body, headers: { 'X-Forwarded-For': '10.1.0.1', ...(body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) } });
+  const report = (type: string, data: object, over: Record<string, string> = {}) => {
+    const raw = JSON.stringify({ type, created_at: new Date().toISOString(), data });
+    const [id, ts] = [`msg_${crypto.randomUUID()}`, String(Math.floor(Date.now() / 1000))];
+    const sig = crypto.createHmac('sha256', EMAIL_SECRET).update(`${id}.${ts}.${raw}`).digest('base64');
+    return call('POST', '/api/webhooks/email', { raw, headers: { 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': `v1,${sig}`, ...over } });
+  };
+
+  // A page with the box. Leaving it unticked sends nothing.
+  const draft = (await api('POST', '/api/customer/pages/draft', { offer: 'Spring news' })).body.content;
+  const landing = (await api('POST', '/api/customer/pages', { name: 'Spring news', content: { ...draft, askNews: true } })).body.page;
+  assert.equal((await api('POST', `/api/customer/pages/${landing.id}/publish`, { version: 1 })).status, 200);
+  assert.match(await (await page(`/p/${landing.slug}`)).text(), /<input type="checkbox" name="news" value="yes"> Yes, .* by email/);
+  const signUp = (name: string, news = true) => page(`/p/${landing.slug}`, 'POST', new URLSearchParams({ name, email: mail(name).toUpperCase(), ...(news ? { news: 'yes' } : {}) }).toString());
+  await signUp('silent', false);
+  await signUp('zoe');
+  await signUp('zoe'); // again: still one confirmation
+
+  // Anyone can type an address, so its owner has to confirm. Opening the link is not enough.
+  const confirmation = await until('confirmation email', async () => mailsTo(mail('zoe'))[0]);
+  const confirmPath = new URL(confirmation.mail.text.match(/https:\S+/)[0]).pathname;
+  assert.equal(confirmation.mail.headers, undefined);
+  assert.match(await (await page(confirmPath)).text(), /Please confirm/);
+  assert.equal((await state()).consentCounts.subscribed, 0);
+  assert.equal((await page(confirmPath, 'POST')).status, 200);
+  assert.equal((await page('/e/confirm/' + 'a'.repeat(48), 'POST')).status, 404);
+  assert.deepEqual([(await state()).consentCounts.subscribed, mailsTo(mail('zoe')).length, mailsTo(mail('silent')).length], [1, 1, 0]);
+
+  // The team can enter people who agreed elsewhere, and has to say how.
+  const add = async (name: string) => (await api('POST', '/api/customer/leads', { name, email: mail(name), leadSource: 'Shop' })).body.lead?.id ?? (await pool.query('SELECT id FROM clients WHERE email = $1', [mail(name)])).rows[0].id;
+  const ids: Record<string, string> = {};
+  for (const n of ['flaky', 'refused', 'bounce', 'spam', 'gone']) ids[n] = await add(n);
+  assert.equal((await api('POST', '/api/customer/email/contacts', { clientId: ids.flaky, evidence: 'yes' })).status, 400);
+  for (const n of Object.keys(ids)) assert.equal((await api('POST', '/api/customer/email/contacts', { clientId: ids[n], evidence: 'Signed the paper list in our shop' })).status, 201);
+
+  // Sender details and a complete email come first; editors write, but do not send.
+  const content = { subject: 'Hi {name}', preheader: '', body: 'Hi {name},\n\nOur garden check is back. <script>x</script>', ctaLabel: 'Read more', pageId: landing.id };
+  const save = (name: string, over = {}) => api('POST', '/api/customer/email/campaigns', { name, audience: 'all', content: { ...content, ...over } });
+  const spring = (await save('Spring Mail')).body.campaign;
+  assert.equal((await save('spring mail!')).status, 409);
+  const sendIt = (id: string, version = 1, extra = {}, token = u.token) => api('POST', `/api/customer/email/campaigns/${id}/send`, { version, ...extra }, token);
+  assert.match((await sendIt(spring.id)).body.error, /sender details/);
+  assert.equal((await api('PUT', '/api/customer/email/settings', { senderName: 'Early "Shop"', replyTo: 'nope', postalAddress: '1 Main Street, Springfield' })).status, 400);
+  assert.equal((await api('PUT', '/api/customer/email/settings', { senderName: 'Early "Shop"', replyTo: mail('early'), postalAddress: '1 Main Street, Springfield' })).status, 200);
+  await pool.query(`UPDATE workspace_members SET role = 'editor' WHERE workspace_id = $1 AND uid = $2`, [u.ws, other.uid]);
+  assert.equal((await sendIt(spring.id, 1, {}, other.token)).status, 403);
+  assert.equal((await api('PUT', `/api/customer/email/campaigns/${spring.id}`, { name: 'Spring Mail', audience: 'all', content, version: 1 }, other.token)).status, 200);
+  assert.equal((await sendIt(spring.id, 1)).status, 409, 'only the version that was looked at');
+  assert.equal((await call('GET', `/api/customer/email/campaigns/${spring.id}/messages?workspaceId=${other.ws}`, { token: other.token })).status, 404);
+
+  // A planned email can be taken back. The allowance of the plan is respected.
+  assert.equal((await sendIt(spring.id, 2, { sendAt: new Date(Date.now() + 3_600_000).toISOString() })).body.campaign.status, 'scheduled');
+  assert.equal((await api('PUT', `/api/customer/email/campaigns/${spring.id}`, { name: 'Late change', audience: 'all', content, version: 2 })).status, 409);
+  assert.equal((await api('POST', `/api/customer/email/campaigns/${spring.id}/stop`, {})).body.campaign.status, 'draft');
+  const { rows: [{ plan_id: planId }] } = await pool.query('SELECT plan_id FROM workspace_subscriptions WHERE workspace_id = $1', [u.ws]);
+  const { rows: [{ max_emails_per_month: allowance }] } = await pool.query('SELECT max_emails_per_month FROM saas_plans WHERE id = $1', [planId]);
+  await pool.query('UPDATE saas_plans SET max_emails_per_month = 5 WHERE id = $1', [planId]);
+  try {
+    assert.match((await sendIt(spring.id, 2)).body.error, /6 emails, but your plan has 5 left/);
+  } finally {
+    await pool.query('UPDATE saas_plans SET max_emails_per_month = $1 WHERE id = $2', [allowance, planId]);
+  }
+
+  // Someone leaves after the approval and before the sending: they get nothing.
+  assert.equal((await api('POST', '/api/customer/email/contacts/stop', { email: mail('gone') })).status, 200);
+  assert.equal((await api('POST', '/api/customer/email/contacts', { clientId: ids.gone, evidence: 'Signed the paper list in our shop' })).status, 409);
+  const approvals = await Promise.all([sendIt(spring.id, 2), sendIt(spring.id, 2)]);
+  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409], 'a double click approves once');
+
+  // One answer got lost. The second try uses the same key, so Resend delivers it once.
+  await until('first try', async () => mailsTo(mail('flaky'))[0]);
+  await until('the retry to be planned', async () => (await pool.query(`SELECT 1 FROM email_messages WHERE email = $1 AND attempts = 1 AND status = 'queued'`, [mail('flaky')])).rowCount);
+  await pool.query(`UPDATE email_messages SET next_attempt_at = now() AT TIME ZONE 'UTC' WHERE email = $1`, [mail('flaky')]);
+  const sent = await until('the campaign to finish', async () => { const c = await campaignOf(spring.id); return c.status === 'sent' && c; });
+  assert.deepEqual([sent.testMode, sent.results.sent, sent.results.failed, sent.results.test], [false, 4, 1, 0]);
+  assert.deepEqual([mailsTo(mail('flaky')).length, mailsTo(mail('flaky'))[0].tries, mailsTo(mail('gone')).length], [1, 2, 0]);
+
+  const got = mailsTo(mail('zoe'))[1];
+  assert.deepEqual([got.mail.from, got.mail.reply_to, got.mail.subject], ['"Early Shop" <news@mail.example.com>', mail('early'), 'Hi zoe']);
+  assert.ok(!got.mail.html.includes('<script>') && got.mail.html.includes('1 Main Street'));
+  assert.equal(got.mail.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
+  assert.match(got.mail.text, new RegExp(`/p/${landing.slug}\\?utm_source=email&utm_medium=email&utm_campaign=spring-mail`));
+
+  // Reports from the email service: only signed ones count.
+  const bounced = mailsTo(mail('bounce'))[0];
+  assert.equal((await report('email.bounced', { email_id: bounced.id }, { 'svix-signature': 'v1,AAAA' })).status, 400);
+  assert.equal((await report('email.bounced', { email_id: 're_unknown' })).status, 404);
+  assert.equal((await report('email.delivered', { email_id: got.id })).status, 200);
+  await report('email.bounced', { email_id: bounced.id, bounce: { type: 'Permanent' } });
+  await report('email.delivered', { email_id: bounced.id });
+  await report('email.bounced', { email_id: mailsTo(mail('flaky'))[0].id, bounce: { type: 'Transient' } });
+  await report('email.complained', { email_id: mailsTo(mail('spam'))[0].id });
+  const status = async (n: string) => (await state()).consents.find((c: any) => c.email === mail(n)).status;
+  assert.deepEqual([await status('bounce'), await status('flaky'), await status('spam')], ['bounced', 'subscribed', 'complained']);
+  await signUp('spam');
+  assert.equal(await status('spam'), 'complained', 'never asked again after a spam report');
+
+  // The button in the email brings a visit and a request, counted for this email.
+  const link = new URL(got.mail.text.match(/https:\S+utm_campaign\S+/)[0]);
+  await page(`/p/${landing.slug}`, 'POST', new URLSearchParams({ name: 'zoe', email: mail('zoe'), message: 'Please come', query: link.search }).toString());
+  const results = (await campaignOf(spring.id)).results;
+  assert.deepEqual([results.visits, results.requests, results.delivered, results.bounced, results.complained], [1, 1, 2, 2, 1]);
+  const month = new Date().toISOString().slice(0, 7);
+  const journeys = (await call('GET', `/api/customer/journeys?workspaceId=${u.ws}&period=${month}&model=last`, { token: u.token })).body;
+  assert.equal(journeys.attribution.campaigns.find((c: any) => c.key === 'spring-mail').visits, 1);
+  const zoeId = (await pool.query('SELECT id FROM clients WHERE lower(email) = $1', [mail('zoe')])).rows[0].id;
+  const story = (await api('GET', `/api/customer/leads/${zoeId}/journey`)).body.timeline.map((t: any) => t.title);
+  assert.ok(story.includes('Agreed to marketing emails') && story.includes('Was sent the email "Spring Mail"'), String(story));
+
+  // Unsubscribe: a scanner opening the link changes nothing, the button of the mail app does.
+  const stopPath = new URL(got.mail.headers['List-Unsubscribe'].slice(1, -1)).pathname;
+  assert.match(await (await page(stopPath)).text(), /Stop these emails/);
+  assert.equal(await status('zoe'), 'subscribed');
+  assert.equal((await page(stopPath, 'POST', 'List-Unsubscribe=One-Click')).status, 200);
+  assert.equal((await page(stopPath, 'POST', 'List-Unsubscribe=One-Click')).status, 200);
+  assert.deepEqual([await status('zoe'), (await campaignOf(spring.id)).results.unsubscribed], ['unsubscribed', 1]);
+  assert.equal((await api('DELETE', `/api/customer/email/campaigns/${spring.id}`)).status, 409, 'its unsubscribe links must keep working');
+
+  // Deleting a lead removes the address everywhere, except where it proves an opt-out.
+  await api('DELETE', `/api/customer/leads/${zoeId}`);
+  await api('DELETE', `/api/customer/leads/${ids.flaky}`);
+  const left = await pool.query('SELECT email, status FROM contact_consents WHERE email = ANY($1)', [[mail('zoe'), mail('flaky')]]);
+  assert.deepEqual(left.rows, [{ email: mail('zoe'), status: 'unsubscribed' }]);
+  assert.equal((await pool.query('SELECT 1 FROM email_messages WHERE email = ANY($1)', [[mail('zoe'), mail('flaky')]])).rowCount, 0);
+  assert.equal((await page(stopPath, 'POST')).status, 200);
+});
+
+test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
+  const u = earlyAccount;
+  const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });
+  const campaignOf = async (id: string) => (await api('GET', '/api/customer/email')).body.campaigns.find((c: any) => c.id === id);
+  const content = { subject: 'News', preheader: '', body: 'Something new in our shop.', ctaLabel: '', pageId: null };
+  const save = async (name: string) => (await api('POST', '/api/customer/email/campaigns', { name, audience: 'all', content })).body.campaign.id;
+  const people = Array.from({ length: 12 }, (_, i) => `p${i}-${run}@example.com`);
+  for (const [i, email] of people.entries()) {
+    await pool.query(`INSERT INTO clients (id, workspace_id, code, name, email) VALUES ($1, $2, 'T', 'Person', $3)`, [`cli-${run}-${i}`, u.ws, email]);
+    await pool.query(`INSERT INTO contact_consents (id, workspace_id, email, status, source, evidence) VALUES ($1, $2, $3, 'subscribed', 'entered', 'test')`, [`con-${run}-${i}`, u.ws, email]);
+  }
+
+  // Two approved: one goes out, one waits. Then the server stops and comes back in test mode.
+  const real = await save('Real one');
+  await api('POST', `/api/customer/email/campaigns/${real}/send`, { version: 1 });
+  await until('the real email', async () => (await campaignOf(real)).status === 'sent');
+  const waiting = await save('Waiting one');
+  await api('POST', `/api/customer/email/campaigns/${waiting}/send`, { version: 1, sendAt: new Date(Date.now() + 60_000).toISOString() });
+  server.kill('SIGKILL');
+  await new Promise((r) => server.once('exit', r));
+  // As if it stopped while handing over one email, which had already arrived.
+  const [lost] = mailsTo(people[0]);
+  await pool.query(`UPDATE email_messages SET status = 'sending', next_attempt_at = (now() AT TIME ZONE 'UTC') - interval '11 minutes' WHERE provider_id = $1`, [lost.id]);
+  await pool.query(`UPDATE email_campaigns SET status = 'sending' WHERE id = $1`, [real]);
+  await startServer();
+  await until('the interrupted email', async () => (await campaignOf(real)).status === 'sent');
+  assert.deepEqual([mailsTo(people[0]).length, lost.tries], [1, 2], 'sent again with the same key, so it arrives once');
+
+  // Five addresses that do not work stop the rest.
+  await pool.query(`UPDATE email_campaigns SET status = 'sending' WHERE id = $1`, [real]);
+  await pool.query(`UPDATE email_messages SET status = 'queued', next_attempt_at = now() + interval '1 day' WHERE campaign_id = $1 AND email = $2`, [real, people[11]]);
+  for (const email of people.slice(0, 5)) {
+    const raw = JSON.stringify({ type: 'email.bounced', created_at: new Date().toISOString(), data: { email_id: mailsTo(email)[0].id, bounce: { type: 'Permanent' } } });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = crypto.createHmac('sha256', EMAIL_SECRET).update(`m.${ts}.${raw}`).digest('base64');
+    assert.equal((await call('POST', '/api/webhooks/email', { raw, headers: { 'svix-id': 'm', 'svix-timestamp': ts, 'svix-signature': `v1,${sig}` } })).status, 200);
+  }
+  const stopped = await campaignOf(real);
+  assert.deepEqual([stopped.status, stopped.results.skipped, stopped.results.bounced], ['stopped', 1, 5]);
+  assert.match(stopped.stopReason, /did not work/);
+
+  // The stand-in: same steps, nothing leaves the server, and nothing approved for real slips through.
+  server.kill('SIGKILL');
+  await new Promise((r) => server.once('exit', r));
+  await pool.query(`UPDATE email_campaigns SET send_at = now() AT TIME ZONE 'UTC' WHERE id = $1`, [waiting]);
+  const before = calls.filter((c) => c.path.startsWith('/api.resend.com')).length;
+  await startServer({ EMAIL_PROVIDER: 'test' });
+  assert.match((await until('the switch to be noticed', async () => { const c = await campaignOf(waiting); return c.status === 'stopped' && c; })).stopReason, /switched/);
+  const used = (await api('GET', '/api/customer/email')).body.usage.used;
+  const trial = await save('Trial run');
+  await api('POST', `/api/customer/email/campaigns/${trial}/send`, { version: 1 });
+  const done = await until('the test to finish', async () => { const c = await campaignOf(trial); return c.status === 'sent' && c; });
+  assert.deepEqual([done.testMode, done.results.sent, done.results.test > 0], [true, 0, true]);
+  const { messages } = (await api('GET', `/api/customer/email/campaigns/${trial}/messages`)).body;
+  const look = (await api('GET', `/api/customer/email/messages/${messages[0].id}`)).body;
+  assert.ok(look.html.includes('Something new') && !look.html.includes('/e/stop/'), 'looking at an email cannot unsubscribe anyone');
+  const after = (await api('GET', '/api/customer/email')).body;
+  assert.deepEqual([after.mode, after.usage.used], ['test', used], 'tests do not use up the allowance');
+  assert.equal(calls.filter((c) => c.path.startsWith('/api.resend.com')).length, before);
 });

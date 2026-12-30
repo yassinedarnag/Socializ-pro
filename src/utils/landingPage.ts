@@ -13,7 +13,12 @@ export interface PageContent {
   privacyUrl: string;
   askPhone: boolean;
   askMessage: boolean;
+  /** Adds an unticked box to agree to marketing emails. Missing on pages from before email marketing. */
+  askNews?: boolean;
 }
+
+/** What a visitor agrees to. Stored word for word as proof of the consent. */
+export const newsConsentText = (businessName: string) => `Yes, ${businessName} may send me news and offers by email. I can stop at any time.`;
 
 /** Plain errors, because the browser uses this file too. The routes turn statusCode into a response. */
 const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
@@ -45,6 +50,7 @@ export function parsePageContent(raw: unknown): PageContent {
     privacyUrl,
     askPhone: r.askPhone === true,
     askMessage: r.askMessage === true,
+    askNews: r.askNews === true,
   };
 }
 
@@ -114,7 +120,7 @@ export interface PageView {
   countVisit: boolean;
   sent: boolean;
   error?: string;
-  values?: Partial<Record<'name' | 'email' | 'phone' | 'message', string>>;
+  values?: Partial<Record<'name' | 'email' | 'phone' | 'message' | 'news', string>>;
 }
 
 export function renderLandingPage(c: PageContent, v: PageView): string {
@@ -128,6 +134,7 @@ ${v.error ? `<p class="error" role="alert">${esc(v.error)}</p>` : ''}
 <label>Email<input name="email" type="email" required maxlength="160" autocomplete="email" value="${val('email')}"></label>
 ${c.askPhone ? `<label>Phone (optional)<input name="phone" type="tel" maxlength="40" autocomplete="tel" value="${val('phone')}"></label>` : ''}
 ${c.askMessage ? `<label>Message (optional)<textarea name="message" rows="3" maxlength="800">${val('message')}</textarea></label>` : ''}
+${c.askNews ? `<label class="tick"><input type="checkbox" name="news" value="yes"${v.values?.news ? ' checked' : ''}> ${esc(newsConsentText(v.businessName))}</label>` : ''}
 <input class="trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
 <input type="hidden" name="visitId" value="${esc(v.visitId)}"><input type="hidden" name="query" value="${esc(v.query)}"><input type="hidden" name="referrer" id="referrer">
 <button type="submit">${esc(c.ctaLabel || 'Send')}</button>
@@ -152,6 +159,7 @@ blockquote{margin:28px 0 0;padding:16px 20px;background:#fff;border-radius:12px;
 .card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;box-shadow:0 8px 30px rgb(15 23 42/.06)}.card h2{margin:0;font-size:20px}
 label{display:block;font-size:14px;font-weight:600;margin-bottom:14px}input,textarea{display:block;width:100%;margin-top:5px;padding:11px 12px;font:inherit;font-weight:400;border:1px solid #94a3b8;border-radius:9px;background:#fff;color:inherit}
 input:focus,textarea:focus,button:focus-visible{outline:3px solid ${color}66;outline-offset:1px}button{width:100%;padding:13px;font:inherit;font-weight:700;border:0;border-radius:9px;background:${color};color:${readableTextOn(color)};cursor:pointer}
+.tick{display:flex;gap:9px;align-items:flex-start;font-weight:400}.tick input{width:auto;margin:4px 0 0}
 .small{font-size:13px;color:#475569;margin:12px 0 0}.small a{color:inherit}.error{margin:0 0 14px;padding:10px 12px;border-radius:9px;background:#fef2f2;color:#991b1b;font-size:15px}.trap{position:absolute;left:-9999px;height:1px;width:1px}
 </style></head><body><main><section>
 <p class="brand">${esc(v.businessName)}</p><h1>${esc(c.headline)}</h1>${c.subheadline ? `<p class="lead">${esc(c.subheadline)}</p>` : ''}

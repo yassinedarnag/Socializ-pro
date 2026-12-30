@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Palette,
+  Mail,
   PanelsTopLeft,
   Route,
   PenTool,
@@ -33,6 +34,7 @@ import {
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
 import { UsagePanel } from './UsagePanel.tsx';
+import { EmailWorkspace } from './EmailWorkspace.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
 import { LandingPagesWorkspace } from './LandingPagesWorkspace.tsx';
 import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
@@ -46,7 +48,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -59,6 +61,7 @@ interface PlanRow {
   maxAiCreditsPerMonth: number;
   maxSocialAccounts: number;
   maxTeamSeats: number;
+  maxEmailsPerMonth: number;
   features: string[];
 }
 
@@ -157,6 +160,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'creative', label: 'Creative & Offer Lab', icon: Layers },
   { id: 'calendar', label: 'Content Calendar', icon: Calendar },
   { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
+  { id: 'email', label: 'Email Marketing', icon: Mail },
   { id: 'leads', label: 'Leads Inbox', icon: Users },
   { id: 'journey', label: 'Sources & Journeys', icon: Route },
   { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
@@ -1436,6 +1440,8 @@ export function CustomerPortal({
                 />
               )}
 
+              {tab === 'email' && <EmailWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
+
               {tab === 'journey' && (
                 <JourneyWorkspace workspaceId={workspaceId} role={role} leads={overview.leads} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />
               )}
@@ -1523,6 +1529,10 @@ export function CustomerPortal({
                               <div className="flex justify-between">
                                 <span>Team seats, with the owner</span>
                                 <span className="font-mono tabular-nums font-semibold">{plan.maxTeamSeats}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Marketing emails / mo</span>
+                                <span className="font-mono tabular-nums font-semibold">{plan.maxEmailsPerMonth.toLocaleString()}</span>
                               </div>
                             </div>
                             <ul className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">

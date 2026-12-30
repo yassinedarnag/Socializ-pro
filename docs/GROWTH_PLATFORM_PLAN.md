@@ -18,6 +18,7 @@ Status words used here:
 | 1 | Website & Conversion Studio | **Complete (AI text not tested live)** | Landing pages with form, preview, publish approval, visits and requests, advice. No own domain, no images |
 | 9 | Marketing Attribution | **Complete for landing pages and forms** | Visits, leads and sales by channel, campaign and post; 3 ways to credit a sale; cost per lead. No ad accounts, no tracking on other websites |
 | 10 | Customer Journey Mapping | **Complete (first version)** | How far each month's leads got, time per step, the story of each customer |
+| 3 | Email, SMS, WhatsApp | Email built, **not tested live**. SMS and WhatsApp not started | Consent list, campaigns with approval and planning, unsubscribe, delivery reports, results. A stand-in that sends nothing |
 | 8 | Brand & Creative Studio | Partial | Brand kit, post studio, carousel export, storyboards. No asset library |
 | 5 | Competitor Intelligence | Partial | One-off page analysis. Nothing is saved or tracked |
 | 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
@@ -25,7 +26,6 @@ Status words used here:
 | 7 | Loyalty & Retention | Not started | – |
 | 12 | Experimentation | Not started | – |
 | 2 | SEO & Organic Growth | Not started | – |
-| 3 | Email, SMS, WhatsApp | Not started | AI drafts follow-up text; nothing is sent |
 | 4 | Reputation & Reviews | Not started | – |
 | 6 | E-commerce Growth | Not started | – |
 
@@ -52,11 +52,11 @@ signed webhooks.
 | Behind a proxy, all visitors shared one rate limit | Public pages would stop working when busy | `TRUST_PROXY_HOPS` setting |
 
 **Still open**
-- Invitations are links the customer sends. Sending them for the customer needs an email sender.
+- Invitations are links the customer sends. The app can send email now, but invitations do not use it yet.
 - Everyone on a team can see all pages, including leads and sales. There are no private pages per person.
 - Business Review actions cannot be assigned to a person.
 - The team tool in the owner's company area still matches people by email. It is for the owner's staff only.
-- Health changes are shown in the app only. Email alerts need an email sender.
+- Health changes are shown in the app only. Email alerts are not built yet.
 - "Campaigns & ROI" and "Today's Growth" still show campaign revenue typed in by the customer. It is separate from the
   recorded sales in Business Review, and the two can differ.
 - Reports use UTC months and US dollars only.
@@ -86,8 +86,8 @@ Business intelligence layer (done)
 ├── 11 Forecasting (needs about 6 months of data) ── 17 What-If Simulator
 ├── 15 Subscription & Usage (done, except live Stripe)
 ├── 14 Collaboration (sign-in and roles, done) ── shared permissions for everything else
-├── Contact consent and job queue
-│   └── 3 Email / SMS / WhatsApp ── 7 Loyalty ── 4 Review requests
+├── Contact consent and send queue (done for email)
+│   └── 3 Email (built) / SMS / WhatsApp ── 7 Loyalty ── 4 Review requests
 ├── Visit tracking (done)
 │   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping (done) ── 12 Experiments
 ├── 2 SEO (site checks, then Search Console)
@@ -104,7 +104,7 @@ Business intelligence layer (done)
 | 2 (done) | 13, 16 | Existing data only, no outside accounts | – |
 | 3 (done) | 14, 15 | Real team access before more modules multiply the permission work | Stripe test; email sender (optional) |
 | 4 (done) | 1, 9, 10 | Visits make attribution and journeys real | – |
-| 5 | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Email, SMS and WhatsApp accounts |
+| 5 (email built) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
 | 6 | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
 | 8 | 12, 11, 17 | Pointless without traffic and months of history | – |
@@ -119,6 +119,9 @@ Business intelligence layer (done)
 usage row per workspace and month.
 
 **Added in step 4:** `landing_pages`, `web_visits`.
+
+**Added in step 5 (email):** `contact_consents`, `email_settings`, `email_campaigns`, `email_messages` (queue and delivery
+record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change it in the owner console).
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -141,8 +144,15 @@ usage row per workspace and month.
 | `POST /pages/:id/publish`, `POST /pages/:id/unpublish` | Put a page online or take it offline |
 | `GET /journeys?period=YYYY-MM&model=first\|last\|even` | Attribution and journey map |
 | `GET /leads/:id/journey` | The story of one customer |
+| `GET /email`, `PUT /email/settings` | List, emails with results, allowance; sender details |
+| `POST /email/contacts`, `POST /email/contacts/stop` | Enter a consent given elsewhere; take someone off the list |
+| `POST /email/draft`, `POST /email/preview` | First version of an email; what people would see |
+| `POST /email/campaigns`, `PUT`, `DELETE /email/campaigns/:id` | Write, change and delete drafts |
+| `POST /email/campaigns/:id/send`, `/stop` | Approve now or for later; stop |
+| `GET /email/campaigns/:id/messages`, `GET /email/messages/:id` | Who it went to; look at one email |
 
-Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter).
+Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
+`GET` and `POST /e/confirm/:token` and `/e/stop/:id` (agree and unsubscribe), `POST /api/webhooks/email` (delivery reports).
 
 Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a new account), `POST /restore`.
 
@@ -151,7 +161,7 @@ Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a 
 | Modules | New records |
 | --- | --- |
 | 12 | `experiments`, `experiment_assignments` |
-| 3, 4, 7 | `contact_consents`, `segments`, `messages`, `message_events`, `reviews`, `loyalty_accounts` |
+| 4, 7 | `reviews`, `loyalty_accounts` |
 | 6 | `shop_connections`, `products`, `orders` (orders create `business_transactions`) |
 | 2, 5, 8 | `site_audits`, `search_metrics`, `competitors`, `competitor_snapshots`, `brand_assets` |
 
@@ -163,7 +173,7 @@ Nothing below is connected unless it says so. Approval rules and prices change: 
 | --- | --- | --- | --- |
 | LinkedIn | Publishing | Built, not tested live | App keys |
 | Stripe | Subscriptions | Built, not tested live | Account keys |
-| Email sender (for example Amazon SES, Postmark) | 3, 4, 7, 14 | Not started | Account and a verified domain |
+| Resend (email) | 3, 4, 7, 14 | Built, not tested live | Account and a verified domain |
 | SMS (for example Twilio) | 3 | Not started | Account; sender registration in many countries |
 | WhatsApp Business Platform | 3 | Not started | Meta business verification, approved templates |
 | Google Search Console / Analytics | 2, 9 | Not started | Google app review |
@@ -195,6 +205,23 @@ trial or plan ends.
 tied to a lead only when that person sends a form. Only contacts before a sale can get credit for it. Sales with a
 recorded visit, with only a typed-in source, and with no lead are always shown apart.
 **Module 10 rules:** leads are followed by the month they arrived. A skipped step counts as passed. Advice needs 5 leads.
+
+**Module 3, email:** 1–5 pass, with a fake Resend server and with the stand-in. It serves "revenue" and "new customers".
+Point 6 is open: send one real email.
+
+**Email rules**
+- Nobody gets a marketing email without a stored consent. Visitors tick a box and confirm by email. A team member can enter
+  a consent given elsewhere, with how it was given; that statement is stored under their name.
+- After someone leaves, only they can join again. Someone who reported spam is never written to again.
+- Consent is checked again for every single email, just before it is sent.
+- What was approved is what is sent. Approval belongs to managers and above.
+- Each email has its own key, so a retry after a crash or a lost answer does not arrive twice.
+- The stand-in (`EMAIL_PROVIDER=test`) marks emails "Test, not sent". They never count as sent or use the allowance.
+  Something approved in test mode never goes out for real, and the other way round.
+- Sending stops by itself when over 5% of addresses do not work, or over 0.3% report spam.
+- Opens and clicks are not tracked. Page visits and requests show what an email brought in.
+- All customers send from one address of yours, with their own name and reply address. One careless customer can hurt
+  delivery for all. Own domains per customer are not built.
 
 **Module 14:** 1–5 pass, and it uses no outside service. It serves the "posts published" goal: comments and approvals move
 posts to publishing. **Module 15:** 1–5 pass, tested with a fake Stripe server. It shows the month's results and goals next

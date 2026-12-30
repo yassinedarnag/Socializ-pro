@@ -47,6 +47,7 @@ export const DEFAULT_SAAS_PLANS = [
     maxAiCreditsPerMonth: 300,
     maxSocialAccounts: 3,
     maxTeamSeats: 2,
+    maxEmailsPerMonth: 1000,
     features: [
       '30 scheduled social posts per month',
       'AI Brand Kit & 7-day growth planner',
@@ -66,6 +67,7 @@ export const DEFAULT_SAAS_PLANS = [
     maxAiCreditsPerMonth: 1200,
     maxSocialAccounts: 8,
     maxTeamSeats: 5,
+    maxEmailsPerMonth: 5000,
     features: [
       '120 social posts per month',
       'Website auto-onboarding & multi-format ads',
@@ -85,6 +87,7 @@ export const DEFAULT_SAAS_PLANS = [
     maxAiCreditsPerMonth: 5000,
     maxSocialAccounts: 25,
     maxTeamSeats: 20,
+    maxEmailsPerMonth: 25000,
     features: [
       '500 posts per month',
       '5,000 AI generation credits per month',
@@ -109,6 +112,7 @@ export async function ensureDefaultSaasPlans() {
         maxAiCreditsPerMonth: plan.maxAiCreditsPerMonth,
         maxSocialAccounts: plan.maxSocialAccounts,
         maxTeamSeats: plan.maxTeamSeats,
+        maxEmailsPerMonth: plan.maxEmailsPerMonth,
         features: [...plan.features],
         isActive: true,
         sortOrder: plan.sortOrder,

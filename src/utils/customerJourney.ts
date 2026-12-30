@@ -95,6 +95,7 @@ export function buildTimeline(input: {
   lead: { createdAt: Date; leadSource: string };
   forms: Array<{ at: Date; channel: string; campaign: string; pageName: string | null; postCaption: string | null }>;
   events: Array<{ type: string; at: Date; properties: Record<string, string | number> }>;
+  emails?: Array<{ at: Date; name: string }>;
   transactions: Array<{ kind: string; amountUsd: number; occurredOn: string; description: string }>;
 }): TimelineEntry[] {
   const entries: Array<TimelineEntry & { sort: number }> = [];
@@ -110,7 +111,10 @@ export function buildTimeline(input: {
   for (const e of input.events) {
     if (e.type === 'lead.stage_changed') push(e.at, `Moved to ${STAGE_NAMES[String(e.properties.to)] ?? e.properties.to}`, `From ${STAGE_NAMES[String(e.properties.from)] ?? e.properties.from}`);
     if (e.type === 'lead.returned') push(e.at, 'Wrote again', String(e.properties.message ?? ''));
+    if (e.type === 'email.subscribed') push(e.at, 'Agreed to marketing emails');
+    if (e.type === 'email.unsubscribed') push(e.at, 'Stopped marketing emails');
   }
+  for (const m of input.emails ?? []) push(m.at, `Was sent the email "${m.name}"`);
   for (const t of input.transactions) {
     push(new Date(`${t.occurredOn}T00:00:00Z`), `${t.kind === 'refund' ? 'Refund' : 'Sale'} of $${t.amountUsd}`, t.description, true);
   }

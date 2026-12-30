@@ -1,3 +1,4 @@
+import type { EmailContent } from '../utils/emailContent.ts';
 import type { PageContent } from '../utils/landingPage.ts';
 import { sql } from 'drizzle-orm';
 import {
@@ -1061,6 +1062,7 @@ export const saasPlans = pgTable('saas_plans', {
   maxAiCreditsPerMonth: integer('max_ai_credits_per_month').notNull().default(250),
   maxSocialAccounts: integer('max_social_accounts').notNull().default(3),
   maxTeamSeats: integer('max_team_seats').notNull().default(2),
+  maxEmailsPerMonth: integer('max_emails_per_month').notNull().default(1000),
   features: jsonb('features').$type<string[]>().notNull().default([]),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
@@ -1219,7 +1221,7 @@ export const activityEvents = pgTable(
     workspaceId: text('workspace_id')
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
-    type: text('type').notNull(), // lead.created | lead.stage_changed | post.published | ...
+    type: text('type').notNull(), // lead.created | lead.stage_changed | post.published | email.subscribed | ...
     entityType: text('entity_type').notNull(),
     entityId: text('entity_id').notNull(),
     properties: jsonb('properties').$type<Record<string, string | number>>().notNull().default({}),
@@ -1353,4 +1355,90 @@ export const webVisits = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('web_visits_period').on(t.workspaceId, t.createdAt), index('web_visits_client').on(t.clientId)],
+);
+
+// 57. Who agreed to marketing emails, per address. The row stays after someone opts out, so they
+// are never emailed again by accident.
+export const contactConsents = pgTable(
+  'contact_consents',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    email: text('email').notNull(), // lower case
+    status: text('status').notNull(), // pending | subscribed | unsubscribed | bounced | complained
+    source: text('source').notNull(), // form | entered
+    evidence: text('evidence').notNull(), // the exact text they agreed to, or how the customer got the consent
+    confirmToken: text('confirm_token'), // in the confirmation link
+    consentedAt: timestamp('consented_at'),
+    endedAt: timestamp('ended_at'), // last opt-out; from then on only they themselves can opt in again
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('contact_consents_unique').on(t.workspaceId, t.email), uniqueIndex('contact_consents_token').on(t.confirmToken)],
+);
+
+// 58. What every marketing email must show about its sender.
+export const emailSettings = pgTable('email_settings', {
+  workspaceId: text('workspace_id')
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  senderName: text('sender_name').notNull(),
+  replyTo: text('reply_to').notNull(),
+  postalAddress: text('postal_address').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 59. Email campaigns. Only drafts can be edited, so what was approved is what is sent.
+export const emailCampaigns = pgTable(
+  'email_campaigns',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    linkKey: text('link_key').notNull(), // utm_campaign in its links
+    audience: text('audience').notNull(), // all | open | customers | quiet
+    content: jsonb('content').$type<EmailContent>().notNull(),
+    version: integer('version').notNull().default(1),
+    status: text('status').notNull().default('draft'), // draft | scheduled | sending | sent | stopped
+    testMode: boolean('test_mode').notNull().default(false), // handled by the stand-in: nothing was sent
+    stopReason: text('stop_reason'),
+    sendAt: timestamp('send_at'),
+    startedAt: timestamp('started_at'),
+    finishedAt: timestamp('finished_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('email_campaigns_link').on(t.workspaceId, t.linkKey), index('email_campaigns_due').on(t.status, t.sendAt)],
+);
+
+// 60. One row per email to one person: the send queue and the delivery record.
+export const emailMessages = pgTable(
+  'email_messages',
+  {
+    id: text('id').primaryKey(), // unguessable: it is the key in the unsubscribe link
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    kind: text('kind').notNull(), // campaign | confirm
+    campaignId: text('campaign_id').references(() => emailCampaigns.id, { onDelete: 'cascade' }),
+    clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    email: text('email').notNull(),
+    name: text('name').notNull().default(''),
+    status: text('status').notNull().default('queued'), // queued | sending | sent | delivered | bounced | complained | failed | skipped | test
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at').defaultNow().notNull(), // while sending: when it was picked up
+    providerId: text('provider_id'),
+    error: text('error'),
+    sentAt: timestamp('sent_at'),
+    unsubscribedAt: timestamp('unsubscribed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('email_messages_once').on(t.campaignId, t.email),
+    uniqueIndex('email_messages_provider').on(t.providerId),
+    index('email_messages_queue').on(t.status, t.nextAttemptAt),
+    index('email_messages_workspace').on(t.workspaceId, t.createdAt),
+  ],
 );

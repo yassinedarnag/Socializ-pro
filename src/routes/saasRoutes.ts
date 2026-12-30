@@ -58,6 +58,7 @@ import { isPlatformStaffRole } from '../config/features.ts';
 import { HttpError, type RequestWithMeta } from '../middleware/security.ts';
 import { buildLinkedInAuthUrl, encryptToken, exchangeLinkedInCode, isValidState } from '../services/linkedin.ts';
 import { newId, recordActivity } from '../services/businessIntelligenceService.ts';
+import { forgetEmailContact } from '../services/emailService.ts';
 import { captureFormLead } from '../services/websiteService.ts';
 import { campaignKey, normalizeChannel } from '../utils/attribution.ts';
 import { roleCan } from '../config/customerRoles.ts';
@@ -331,6 +332,7 @@ export function registerSaasRoutes(
           maxAiCreditsPerMonth: assertFiniteNumber(b.maxAiCreditsPerMonth ?? 500, 'maxAiCreditsPerMonth', { min: 10, max: 1_000_000, integer: true }),
           maxSocialAccounts: assertFiniteNumber(b.maxSocialAccounts ?? 5, 'maxSocialAccounts', { min: 1, max: 500, integer: true }),
           maxTeamSeats: assertFiniteNumber(b.maxTeamSeats ?? 3, 'maxTeamSeats', { min: 1, max: 500, integer: true }),
+          maxEmailsPerMonth: assertFiniteNumber(b.maxEmailsPerMonth ?? 1000, 'maxEmailsPerMonth', { min: 0, max: 10_000_000, integer: true }),
           features: Array.isArray(b.features) ? assertStringArray(b.features, 'features', { maxItems: 12 }) : [],
           isActive: true,
           sortOrder: assertFiniteNumber(b.sortOrder ?? 10, 'sortOrder', { min: 0, max: 100, integer: true }),
@@ -356,6 +358,7 @@ export function registerSaasRoutes(
       if (b.maxAiCreditsPerMonth !== undefined) patch.maxAiCreditsPerMonth = assertFiniteNumber(b.maxAiCreditsPerMonth, 'maxAiCreditsPerMonth', { min: 10, max: 1_000_000, integer: true });
       if (b.maxSocialAccounts !== undefined) patch.maxSocialAccounts = assertFiniteNumber(b.maxSocialAccounts, 'maxSocialAccounts', { min: 1, max: 500, integer: true });
       if (b.maxTeamSeats !== undefined) patch.maxTeamSeats = assertFiniteNumber(b.maxTeamSeats, 'maxTeamSeats', { min: 1, max: 500, integer: true });
+      if (b.maxEmailsPerMonth !== undefined) patch.maxEmailsPerMonth = assertFiniteNumber(b.maxEmailsPerMonth, 'maxEmailsPerMonth', { min: 0, max: 10_000_000, integer: true });
       if (typeof b.isActive === 'boolean') patch.isActive = b.isActive;
       const [updated] = await db.update(saasPlans).set(patch).where(eq(saasPlans.id, String(req.params.id))).returning();
       if (!updated) return res.status(404).json({ error: 'Plan not found.' });
@@ -1052,6 +1055,7 @@ export function registerSaasRoutes(
       .where(and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId)))
       .returning();
     if (!deleted) return res.status(404).json({ error: 'Lead not found.' });
+    await forgetEmailContact(workspaceId, deleted.email);
     // Messages they sent later are kept in the history; those are personal, so they go too.
     await db.delete(activityEvents).where(and(eq(activityEvents.workspaceId, workspaceId), eq(activityEvents.entityId, deleted.id), eq(activityEvents.type, 'lead.returned')));
     await helpers.writeAudit(workspaceId, req, 'customer.lead_deleted', 'client', deleted.id, `Deleted the lead ${deleted.name}.`);

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { activityEvents, businessActions, businessTransactions, clients, customerBrandKits, landingPages, posts, webVisits, workspaces } from '../db/schema.ts';
+import { activityEvents, businessActions, businessTransactions, clients, customerBrandKits, emailCampaigns, emailMessages, landingPages, posts, webVisits, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
@@ -12,6 +12,7 @@ import { buildTimeline, computeJourneyMap, findBiggestDrop, postLabel } from '..
 import { buildPageTemplate, parsePageContent, type PageContent } from '../utils/landingPage.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 import { loadRecords, newId, recordActivity, requirePeriod } from './businessIntelligenceService.ts';
+import { requestConsent } from './emailService.ts';
 import { ensureWorkspaceSubscription, getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
 const DRAFT_AI_CREDITS = 3;
@@ -39,6 +40,8 @@ export async function captureFormLead(
   workspaceId: string,
   person: { name: string; email: string; phone: string; message: string },
   source: FormSource,
+  /** Set when they ticked the box for marketing emails: the text they agreed to. */
+  newsConsent?: string,
 ): Promise<void> {
   const email = person.email.toLowerCase();
   const saved = await db.transaction(async (tx) => {
@@ -101,6 +104,7 @@ export async function captureFormLead(
     return { ...lead, isNew };
   });
   if (!saved) return;
+  if (newsConsent) await requestConsent(workspaceId, { clientId: saved.id, name: person.name, email }, newsConsent);
   if (saved.isNew) await recordWorkspaceUsageDelta(workspaceId, { leadsCaptured: 1 });
   broadcastWorkspaceEvent({
     type: 'lead_captured',
@@ -259,9 +263,12 @@ function findBestPost(a: { posts: Array<Attribution['posts'][number] & { label: 
   return first && first.leads >= 2 && first.leads > (second?.leads ?? 0) ? first : null;
 }
 
-/** Suggestions nobody has decided on yet this month. */
 export async function listOpenFindings(workspaceId: string, prefixes: string[]) {
-  const findings = (await getWebsiteFindings(workspaceId)).filter((f) => prefixes.some((p) => f.key.startsWith(p)));
+  return listUndecided(workspaceId, (await getWebsiteFindings(workspaceId)).filter((f) => prefixes.some((p) => f.key.startsWith(p))));
+}
+
+/** Suggestions nobody has decided on yet this month. */
+export async function listUndecided(workspaceId: string, findings: Finding[]) {
   if (findings.length === 0) return [];
   const decided = await db
     .select({ key: businessActions.findingKey })
@@ -274,7 +281,7 @@ export async function listOpenFindings(workspaceId: string, prefixes: string[]) 
 export async function getCustomerTimeline(workspaceId: string, clientId: string) {
   const [lead] = await db.select().from(clients).where(and(eq(clients.id, clientId), eq(clients.workspaceId, workspaceId))).limit(1);
   if (!lead) throw new HttpError(404, 'That customer was not found.');
-  const [forms, events, transactions] = await Promise.all([
+  const [forms, events, transactions, emails] = await Promise.all([
     db
       .select({ at: webVisits.submittedAt, channel: webVisits.channel, campaign: webVisits.campaign, pageName: landingPages.name, postCaption: posts.caption })
       .from(webVisits)
@@ -290,9 +297,14 @@ export async function getCustomerTimeline(workspaceId: string, clientId: string)
       .select()
       .from(businessTransactions)
       .where(and(eq(businessTransactions.workspaceId, workspaceId), eq(businessTransactions.clientId, clientId), sql`${businessTransactions.voidedAt} IS NULL`)),
+    db
+      .select({ at: emailMessages.sentAt, name: emailCampaigns.name })
+      .from(emailMessages)
+      .innerJoin(emailCampaigns, eq(emailCampaigns.id, emailMessages.campaignId))
+      .where(and(eq(emailMessages.workspaceId, workspaceId), eq(emailMessages.clientId, clientId), isNotNull(emailMessages.sentAt))),
   ]);
   return {
     lead: { id: lead.id, name: lead.name, stage: lead.pipelineStage },
-    timeline: buildTimeline({ lead, forms: forms.map((f) => ({ ...f, at: f.at! })), events, transactions }),
+    timeline: buildTimeline({ lead, forms: forms.map((f) => ({ ...f, at: f.at! })), emails: emails.map((m) => ({ ...m, at: m.at! })), events, transactions }),
   };
 }

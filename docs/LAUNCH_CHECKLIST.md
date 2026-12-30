@@ -36,6 +36,21 @@ Back up first, then run `npm run db:migrate`. It only adds columns and tables. F
 What it does: text posts on a person's own profile. No company pages, images or other networks.
 Access lasts about 60 days, then the customer has to reconnect.
 
+## Email marketing (optional)
+
+To try it without an account, set `EMAIL_PROVIDER=test`. Customers see a "Test mode" note, and nothing is sent.
+
+To send for real:
+1. Create a Resend account. Add a domain just for marketing, for example `mail.yourdomain.com`, and set the DNS records
+   Resend shows you.
+2. Add a webhook to `APP_URL/api/webhooks/email` for `email.delivered`, `email.bounced`, `email.complained`,
+   `email.suppressed` and `email.failed`.
+3. Set `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` and `EMAIL_FROM_ADDRESS`, and leave `EMAIL_PROVIDER` empty.
+   Turn off open and click tracking at Resend.
+4. Check the sending limit of your Resend plan, and set `EMAIL_PER_SECOND` to match.
+
+Rules for marketing email differ by country. Ask a lawyer which apply to you and your customers.
+
 ## 5. Test it yourself before inviting anyone
 
 Automated tests use fake Stripe and LinkedIn servers, so these steps have to be done by hand once:
@@ -46,6 +61,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Connect LinkedIn, approve the post from the approval link, publish it, open it on LinkedIn, then delete it there.
 - [ ] Cancel from "Manage card, invoices or cancel". Plan & Usage shows the end date, and new posts are blocked after it.
 - [ ] Publish a landing page, open it on your phone, send the form, and find yourself in Leads Inbox and Sources & Journeys.
+- [ ] Tick the email box on your landing page, confirm, send yourself an email, and unsubscribe. Check it is not in spam.
 - [ ] Invite a second person as editor and open the link in another browser. They can write, but not approve.
 - [ ] Switch Stripe to live keys, make one real payment with your own card, and refund it.
 
@@ -75,6 +91,6 @@ publish again in week 2 without a reminder.
 ## Known limits
 
 - One server process: rate limits and live updates are kept in memory.
-- Team invitations are links. The customer sends them; the app sends no email.
+- Team invitations are links the customer sends. The app sends marketing emails only.
 - No password reset by email.
 - Posts publish at 09:00 UTC on their date.

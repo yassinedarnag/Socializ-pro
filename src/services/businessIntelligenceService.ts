@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   activityEvents,
@@ -9,6 +9,7 @@ import {
   businessTransactions,
   clients,
   customerCampaignMetrics,
+  emailMessages,
   healthLimits,
   posts,
   socialConnections,
@@ -92,19 +93,20 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
 
 /** Where the numbers come from, and what is not connected. */
 async function listDataSources(workspaceId: string) {
-  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits) => {
+  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits | typeof emailMessages) => {
     const [row] = await db
       .select({ n: sql<number>`count(*)::int`, at: sql<string | null>`max(${table.createdAt})` })
       .from(table)
-      .where(eq(table.workspaceId, workspaceId));
+      .where(and(eq(table.workspaceId, workspaceId), table === emailMessages ? isNotNull(emailMessages.sentAt) : undefined));
     return row;
   };
-  const [tx, leads, campaigns, content, visits, linkedin] = await Promise.all([
+  const [tx, leads, campaigns, content, visits, emails, linkedin] = await Promise.all([
     last(businessTransactions),
     last(clients),
     last(customerCampaignMetrics),
     last(posts),
     last(webVisits),
+    last(emailMessages),
     db
       .select({ expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
@@ -129,6 +131,7 @@ async function listDataSources(workspaceId: string) {
       ? { key: 'linkedin', label: 'LinkedIn publishing', status: 'in_use' as const, records: 0, lastRecordOn: null, how: 'Publishes posts. Does not read likes or views.' }
       : missing('linkedin', 'LinkedIn publishing', 'Connect it in the Content Calendar'),
     own('visits', 'Landing page visits and forms', visits, 'Counted on your landing pages, without cookies'),
+    own('email', 'Marketing emails', emails, 'Emails handed to the email service. Tests do not count'),
     missing('website', 'Your own website', 'No integration yet. Link it to a landing page to see those visits'),
     missing('ads', 'Ad platforms (Meta, Google)', 'No integration yet'),
     missing('shop', 'Online shop', 'No integration yet'),
