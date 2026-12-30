@@ -1,0 +1,346 @@
+/**
+ * Runs the real server against a real PostgreSQL database, with fake Stripe and LinkedIn servers.
+ *
+ * Needs an empty database with the schema pushed, and the usual SQL_* variables. SQL_DB_NAME
+ * must contain "test", so this can never write to a live database by accident.
+ */
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, test } from 'node:test';
+import pg from 'pg';
+
+const skip = (process.env.SQL_DB_NAME || '').includes('test') ? false : 'set SQL_* with a SQL_DB_NAME containing "test" to run';
+const PORT = 3987;
+const BASE = `http://127.0.0.1:${PORT}`;
+const run = crypto.randomBytes(4).toString('hex');
+const SETUP_TOKEN = 'setup-token-for-tests';
+
+let server: ChildProcess;
+let pool: pg.Pool;
+let serverLog = '';
+
+// ---- fake providers ----
+type Call = { method: string; path: string; body: string; headers: http.IncomingHttpHeaders };
+const calls: Call[] = [];
+const stripeSubs = new Map<string, any>();
+let linkedInStatus = 201;
+const fake = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => (body += c));
+  req.on('end', () => {
+    const path = req.url!;
+    calls.push({ method: req.method!, path, body, headers: req.headers });
+    const send = (status: number, json: unknown) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(json));
+    };
+    if (path.startsWith('/api.stripe.com/v1/checkout/sessions')) return send(200, { url: 'https://checkout.stripe.com/pay' });
+    if (path.startsWith('/api.stripe.com/v1/billing_portal')) return send(200, { url: 'https://billing.stripe.com/p' });
+    if (path.startsWith('/api.stripe.com/v1/subscriptions/')) {
+      const sub = stripeSubs.get(path.split('/').pop()!);
+      if (!sub) return send(404, { error: { message: 'No such subscription' } });
+      if (req.method === 'POST') {
+        const p = new URLSearchParams(body);
+        for (const k of ['workspaceId', 'planId', 'billingCycle']) sub.metadata[k] = p.get(`metadata[${k}]`);
+      }
+      return send(200, sub);
+    }
+    if (path.startsWith('/www.linkedin.com/oauth/v2/accessToken')) return send(200, { access_token: 'li-secret-token', expires_in: 5_184_000 });
+    if (path.startsWith('/api.linkedin.com/v2/userinfo')) return send(200, { sub: 'member1', name: 'Test Member' });
+    if (path.startsWith('/api.linkedin.com/v2/ugcPosts')) {
+      // Slow enough for a double click to overlap.
+      return setTimeout(() => send(linkedInStatus, linkedInStatus === 201 ? { id: `urn:li:share:${calls.length}` } : { message: 'nope' }), 300);
+    }
+    return send(404, {});
+  });
+});
+const linkedInPosts = () => calls.filter((c) => c.path.includes('/ugcPosts'));
+
+// ---- helpers ----
+async function call(method: string, path: string, opts: { token?: string; body?: unknown; headers?: Record<string, string>; raw?: string } = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}), ...opts.headers },
+    body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
+}
+
+async function register(name: string) {
+  const r = await call('POST', '/api/auth/register', {
+    body: { email: `${name}-${run}@example.com`, username: `${name}-${run}`, displayName: name, businessName: `${name} Shop`, password: 'correct horse 9' },
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const token = r.body.token as string;
+  const boot = await call('GET', '/api/bootstrap', { token });
+  assert.equal(boot.status, 200, JSON.stringify(boot.body));
+  return { token, ws: boot.body.activeWorkspaceId as string, uid: boot.body.user.uid as string };
+}
+
+function stripeEvent(type: string, object: unknown) {
+  const raw = JSON.stringify({ type, data: { object } });
+  const t = Math.floor(Date.now() / 1000);
+  const v1 = crypto.createHmac('sha256', 'whsec_test').update(`${t}.${raw}`).digest('hex');
+  return call('POST', '/api/webhooks/stripe', { raw, headers: { 'Stripe-Signature': `t=${t},v1=${v1}` } });
+}
+
+const overview = async (u: { token: string; ws: string }) => (await call('GET', `/api/customer/overview?workspaceId=${u.ws}`, { token: u.token })).body;
+
+async function connectLinkedIn(u: { token: string; ws: string }) {
+  const start = await call('POST', '/api/customer/linkedin/start', { token: u.token, body: { workspaceId: u.ws } });
+  assert.equal(start.status, 200, JSON.stringify(start.body));
+  const state = new URL(start.body.url).searchParams.get('state')!;
+  const done = await call('POST', '/api/customer/linkedin/complete', { token: u.token, body: { workspaceId: u.ws, code: 'code', state } });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  return state;
+}
+
+async function createPost(u: { token: string; ws: string }, platform = 'LinkedIn', extra = {}) {
+  const r = await call('POST', '/api/customer/posts/quick-create', { token: u.token, body: { workspaceId: u.ws, platform, topic: 'Opening day', ...extra } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  return r.body.post;
+}
+
+before(async () => {
+  if (skip) return;
+  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
+  pool = new pg.Pool({ host: process.env.SQL_HOST, user: process.env.SQL_USER, password: process.env.SQL_PASSWORD, database: process.env.SQL_DB_NAME });
+  // A previous run may have left an owner, which would close owner setup.
+  await pool.query(`DELETE FROM local_auth_accounts WHERE role = 'owner'`);
+  server = spawn(process.execPath, ['--import', 'tsx', '--import', './test/fake-providers.mjs', 'server.ts'], {
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(PORT),
+      FAKE_PROVIDER_URL: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`,
+      APP_URL: 'https://app.example.com',
+      OWNER_SETUP_TOKEN: SETUP_TOKEN,
+      STRIPE_SECRET_KEY: 'sk_test_x',
+      STRIPE_WEBHOOK_SECRET: 'whsec_test',
+      LINKEDIN_CLIENT_ID: 'li-id',
+      LINKEDIN_CLIENT_SECRET: 'li-secret',
+      SOCIAL_TOKEN_KEY: crypto.randomBytes(32).toString('base64'),
+      GEMINI_API_KEY: '',
+      PUBLISH_INTERVAL_SECONDS: '1',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  server.stdout!.on('data', (d) => (serverLog += d));
+  server.stderr!.on('data', (d) => (serverLog += d));
+  for (let i = 0; i < 120; i += 1) {
+    if (await fetch(`${BASE}/api/health`).then((r) => r.ok, () => false)) return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`Server did not start:\n${serverLog.slice(-3000)}`);
+});
+
+after(async () => {
+  if (skip) return;
+  server?.kill('SIGKILL');
+  fake.close();
+  fake.closeAllConnections();
+  await pool?.end();
+});
+
+test('an owner can still be created after customers sign up, but only with the token', { skip }, async () => {
+  await register('early');
+  const cfg = await call('GET', '/api/auth/config');
+  assert.equal(cfg.body.ownerSetupAvailable, true);
+  assert.equal(cfg.body.ownerSetupTokenRequired, true);
+
+  const setup = (email: string, setupToken?: string) =>
+    call('POST', '/api/auth/setup', { body: { email, username: email.split('@')[0], displayName: 'Owner', password: 'correct horse 9', setupToken } });
+  assert.equal((await setup(`owner-${run}@example.com`)).status, 403);
+  assert.equal((await setup(`owner-${run}@example.com`, 'wrong')).status, 403);
+  assert.equal((await setup(`early-${run}@example.com`, SETUP_TOKEN)).status, 409, 'must not take over a customer account');
+
+  const ok = await setup(`owner-${run}@example.com`, SETUP_TOKEN);
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal((await setup(`second-${run}@example.com`, SETUP_TOKEN)).status, 409);
+
+  // The rest of the owner checks reuse this session.
+  const token = ok.body.token as string;
+  const boot = (await call('GET', '/api/bootstrap', { token })).body;
+  const ws = boot.activeWorkspaceId as string;
+
+  // Approving one campaign leaves the other one alone.
+  const make = async (name: string, budgetUsd: number) => {
+    const r = await call('POST', '/api/campaigns', { token, body: { workspaceId: ws, name, objective: 'x', budgetUsd } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  };
+  await make(`small-${run}`, 1000);
+  await make(`huge-${run}`, 500_000);
+  const { rows: aprs } = await pool.query(`SELECT a.id FROM approvals a JOIN campaigns c ON c.id = a.entity_id WHERE c.name = $1`, [`small-${run}`]);
+  assert.equal(aprs.length, 1);
+  const decided = await call('POST', `/api/approvals/${aprs[0].id}/decide`, { token, body: { workspaceId: ws, decision: 'approved', comments: 'ok' } });
+  assert.equal(decided.status, 200, JSON.stringify(decided.body));
+  const { rows: camps } = await pool.query(`SELECT name, status FROM campaigns WHERE name LIKE $1 ORDER BY budget_usd`, [`%-${run}`]);
+  assert.deepEqual(camps.map((c) => c.status), ['approved', 'pending_approval']);
+
+  // The seeded contract approval releases its own contract only.
+  const { rows: seeded } = await pool.query(`SELECT id, entity_id FROM approvals WHERE workspace_id = $1 AND category = 'contract' AND status = 'pending'`, [ws]);
+  await pool.query(`INSERT INTO contracts SELECT (jsonb_populate_record(c, jsonb_build_object('id', c.id || '-copy'))).* FROM contracts c WHERE id = $1`, [seeded[0].entity_id]);
+  await call('POST', `/api/approvals/${seeded[0].id}/decide`, { token, body: { workspaceId: ws, decision: 'approved' } });
+  const { rows: cons } = await pool.query(`SELECT status FROM contracts WHERE id LIKE $1 ORDER BY id`, [`${seeded[0].entity_id}%`]);
+  assert.deepEqual(cons.map((c) => c.status), ['active', 'awaiting_approval']);
+
+  // Labs are off for the owner too.
+  for (const path of ['/api/media/podcast', '/api/media/generate-3d', '/api/agents/council-debate', '/api/training-jobs', '/api/resources/human-staff']) {
+    assert.equal((await call('POST', path, { token, body: { workspaceId: ws } })).status, 404, path);
+  }
+});
+
+test('customers are kept out of company tools and other workspaces', { skip }, async () => {
+  const a = await register('ann');
+  const b = await register('bob');
+  for (const path of ['/api/ai-providers', '/api/mcp-servers', '/api/analytics/nl2sql', '/api/campaigns']) {
+    assert.equal((await call('POST', path, { token: a.token, body: { workspaceId: a.ws } })).status, 403, path);
+  }
+  assert.equal((await call('GET', `/api/customer/overview?workspaceId=${b.ws}`, { token: a.token })).status, 403);
+  assert.equal((await call('POST', '/api/customer/linkedin/start', { token: a.token, body: { workspaceId: b.ws } })).status, 403);
+  assert.equal((await call('POST', '/api/customer/approval-link', { token: a.token, body: { workspaceId: b.ws } })).status, 403);
+});
+
+test('the approval link is separate from the public lead form and can be replaced', { skip }, async () => {
+  const u = await register('link');
+  const post = await createPost(u);
+  assert.equal((await call('GET', `/api/public/approval-board/${u.ws}`)).status, 404);
+
+  const link = async (rotate = false) => (await call('POST', '/api/customer/approval-link', { token: u.token, body: { workspaceId: u.ws, rotate } })).body.token as string;
+  const first = await link();
+  assert.equal(await link(), first, 'the link is stable');
+  const board = await call('GET', `/api/public/approval-board/${first}`);
+  assert.equal(board.status, 200);
+  assert.equal(JSON.stringify(board.body).includes(u.ws), false);
+
+  // Approving by link cannot reopen a post that is already out.
+  await pool.query(`UPDATE posts SET status = 'published' WHERE id = $1`, [post.id]);
+  await call('POST', `/api/public/approval-board/${first}/approve`, { body: { postIds: [post.id], action: 'approve' } });
+  assert.equal((await pool.query(`SELECT status FROM posts WHERE id = $1`, [post.id])).rows[0].status, 'published');
+
+  const second = await link(true);
+  assert.notEqual(second, first);
+  assert.equal((await call('GET', `/api/public/approval-board/${first}`)).status, 404);
+});
+
+test('sign up, pay, generate, approve, publish', { skip }, async () => {
+  const u = await register('path');
+  const before = await overview(u);
+  assert.equal(before.subscription.status, 'trialing');
+
+  // Pay. Asking for a plan never grants it.
+  const buy = await call('POST', '/api/customer/upgrade-plan', { token: u.token, body: { workspaceId: u.ws, planSlug: 'scale' } });
+  assert.deepEqual([buy.status, buy.body.checkoutUrl], [200, 'https://checkout.stripe.com/pay']);
+  const scale = before.plans.find((p: any) => p.slug === 'scale');
+  const checkout = new URLSearchParams(calls.filter((c) => c.path.includes('/checkout/sessions')).at(-1)!.body);
+  assert.equal(checkout.get('line_items[0][price_data][unit_amount]'), String(scale.monthlyPriceUsd * 100));
+  assert.equal(checkout.get('subscription_data[metadata][workspaceId]'), u.ws);
+  assert.equal((await overview(u)).subscription.status, 'trialing');
+
+  const now = Math.floor(Date.now() / 1000);
+  const subId = `sub_${run}`;
+  stripeSubs.set(subId, {
+    id: subId,
+    status: 'incomplete',
+    customer: 'cus_1',
+    metadata: { workspaceId: u.ws, planId: scale.id, billingCycle: 'monthly' },
+    items: { data: [{ id: 'si_1', current_period_start: now, current_period_end: now + 2_592_000, price: { product: 'prod_1' } }] },
+  });
+  const forged = await call('POST', '/api/webhooks/stripe', { body: { type: 'checkout.session.completed', data: { object: { subscription: subId } } }, headers: { 'Stripe-Signature': `t=${now},v1=${'0'.repeat(64)}` } });
+  assert.equal(forged.status, 400);
+  assert.equal((await stripeEvent('customer.subscription.created', { id: subId })).status, 200);
+  assert.equal((await overview(u)).subscription.status, 'trialing', 'an unfinished payment changes nothing');
+
+  stripeSubs.get(subId).status = 'active';
+  assert.equal((await stripeEvent('checkout.session.completed', { subscription: subId })).status, 200);
+  const paid = await overview(u);
+  assert.deepEqual([paid.subscription.status, paid.subscription.plan.slug, paid.subscription.canManageBilling], ['active', 'scale', true]);
+
+  // Changing plan updates the existing subscription instead of selling a second one.
+  const checkouts = calls.filter((c) => c.path.includes('/checkout/sessions')).length;
+  const change = await call('POST', '/api/customer/upgrade-plan', { token: u.token, body: { workspaceId: u.ws, planSlug: 'starter' } });
+  assert.deepEqual(change.body, { updated: true });
+  assert.equal(calls.filter((c) => c.path.includes('/checkout/sessions')).length, checkouts);
+  assert.equal((await overview(u)).subscription.plan.slug, 'starter');
+
+  // Connect LinkedIn.
+  const state = await connectLinkedIn(u);
+  const other = await register('mallory');
+  assert.equal((await call('POST', '/api/customer/linkedin/complete', { token: other.token, body: { workspaceId: other.ws, code: 'c', state } })).status, 400);
+  const { rows: conn } = await pool.query(`SELECT access_token_enc FROM social_connections WHERE workspace_id = $1`, [u.ws]);
+  assert.equal(conn[0].access_token_enc.includes('li-secret-token'), false);
+  assert.equal(JSON.stringify(await overview(u)).includes('access_token'), false);
+
+  // Generate: always a draft, and a draft cannot be published.
+  const post = await createPost(u, 'LinkedIn', { scheduledFor: '2020-01-01' });
+  assert.equal(post.status, 'draft');
+  const publish = (id: string) => call('POST', `/api/customer/posts/${id}/publish`, { token: u.token, body: { workspaceId: u.ws } });
+  assert.equal((await publish(post.id)).status, 409);
+  assert.equal(linkedInPosts().length, 0);
+
+  // Approve through the client link, then edit: the approval no longer counts.
+  const { token: board } = (await call('POST', '/api/customer/approval-link', { token: u.token, body: { workspaceId: u.ws } })).body;
+  const approve = () => call('POST', `/api/public/approval-board/${board}/approve`, { body: { postIds: [post.id], action: 'approve' } });
+  assert.equal((await approve()).status, 200);
+  const edited = await call('PATCH', `/api/customer/posts/${post.id}`, { token: u.token, body: { workspaceId: u.ws, caption: 'Final text' } });
+  assert.equal(edited.body.post?.status ?? edited.body.status, 'pending_review', JSON.stringify(edited.body));
+  assert.equal((await publish(post.id)).status, 409);
+  await approve();
+
+  // Publish: a double click posts once.
+  const results = await Promise.all([publish(post.id), publish(post.id)]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(linkedInPosts().length, 1);
+  const sent = linkedInPosts()[0];
+  assert.equal(sent.headers.authorization, 'Bearer li-secret-token');
+  const payload = JSON.parse(sent.body);
+  assert.equal(payload.author, 'urn:li:person:member1');
+  assert.match(payload.specificContent['com.linkedin.ugc.ShareContent'].shareCommentary.text, /^Final text/);
+  const live = (await overview(u)).posts.find((p: any) => p.id === post.id);
+  assert.equal(live.status, 'published');
+  assert.match(live.publishedUrl, /^https:\/\/www\.linkedin\.com\/feed\/update\/urn:li:share:/);
+  assert.equal((await publish(post.id)).status, 409);
+  assert.equal((await call('PATCH', `/api/customer/posts/${post.id}`, { token: u.token, body: { workspaceId: u.ws, status: 'draft' } })).status, 409);
+
+  // Cancelling stops new content but keeps the customer's data readable.
+  stripeSubs.get(subId).status = 'canceled';
+  await stripeEvent('customer.subscription.deleted', { id: subId });
+  assert.equal((await overview(u)).subscription.status, 'cancelled');
+  assert.equal((await call('POST', '/api/customer/posts/quick-create', { token: u.token, body: { workspaceId: u.ws, platform: 'LinkedIn', topic: 'x' } })).status, 402);
+});
+
+test('the scheduler publishes approved, due LinkedIn posts and nothing else', { skip }, async () => {
+  const u = await register('sched');
+  await connectLinkedIn(u);
+  const sentBefore = linkedInPosts().length;
+  const past = new Date(Date.now() - 34 * 3_600_000).toISOString().slice(0, 10);
+  const future = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const [due, draft, later, insta] = [
+    await createPost(u, 'LinkedIn', { scheduledFor: past }),
+    await createPost(u, 'LinkedIn', { scheduledFor: past }),
+    await createPost(u, 'LinkedIn', { scheduledFor: future }),
+    await createPost(u, 'Instagram', { scheduledFor: past }),
+  ];
+  for (const p of [due, later, insta]) {
+    assert.equal((await call('PATCH', `/api/customer/posts/${p.id}`, { token: u.token, body: { workspaceId: u.ws, status: 'scheduled' } })).status, 200);
+  }
+  // A row marked scheduled before approvals were recorded must not go out by itself.
+  await pool.query(`UPDATE posts SET status = 'scheduled', approved_at = NULL WHERE id = $1`, [draft.id]);
+
+  const status = async (id: string) => (await pool.query(`SELECT status FROM posts WHERE id = $1`, [id])).rows[0].status;
+  for (let i = 0; i < 40 && (await status(due.id)) !== 'published'; i += 1) await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(await Promise.all([due, draft, later, insta].map((p) => status(p.id))), ['published', 'scheduled', 'scheduled', 'scheduled']);
+  assert.equal(linkedInPosts().length, sentBefore + 1);
+
+  // A refusal is shown to the customer and can be retried.
+  linkedInStatus = 401;
+  const publish = () => call('POST', `/api/customer/posts/${later.id}/publish`, { token: u.token, body: { workspaceId: u.ws } });
+  const failed = await publish();
+  assert.equal(failed.status, 502);
+  assert.match(failed.body.error, /Reconnect LinkedIn/);
+  linkedInStatus = 201;
+  assert.equal((await publish()).status, 200);
+});

@@ -13,13 +13,12 @@ interface ApprovalPost {
 }
 
 interface BoardPayload {
-  workspaceId: string;
   businessName: string;
   primaryColor: string;
   posts: ApprovalPost[];
 }
 
-export function PublicApprovalBoardPage({ workspaceId }: { workspaceId: string }) {
+export function PublicApprovalBoardPage({ token }: { token: string }) {
   const [board, setBoard] = useState<BoardPayload | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -31,7 +30,7 @@ export function PublicApprovalBoardPage({ workspaceId }: { workspaceId: string }
     setLoading(true);
     setErrorMsg('');
     try {
-      const resp = await fetch(`/api/public/approval-board/${encodeURIComponent(workspaceId)}`);
+      const resp = await fetch(`/api/public/approval-board/${encodeURIComponent(token)}`);
       const body = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(body?.error || 'Approval board unavailable.');
       setBoard(body as BoardPayload);
@@ -45,7 +44,7 @@ export function PublicApprovalBoardPage({ workspaceId }: { workspaceId: string }
 
   useEffect(() => {
     void loadBoard();
-  }, [workspaceId]);
+  }, [token]);
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -62,7 +61,7 @@ export function PublicApprovalBoardPage({ workspaceId }: { workspaceId: string }
     setNotice('');
     setErrorMsg('');
     try {
-      const resp = await fetch(`/api/public/approval-board/${encodeURIComponent(workspaceId)}/approve`, {
+      const resp = await fetch(`/api/public/approval-board/${encodeURIComponent(token)}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ postIds: [...selected], action }),

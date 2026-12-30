@@ -1,0 +1,73 @@
+# Launch checklist: first 5–10 customers
+
+The product is the customer marketing portal: sign up → pay → generate a post → approve it → publish it to LinkedIn.
+Podcasts, 3D generation, the AI council, model training and HR are switched off by `LABS_ENABLED` in
+`src/config/features.ts`. Leave them off until real customers ask for them.
+
+## 1. Update the database
+
+Back up first, then run `npm run db:push`. It adds columns to `workspaces`, `approvals`, `posts` and
+`workspace_subscriptions`, and a new `social_connections` table. It should not ask to drop anything. If it does, stop.
+
+## 2. Create the owner account
+
+- Password account: set `OWNER_SETUP_TOKEN`, open `APP_URL/?setup=owner`, then remove the token.
+- Google account: put its email in `OWNER_EMAILS`. **Without this, your Google login is a normal customer.**
+
+## 3. Payments (Stripe)
+
+1. Check that Stripe supports your country and business type. If not, payments need a different provider.
+2. In a Stripe **test mode** account, copy the secret key into `STRIPE_SECRET_KEY`.
+3. Add a webhook endpoint `APP_URL/api/webhooks/stripe` for `checkout.session.completed`,
+   `customer.subscription.created`, `customer.subscription.updated` and `customer.subscription.deleted`.
+   Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
+4. Turn on the customer portal in Stripe's billing settings. Allow card updates and cancelling. Turn **off** plan changes
+   there: customers change plan inside the app.
+5. Check the plan prices and feature lists in the owner console. Prices are charged in USD. If your database already
+   has plans, remove promises that are not true yet: several channels, team seats, role permissions, priority routing.
+
+## 4. LinkedIn
+
+1. Create an app at the LinkedIn developer site. It has to be linked to a LinkedIn company page.
+2. Add the products "Sign In with LinkedIn using OpenID Connect" and "Share on LinkedIn".
+3. Add the redirect URL `APP_URL/return/linkedin`.
+4. Set `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` and `SOCIAL_TOKEN_KEY` (`openssl rand -base64 32`).
+
+What it does: text posts on a person's own profile. No company pages, images or other networks.
+Access lasts about 60 days, then the customer has to reconnect.
+
+## 5. Test it yourself before inviting anyone
+
+Automated tests use fake Stripe and LinkedIn servers, so these steps have to be done by hand once:
+
+- [ ] Sign up as a new customer in a private window.
+- [ ] Pay with a Stripe test card. The plan changes within a few seconds.
+- [ ] Generate a post with AI and check the text is really AI-written (it falls back to a template if AI fails).
+- [ ] Connect LinkedIn, approve the post from the approval link, publish it, open it on LinkedIn, then delete it there.
+- [ ] Cancel from "Manage card, invoices or cancel". New posts are blocked afterwards.
+- [ ] Switch Stripe to live keys, make one real payment with your own card, and refund it.
+
+## 6. Before taking money
+
+- [ ] Terms, privacy policy, refund rule and a support address are published.
+- [ ] Database backups run, and you have restored one.
+- [ ] Look for plans that were changed for free before payments existed:
+      `SELECT * FROM workspace_subscriptions WHERE status = 'active' AND stripe_subscription_id IS NULL;`
+
+## 7. The first customers
+
+Pick one kind of customer (for example, consultants who already post on LinkedIn). Contact 30–50 people you can reach
+directly, and set up the first ones together on a call. Write down for each one:
+
+| Customer | Signed up | Paid | First post published | Published again in week 2 | What nearly stopped them |
+| --- | --- | --- | --- | --- | --- |
+
+Only two things decide what to build next: where people get stuck before their first published post, and whether they
+publish again in week 2 without a reminder.
+
+## Known limits
+
+- One server process: rate limits and live updates are kept in memory.
+- Teammates cannot sign in to a shared workspace. Use the approval link.
+- No password reset by email.
+- Posts publish at 09:00 UTC on their date.

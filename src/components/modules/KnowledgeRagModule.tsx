@@ -26,6 +26,7 @@ import type {
   KnowledgeItemRecord,
 } from '../../types/bos.ts';
 import type { ImportEntityType } from '../../utils/importExport.ts';
+import { LABS_ENABLED } from '../../config/features.ts';
 import { authFetch } from '../../lib/firebase.ts';
 import {
   ModalShell,
@@ -532,7 +533,7 @@ export function KnowledgeRagHub({
           { id: 'kb' as const, label: `Knowledge Base (${docs.length})`, icon: BookOpen },
           { id: 'rag' as const, label: 'Hybrid RAG Playground', icon: Sparkles },
           { id: 'providers' as const, label: `Open-Source AI & Ollama (${providers.length})`, icon: Server },
-          { id: 'training' as const, label: `Training & Fine-Tuning (${training.length})`, icon: GraduationCap },
+          ...(LABS_ENABLED ? [{ id: 'training' as const, label: `Training & Fine-Tuning (${training.length})`, icon: GraduationCap }] : []),
           { id: 'diagnostics' as const, label: `Chunks & Diagnostics (${chunks.length})`, icon: Layers },
         ].map((t) => {
           const Icon = t.icon;
@@ -735,9 +736,11 @@ export function KnowledgeRagHub({
                     <button type="button" onClick={() => sendFeedback(ragAnswer.logId, 'helpful', false)} className={btnSecondaryCls}>
                       <ThumbsUp className="h-3 w-3 text-emerald-400" /> Helpful
                     </button>
+                    {LABS_ENABLED && (
                     <button type="button" onClick={() => sendFeedback(ragAnswer.logId, 'helpful', true)} className={btnPrimaryCls}>
                       <GraduationCap className="h-3 w-3" /> Promote to Training
                     </button>
+                    )}
                     <button type="button" onClick={() => sendFeedback(ragAnswer.logId, 'needs_work', false)} className={btnSecondaryCls}>
                       <ThumbsDown className="h-3 w-3 text-rose-400" /> Needs Work
                     </button>

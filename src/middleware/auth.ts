@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
+import { isOwnerEmail } from '../config/env.ts';
+import { isCustomerApiPath, isHiddenApiPath, isPlatformStaffRole } from '../config/features.ts';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { verifyLocalSessionToken, type VerifiedLocalUser } from '../lib/localAuth.ts';
 import { isLocalSessionToken } from '../utils/passwordHash.ts';
@@ -53,7 +55,9 @@ export const requireAuth = async (
 
   try {
     const decoded = await adminAuth.verifyIdToken(token);
-    req.user = { ...decoded, authProvider: 'google' };
+    // The role is ours to decide: never trust a "role" claim that arrives in the token.
+    const role = isOwnerEmail(decoded.email, decoded.email_verified === true) ? 'owner' : 'customer';
+    req.user = { ...decoded, role, authProvider: 'google' };
     next();
     return;
   } catch (error) {
@@ -63,3 +67,20 @@ export const requireAuth = async (
   }
 };
 
+
+/**
+ * Runs after requireAuth. Blocks switched-off lab features for everyone, and keeps customer
+ * accounts on the customer portal APIs instead of the internal company tools.
+ */
+export const enforceProductAccess = (req: AuthRequest, res: Response, next: NextFunction): void => {
+  const path = `${req.baseUrl}${req.path}`;
+  if (isHiddenApiPath(path)) {
+    res.status(404).json({ error: 'This feature is not available.' });
+    return;
+  }
+  if (!isPlatformStaffRole(req.user?.role) && !isCustomerApiPath(path)) {
+    res.status(403).json({ error: 'Forbidden: platform owner access required.' });
+    return;
+  }
+  next();
+};

@@ -94,7 +94,7 @@ import {
   testProviderConnection,
 } from '../lib/aiRouter.ts';
 import { broadcastWorkspaceEvent, registerSseClient } from '../lib/realtimeBus.ts';
-import { getEnvSecret, getSafeConfigDiagnostics } from '../config/env.ts';
+import { getSafeConfigDiagnostics, getWebhookSigningSecret } from '../config/env.ts';
 import { checkDatabaseHealth, getDatabaseTableStats } from '../db/helpers.ts';
 import { sharedAppCache } from '../lib/cache.ts';
 import { requirePermission, resolveWorkspaceAccess } from '../middleware/rbac.ts';
@@ -121,7 +121,7 @@ export function registerInboundWebhookRoute(app: Express) {
         return res.status(404).json({ error: 'Inbound webhook endpoint not found or disabled.' });
       }
       const envName = ep.signingKeyEnvVar.trim();
-      const secret = getEnvSecret(envName);
+      const secret = getWebhookSigningSecret(envName);
       if (!secret) {
         return res.status(503).json({ error: `Signing secret env var ${envName || 'WEBHOOK_SIGNING_SECRET'} is not configured on the server.` });
       }

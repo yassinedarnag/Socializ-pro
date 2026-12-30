@@ -8,16 +8,19 @@ import {
   posts,
   saasPlans,
   socialAccounts,
+  socialConnections,
   workspaceSubscriptions,
   workspaceUsageMonthly,
   workspaces,
 } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
+import { isLinkedInConfigured } from './linkedin.ts';
 import { safeFetchWithRetry } from './integrationClients.ts';
 import {
   buildDefaultGrowthPlan,
   computeMarketingRoi,
   computeSaasUnitEconomics,
+  evaluateEntitlement,
   evaluateQuotaUsage,
   validatePublicWebsiteUrl,
   type BrandKitDraftInput,
@@ -64,7 +67,7 @@ export const DEFAULT_SAAS_PLANS = [
     maxSocialAccounts: 8,
     maxTeamSeats: 5,
     features: [
-      '120 social posts per month across 8 channels',
+      '120 social posts per month',
       'Website auto-onboarding & multi-format ads',
       '1,200 AI copy, script & visual brief credits',
       'Full ROAS / CPL profit attribution per channel',
@@ -83,10 +86,9 @@ export const DEFAULT_SAAS_PLANS = [
     maxSocialAccounts: 25,
     maxTeamSeats: 20,
     features: [
-      '500 posts per month across 25 channels',
+      '500 posts per month',
       '5,000 AI generation credits per month',
-      '20 team seats with role permissions',
-      'Priority routing & dedicated AI budget guardrails',
+      'Larger monthly AI budget',
     ],
     sortOrder: 3,
   },
@@ -326,7 +328,7 @@ export async function getCustomerPortalOverview(workspaceId: string) {
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
   if (!ws) throw new Error('Workspace not found.');
 
-  const [plans, sub, usage, brandKit, postRows, socialRows, leadRows, metricRows] = await Promise.all([
+  const [plans, sub, usage, brandKit, postRows, socialRows, leadRows, metricRows, connections] = await Promise.all([
     db.select().from(saasPlans).where(eq(saasPlans.isActive, true)).orderBy(asc(saasPlans.sortOrder)),
     ensureWorkspaceSubscription(workspaceId, 'starter', 'trialing'),
     ensureMonthlyUsage(workspaceId),
@@ -335,6 +337,11 @@ export async function getCustomerPortalOverview(workspaceId: string) {
     db.select().from(socialAccounts).where(eq(socialAccounts.workspaceId, workspaceId)),
     db.select().from(clients).where(eq(clients.workspaceId, workspaceId)).orderBy(desc(clients.createdAt)),
     db.select().from(customerCampaignMetrics).where(eq(customerCampaignMetrics.workspaceId, workspaceId)).orderBy(desc(customerCampaignMetrics.createdAt)),
+    // Named columns only: the row also holds an access token.
+    db
+      .select({ platform: socialConnections.platform, displayName: socialConnections.displayName, expiresAt: socialConnections.expiresAt })
+      .from(socialConnections)
+      .where(eq(socialConnections.workspaceId, workspaceId)),
   ]);
 
   const currentPlan = plans.find((p) => p.id === sub.planId) ?? plans[0];
@@ -342,9 +349,13 @@ export async function getCustomerPortalOverview(workspaceId: string) {
   const postQuota = evaluateQuotaUsage(usage.postsCreated, currentPlan?.maxPostsPerMonth ?? 30);
   const creditQuota = evaluateQuotaUsage(usage.aiCreditsUsed, currentPlan?.maxAiCreditsPerMonth ?? 300);
 
+  const linkedin = connections.find((c) => c.platform === 'linkedin');
+  const entitlement = evaluateEntitlement(sub);
+
   const checklist = [
     { id: 'brand', label: 'Complete your Brand Kit & audience', done: brandKit.onboardingCompleted, section: 'brand' },
     { id: 'plan', label: 'Generate your first 7-day social plan', done: postRows.length >= 3, section: 'studio' },
+    { id: 'linkedin', label: 'Connect LinkedIn', done: Boolean(linkedin), section: 'calendar' },
     { id: 'calendar', label: 'Approve at least 1 scheduled post', done: postRows.some((p) => p.status === 'scheduled' || p.status === 'published'), section: 'calendar' },
     { id: 'leads', label: 'Add or capture your first customer lead', done: leadRows.length > 0, section: 'leads' },
     { id: 'roi', label: 'Log a campaign to track real ROAS & profit', done: metricRows.length > 0, section: 'roi' },
@@ -364,6 +375,14 @@ export async function getCustomerPortalOverview(workspaceId: string) {
       billingCycle: sub.billingCycle,
       currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
       plan: currentPlan,
+      canManageBilling: Boolean(sub.stripeCustomerId),
+      blockedReason: entitlement.ok ? null : entitlement.reason,
+    },
+    linkedin: {
+      available: isLinkedInConfigured(),
+      connected: Boolean(linkedin && linkedin.expiresAt.getTime() > Date.now()),
+      displayName: linkedin?.displayName ?? null,
+      expiresAt: linkedin?.expiresAt.toISOString() ?? null,
     },
     plans,
     quotas: {
@@ -488,6 +507,7 @@ export async function generateCustomerGrowthPlan(workspaceId: string, days = 7, 
   let generatedBy = 'deterministic_blueprint';
 
   try {
+    if (overview.quotas.aiCredits.remaining < safeDays * 4) throw new Error('AI credits used up'); // keep the free template
     const aiOut = await generateSmartCompletionWithFallback({
       workspaceId,
       tier: 'fast',

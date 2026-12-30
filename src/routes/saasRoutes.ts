@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   clients,
@@ -8,6 +8,7 @@ import {
   customerCampaignMetrics,
   posts,
   saasPlans,
+  socialConnections,
   workspaceMembers,
   workspaceSubscriptions,
   workspaces,
@@ -34,7 +35,7 @@ import {
   recordWorkspaceUsageDelta,
   scanWebsiteForBrandKit,
 } from '../services/saasPlatformService.ts';
-import { computeMarketingRoi, validatePublicWebsiteUrl } from '../utils/saasGrowthEngine.ts';
+import { computeMarketingRoi, evaluateEntitlement, validatePublicWebsiteUrl } from '../utils/saasGrowthEngine.ts';
 import {
   buildDefaultAdVariations,
   buildUtmAttributionLinks,
@@ -51,14 +52,23 @@ import {
   buildFallbackStoryboard,
 } from '../utils/creativeStudioEngine.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
+import { isPlatformStaffRole } from '../config/features.ts';
+import type { RequestWithMeta } from '../middleware/security.ts';
+import { buildLinkedInAuthUrl, encryptToken, exchangeLinkedInCode, isValidState } from '../services/linkedin.ts';
+import { publishPost } from '../services/postPublisher.ts';
+import {
+  createBillingPortalUrl,
+  handleStripeEvent,
+  startPlanPurchase,
+  verifyStripeSignature,
+} from '../services/stripeBilling.ts';
 
 interface AuthReq extends Request {
   user?: { uid: string; email?: string; displayName?: string; role?: string };
 }
 
 function isPlatformOwner(req: AuthReq): boolean {
-  const role = String(req.user?.role || '').toLowerCase();
-  return role === 'owner' || role === 'admin';
+  return isPlatformStaffRole(req.user?.role);
 }
 
 export function registerPublicLeadCaptureRoutes(
@@ -162,24 +172,47 @@ export function registerPublicLeadCaptureRoutes(
   });
 }
 
+// 24 random bytes. Separate from the workspace id, which appears in public lead-form links.
+const APPROVAL_TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
+const newApprovalToken = () => crypto.randomBytes(24).toString('base64url');
+
+/** Stripe calls this directly, so it is authenticated by signature rather than by session. */
+export function registerStripeWebhookRoute(app: Express) {
+  app.post('/api/webhooks/stripe', async (req: Request, res: Response) => {
+    const raw = (req as RequestWithMeta).rawBody;
+    const secret = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+    if (!raw || !verifyStripeSignature(raw, String(req.headers['stripe-signature'] || ''), secret)) {
+      return res.status(400).json({ error: 'Invalid signature.' });
+    }
+    try {
+      await handleStripeEvent(req.body);
+      return res.json({ received: true });
+    } catch (err) {
+      console.error('Stripe webhook failed', err);
+      return res.status(500).json({ error: 'Webhook processing failed.' }); // Stripe retries
+    }
+  });
+}
+
 export function registerPublicApprovalBoardRoutes(
   app: Express,
   applyRateLimit: (bucket: string, maxRequests: number) => any,
 ) {
-  app.get('/api/public/approval-board/:workspaceId', applyRateLimit('public_approval_read', 60), async (req: Request, res: Response) => {
+  app.get('/api/public/approval-board/:token', applyRateLimit('public_approval_read', 60), async (req: Request, res: Response) => {
     try {
-      const workspaceId = String(req.params.workspaceId || '').trim();
-      if (!/^ws-[a-zA-Z0-9_-]{3,40}$/.test(workspaceId)) {
+      const token = String(req.params.token || '').trim();
+      if (!APPROVAL_TOKEN_RE.test(token)) {
         return res.status(404).json({ error: 'Approval board not found.' });
       }
       const [ws] = await db
         .select({ id: workspaces.id, name: workspaces.name, status: workspaces.status })
         .from(workspaces)
-        .where(eq(workspaces.id, workspaceId))
+        .where(eq(workspaces.approvalBoardToken, token))
         .limit(1);
       if (!ws || ws.status !== 'active') {
         return res.status(404).json({ error: 'Approval board not found.' });
       }
+      const workspaceId = ws.id;
       const [kit] = await db
         .select({
           businessName: customerBrandKits.businessName,
@@ -205,7 +238,6 @@ export function registerPublicApprovalBoardRoutes(
         .limit(40);
 
       return res.json({
-        workspaceId: ws.id,
         businessName: kit?.businessName || ws.name,
         primaryColor: /^#[0-9a-fA-F]{6}$/.test(kit?.primaryColor || '') ? kit!.primaryColor : '#f97316',
         posts: boardPosts,
@@ -215,20 +247,21 @@ export function registerPublicApprovalBoardRoutes(
     }
   });
 
-  app.post('/api/public/approval-board/:workspaceId/approve', applyRateLimit('public_approval_write', 20), async (req: Request, res: Response) => {
+  app.post('/api/public/approval-board/:token/approve', applyRateLimit('public_approval_write', 20), async (req: Request, res: Response) => {
     try {
-      const workspaceId = String(req.params.workspaceId || '').trim();
-      if (!/^ws-[a-zA-Z0-9_-]{3,40}$/.test(workspaceId)) {
+      const token = String(req.params.token || '').trim();
+      if (!APPROVAL_TOKEN_RE.test(token)) {
         return res.status(404).json({ error: 'Approval board not found.' });
       }
       const [ws] = await db
         .select({ id: workspaces.id, status: workspaces.status })
         .from(workspaces)
-        .where(eq(workspaces.id, workspaceId))
+        .where(eq(workspaces.approvalBoardToken, token))
         .limit(1);
       if (!ws || ws.status !== 'active') {
         return res.status(404).json({ error: 'Approval board not found.' });
       }
+      const workspaceId = ws.id;
       const b = (req.body ?? {}) as Record<string, unknown>;
       const rawIds = Array.isArray(b.postIds)
         ? b.postIds.filter((x): x is string => typeof x === 'string' && /^pst-[a-zA-Z0-9_-]{3,40}$/.test(x)).slice(0, 40)
@@ -241,8 +274,15 @@ export function registerPublicApprovalBoardRoutes(
 
       const updated = await db
         .update(posts)
-        .set({ status: nextStatus })
-        .where(and(eq(posts.workspaceId, workspaceId), inArray(posts.id, rawIds)))
+        .set({ status: nextStatus, approvedAt: action === 'approve' ? new Date() : null, publishError: null })
+        .where(
+          and(
+            eq(posts.workspaceId, workspaceId),
+            inArray(posts.id, rawIds),
+            // Only posts shown on the board: never ones already published or going out right now.
+            inArray(posts.status, ['draft', 'pending_review', 'scheduled']),
+          ),
+        )
         .returning({ id: posts.id });
 
       broadcastWorkspaceEvent({
@@ -284,6 +324,23 @@ export function registerSaasRoutes(
       return false;
     }
     return true;
+  };
+
+  /** Workspace access plus a live trial or paid plan. Used by everything that costs money to run. */
+  const requirePaidWs = async (req: AuthReq, res: Response, workspaceId: string): Promise<boolean> => {
+    if (!(await requireWs(req, res, workspaceId))) return false;
+    const entitlement = evaluateEntitlement(await ensureWorkspaceSubscription(workspaceId));
+    if (!entitlement.ok) {
+      res.status(402).json({ error: entitlement.reason, code: 'PLAN_REQUIRED' });
+      return false;
+    }
+    return true;
+  };
+
+  const sendError = (res: Response, err: unknown, fallback: string) => {
+    const status = (err as { statusCode?: number }).statusCode;
+    if (!status) console.error(fallback, err);
+    return res.status(status ?? 500).json({ error: status && err instanceof Error ? err.message : fallback });
   };
 
   // =========================================================
@@ -496,7 +553,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/onboarding/scan-website', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const websiteUrl = assertNonEmptyString(b.websiteUrl, 'websiteUrl', { maxLen: 300 });
       const result = await scanWebsiteForBrandKit(workspaceId, websiteUrl);
@@ -509,7 +566,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/growth-plan/generate', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const days = b.days !== undefined ? assertFiniteNumber(b.days, 'days', { min: 1, max: 14, integer: true }) : 7;
       const saveToCalendar = b.saveToCalendar !== false;
@@ -524,7 +581,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/posts/quick-create', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const overview = await getCustomerPortalOverview(workspaceId);
       if (overview.quotas.posts.remaining <= 0) {
@@ -537,6 +594,7 @@ export function registerSaasRoutes(
       const topic = optionalString(b.topic, 'topic', { maxLen: 500 }) ?? '';
       const format = assertEnumValue(b.format, 'format', ['post', 'carousel', 'short_video', 'ad_copy', 'thread', 'story'], 'post');
       const useAi = b.useAi !== false && Boolean(topic);
+      const hasCredits = overview.quotas.aiCredits.remaining >= 4;
 
       let caption = optionalString(b.caption, 'caption', { maxLen: 2500 }) ?? '';
       let hashtags = optionalString(b.hashtags, 'hashtags', { maxLen: 400 }) ?? '';
@@ -545,6 +603,7 @@ export function registerSaasRoutes(
       if (useAi) {
         const kit = overview.brandKit;
         try {
+          if (!hasCredits) throw new Error('AI credits used up'); // falls back to the free template
           const aiOut = await generateSmartCompletionWithFallback({
             workspaceId,
             tier: 'fast',
@@ -578,13 +637,13 @@ export function registerSaasRoutes(
           handle: `@${(overview.brandKit.businessName || overview.workspace.name).toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
           caption,
           hashtags,
-          status: b.scheduledFor ? 'scheduled' : 'draft',
+          status: 'draft', // always needs an explicit approval, even with a date
           scheduledFor: optionalString(b.scheduledFor, 'scheduledFor', { maxLen: 40 }) ?? '',
           publishMode: 'manual_draft',
         })
         .returning();
 
-      await recordWorkspaceUsageDelta(workspaceId, { postsCreated: 1, postsScheduled: b.scheduledFor ? 1 : 0 });
+      await recordWorkspaceUsageDelta(workspaceId, { postsCreated: 1 });
       broadcastWorkspaceEvent({
         type: 'post_created',
         workspaceId,
@@ -679,7 +738,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/repurpose', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const sourceContent = assertNonEmptyString(b.sourceContent, 'sourceContent', { maxLen: 4000 });
       const saveDrafts = b.saveDrafts !== false;
@@ -783,7 +842,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/ad-variations', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const offer = assertNonEmptyString(b.offer, 'offer', { maxLen: 240 });
       const goal = assertEnumValue(b.goal, 'goal', ['Leads', 'Sales', 'Bookings', 'Traffic'], 'Leads');
@@ -878,17 +937,34 @@ export function registerSaasRoutes(
       if (b.hashtags !== undefined) patch.hashtags = optionalString(b.hashtags, 'hashtags', { maxLen: 400 }) ?? '';
       if (b.scheduledFor !== undefined) patch.scheduledFor = optionalString(b.scheduledFor, 'scheduledFor', { maxLen: 40 }) ?? '';
       if (b.status !== undefined) {
-        patch.status = assertEnumValue(b.status, 'status', ['draft', 'pending_review', 'scheduled', 'published', 'failed']);
+        patch.status = assertEnumValue(b.status, 'status', ['draft', 'pending_review', 'scheduled', 'published']);
       }
       if (Object.keys(patch).length === 0) {
         return res.status(400).json({ error: 'No fields provided to update.' });
       }
+      const wherePost = and(eq(posts.id, postId), eq(posts.workspaceId, workspaceId));
+      const [existing] = await db.select().from(posts).where(wherePost).limit(1);
+      if (!existing) return res.status(404).json({ error: 'Post not found.' });
+      if (existing.status === 'publishing' || existing.externalPostId) {
+        return res.status(409).json({ error: 'This post is already on LinkedIn or on its way, so it can no longer be changed here.' });
+      }
+      // Approval covers the exact text and channel that was approved.
+      const contentChanged = (['platform', 'caption', 'hashtags'] as const).some((f) => patch[f] !== undefined && patch[f] !== existing[f]);
+      if (patch.status === 'scheduled') {
+        if (contentChanged || !existing.approvedAt || existing.status !== 'scheduled') patch.approvedAt = new Date();
+        patch.publishError = null;
+      } else if (patch.status !== undefined) {
+        patch.approvedAt = null;
+      } else if (contentChanged && existing.approvedAt) {
+        patch.approvedAt = null;
+        patch.status = 'pending_review';
+      }
       const [updated] = await db
         .update(posts)
         .set(patch)
-        .where(and(eq(posts.id, postId), eq(posts.workspaceId, workspaceId)))
+        .where(and(wherePost, eq(posts.status, existing.status)))
         .returning();
-      if (!updated) return res.status(404).json({ error: 'Post not found.' });
+      if (!updated) return res.status(409).json({ error: 'This post just changed. Refresh and try again.' });
       broadcastWorkspaceEvent({
         type: 'post_updated',
         workspaceId,
@@ -908,9 +984,9 @@ export function registerSaasRoutes(
     const postId = String(req.params.id || '').trim();
     const [deleted] = await db
       .delete(posts)
-      .where(and(eq(posts.id, postId), eq(posts.workspaceId, workspaceId)))
+      .where(and(eq(posts.id, postId), eq(posts.workspaceId, workspaceId), ne(posts.status, 'publishing')))
       .returning();
-    if (!deleted) return res.status(404).json({ error: 'Post not found.' });
+    if (!deleted) return res.status(404).json({ error: 'Post not found, or it is being published right now.' });
     broadcastWorkspaceEvent({
       type: 'post_deleted',
       workspaceId,
@@ -930,11 +1006,11 @@ export function registerSaasRoutes(
         : [];
       const condition =
         rawIds.length > 0
-          ? and(eq(posts.workspaceId, workspaceId), inArray(posts.id, rawIds))
+          ? and(eq(posts.workspaceId, workspaceId), inArray(posts.id, rawIds), inArray(posts.status, ['draft', 'pending_review']))
           : and(eq(posts.workspaceId, workspaceId), inArray(posts.status, ['draft', 'pending_review']));
       const updated = await db
         .update(posts)
-        .set({ status: 'scheduled' })
+        .set({ status: 'scheduled', approvedAt: new Date(), publishError: null })
         .where(condition)
         .returning({ id: posts.id });
       broadcastWorkspaceEvent({
@@ -1018,7 +1094,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/leads/:id/ai-followup', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const leadId = String(req.params.id || '').trim();
       const channel = assertEnumValue(b.channel, 'channel', ['email', 'dm', 'whatsapp'], 'email');
@@ -1149,46 +1225,115 @@ export function registerSaasRoutes(
     return res.json({ ok: true, deletedId: deleted.id });
   });
 
+  // Never changes the plan itself: that happens when Stripe confirms payment.
   app.post('/api/customer/upgrade-plan', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
     try {
-      const planSlug = assertEnumValue(b.planSlug, 'planSlug', ['starter', 'growth', 'scale']);
-      const billingCycle = assertEnumValue(b.billingCycle, 'billingCycle', ['monthly', 'annual'], 'monthly');
-      const [plan] = await db.select().from(saasPlans).where(eq(saasPlans.slug, planSlug)).limit(1);
+      const planSlug = assertNonEmptyString(b.planSlug, 'planSlug', { maxLen: 40 });
+      const cycle = assertEnumValue(b.billingCycle, 'billingCycle', ['monthly', 'annual'], 'monthly');
+      const [plan] = await db
+        .select()
+        .from(saasPlans)
+        .where(and(eq(saasPlans.slug, planSlug), eq(saasPlans.isActive, true)))
+        .limit(1);
       if (!plan) return res.status(404).json({ error: 'Selected plan not found.' });
 
-      const sub = await ensureWorkspaceSubscription(workspaceId);
-      const [updated] = await db
-        .update(workspaceSubscriptions)
-        .set({
-          planId: plan.id,
-          billingCycle,
-          status: 'active',
-          aiCostBudgetUsd: Math.max(5, Math.round(plan.monthlyPriceUsd * 0.25)),
-          updatedAt: new Date(),
-        })
-        .where(eq(workspaceSubscriptions.id, sub.id))
-        .returning();
-
-      await helpers.writeAudit(workspaceId, req, 'customer.plan_changed', 'workspace_subscription', sub.id, `Switched workspace plan to ${plan.name} (${billingCycle}). Billing confirmation handled manually until payment gateway is connected.`);
-      return res.json({
-        subscription: updated,
-        plan,
-        notice: `Plan updated to ${plan.name} (${billingCycle}). Note: external card billing is not connected yet.`,
-      });
+      const subscription = await ensureWorkspaceSubscription(workspaceId);
+      const result = await startPlanPurchase({ workspaceId, plan, cycle, subscription, email: req.user?.email });
+      await helpers.writeAudit(workspaceId, req, 'customer.plan_requested', 'workspace_subscription', subscription.id, `Requested ${plan.name} (${cycle}).`);
+      return res.json(result);
     } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode ?? 400;
-      return res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to change plan.' });
+      return sendError(res, err, 'Could not start the payment.');
     }
+  });
+
+  app.post('/api/customer/billing-portal', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.body?.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      return res.json({ url: await createBillingPortalUrl(await ensureWorkspaceSubscription(workspaceId)) });
+    } catch (err) {
+      return sendError(res, err, 'Could not open billing.');
+    }
+  });
+
+  // LinkedIn: connect, disconnect, publish
+  app.post('/api/customer/linkedin/start', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.body?.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      return res.json({ url: buildLinkedInAuthUrl(req.user!.uid, workspaceId) });
+    } catch (err) {
+      return sendError(res, err, 'Could not start the LinkedIn connection.');
+    }
+  });
+
+  app.post('/api/customer/linkedin/complete', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.body?.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      const code = assertNonEmptyString(req.body?.code, 'code', { maxLen: 2000 });
+      const state = assertNonEmptyString(req.body?.state, 'state', { maxLen: 2000 });
+      if (!isValidState(state, req.user!.uid, workspaceId)) {
+        return res.status(400).json({ error: 'This LinkedIn sign-in has expired. Please connect again.' });
+      }
+      const account = await exchangeLinkedInCode(code);
+      const values = {
+        externalId: account.externalId,
+        displayName: account.displayName.slice(0, 120),
+        accessTokenEnc: encryptToken(account.accessToken, workspaceId),
+        expiresAt: account.expiresAt,
+        updatedAt: new Date(),
+      };
+      await db
+        .insert(socialConnections)
+        .values({ id: `${workspaceId}:linkedin`, workspaceId, platform: 'linkedin', ...values })
+        .onConflictDoUpdate({ target: socialConnections.id, set: values });
+      await helpers.writeAudit(workspaceId, req, 'customer.linkedin_connected', 'social_connection', 'linkedin', 'Connected a LinkedIn account.');
+      return res.json({ displayName: values.displayName, expiresAt: values.expiresAt.toISOString() });
+    } catch (err) {
+      return sendError(res, err, 'Could not connect LinkedIn.');
+    }
+  });
+
+  app.delete('/api/customer/linkedin', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    await db.delete(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin')));
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/customer/posts/:id/publish', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.body?.workspaceId || '').trim();
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    try {
+      const post = await publishPost(workspaceId, String(req.params.id));
+      if (post.status !== 'published') return res.status(502).json({ error: post.publishError, post });
+      return res.json({ post });
+    } catch (err) {
+      return sendError(res, err, 'Could not publish this post.');
+    }
+  });
+
+  // The private link clients use to approve posts. Rotating it cuts off the old link.
+  app.post('/api/customer/approval-link', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.body?.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const byId = eq(workspaces.id, workspaceId);
+    const fresh = { approvalBoardToken: newApprovalToken() };
+    if (req.body?.rotate === true) await db.update(workspaces).set(fresh).where(byId);
+    else await db.update(workspaces).set(fresh).where(and(byId, isNull(workspaces.approvalBoardToken)));
+    const [ws] = await db.select({ token: workspaces.approvalBoardToken }).from(workspaces).where(byId).limit(1);
+    return res.json({ token: ws.token });
   });
 
   // Phase 2: AI Profit Coach (grounded strictly in real DB campaign rows)
   app.post('/api/customer/roi/ai-coach', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const overview = await getCustomerPortalOverview(workspaceId);
       const campaigns = overview.campaigns;
@@ -1257,7 +1402,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/studio/storyboard', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const topic = assertNonEmptyString(b.topic, 'topic', { maxLen: 260 });
       const durationSec = b.durationSec !== undefined
@@ -1318,7 +1463,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/competitors/analyze', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId))) return;
     try {
       const rawUrl = assertNonEmptyString(b.url, 'url', { maxLen: 400 });
       const check = validatePublicWebsiteUrl(rawUrl);
@@ -1485,7 +1630,7 @@ export function registerSaasRoutes(
       broadcastWorkspaceEvent({ type: 'team_updated', workspaceId, entityId: created.id, summary: `Invited ${email}` });
       return res.status(201).json({
         member: created,
-        notice: 'Member saved to workspace roster. Email invitation is not sent automatically until SMTP is connected.',
+        notice: 'Saved to your list. Teammates cannot sign in to this workspace yet.',
       });
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 400;

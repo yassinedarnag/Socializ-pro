@@ -1,3 +1,4 @@
+import { getBoundSecret, getWebhookSigningSecret } from '../config/env.ts';
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
@@ -117,12 +118,6 @@ export function getAudioAiClient(): GoogleGenAI | null {
     });
   }
   return _audioAiClient;
-}
-
-function getSafeEnvSecret(envVarName: string): string {
-  const clean = (envVarName || '').trim();
-  if (!clean || !/^[A-Z][A-Z0-9_]{1,64}$/.test(clean)) return '';
-  return process.env[clean]?.trim() || '';
 }
 
 function resolveBaseUrl(provider: ProviderConfig): string | null {
@@ -364,7 +359,7 @@ export async function rerankChunks(params: {
     const check = validateExternalAiEndpoint(extEndpoint);
     if (check.ok) {
       try {
-        const apiKey = getSafeEnvSecret(provider.apiKeyEnvVar);
+        const apiKey = getBoundSecret(provider.apiKeyEnvVar, check.normalizedUrl);
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
         const r = await fetch(check.normalizedUrl, {
@@ -603,7 +598,7 @@ export async function streamProviderCompletion(params: {
   }
 
   // OpenAI-compatible SSE stream
-  const apiKey = getSafeEnvSecret(provider.apiKeyEnvVar);
+  const apiKey = getBoundSecret(provider.apiKeyEnvVar, provider.baseUrl);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   const base = baseUrl.endsWith('/v1') ? baseUrl : `${baseUrl}/v1`;
@@ -661,7 +656,7 @@ export async function probeMcpServer(server: {
   if (!check.ok) {
     return { ok: false, status: 'not_connected', latencyMs: 0, tools: [], message: check.error };
   }
-  const secret = getSafeEnvSecret(server.authEnvVar);
+  const secret = getBoundSecret(server.authEnvVar, check.normalizedUrl);
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (secret) headers.Authorization = `Bearer ${secret}`;
   try {
@@ -669,6 +664,7 @@ export async function probeMcpServer(server: {
       method: 'POST',
       headers,
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      redirect: 'manual',
       signal: AbortSignal.timeout(10000),
     });
     if (!r.ok) {
@@ -696,13 +692,14 @@ export async function callMcpTool(server: {
 }, toolName: string, args: Record<string, unknown>): Promise<unknown> {
   const check = validateExternalAiEndpoint(server.endpointUrl);
   if (!check.ok) throw new Error(check.error);
-  const secret = getSafeEnvSecret(server.authEnvVar);
+  const secret = getBoundSecret(server.authEnvVar, check.normalizedUrl);
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (secret) headers.Authorization = `Bearer ${secret}`;
   const r = await fetch(check.normalizedUrl, {
     method: 'POST',
     headers,
     body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: toolName, arguments: args } }),
+    redirect: 'manual',
     signal: AbortSignal.timeout(15000),
   });
   if (!r.ok) throw new Error(`MCP tool call failed (HTTP ${r.status}).`);
@@ -1190,7 +1187,7 @@ export async function extractStructuredOcr(params: {
     }
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    const apiKey = getSafeEnvSecret(chosen.apiKeyEnvVar);
+    const apiKey = getBoundSecret(chosen.apiKeyEnvVar, chosen.baseUrl);
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const r = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -1398,7 +1395,7 @@ export async function dispatchWorkspaceWebhook(workspaceId: string, eventType: s
   for (const ep of matched) {
     const check = validateExternalAiEndpoint(ep.url);
     const bodyStr = JSON.stringify({ eventType, workspaceId, timestamp: new Date().toISOString(), payload });
-    const secret = getSafeEnvSecret(ep.signingKeyEnvVar);
+    const secret = getWebhookSigningSecret(ep.signingKeyEnvVar);
     const sigHeader = secret ? signWebhookPayload(bodyStr, secret) : '';
     let statusCode: number | null = null;
     let ok = false;
@@ -3377,7 +3374,7 @@ export async function runNaturalLanguageToSql(params: {
     const res = await generateSmartCompletionWithFallback({
       workspaceId: params.workspaceId,
       tier: 'fast',
-      systemInstruction: `You are XiYan-SQL / Qwen3-Coder Read-Only PostgreSQL Analyst. Translate the user question into ONE safe PostgreSQL SELECT statement using ONLY these tables & columns (do NOT add workspace_id WHERE filter unless needed, the sandbox injects tenant CTEs automatically; do NOT use semicolons, comments, or DDL/DML):\n${schemaSummary}\nReturn ONLY raw SQL.`,
+      systemInstruction: `You are XiYan-SQL / Qwen3-Coder Read-Only PostgreSQL Analyst. Translate the user question into ONE safe PostgreSQL SELECT statement using ONLY these tables & columns (do NOT add workspace_id WHERE filter unless needed, the sandbox injects tenant CTEs automatically; do NOT use semicolons, comments, quoted identifiers, schema prefixes, comma joins, or DDL/DML):\n${schemaSummary}\nReturn ONLY raw SQL.`,
       userPrompt: question,
     });
     const text = res.text.trim();

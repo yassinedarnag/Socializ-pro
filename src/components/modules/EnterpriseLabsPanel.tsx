@@ -36,6 +36,7 @@ import {
   Search,
   Share2,
 } from 'lucide-react';
+import { LABS_ENABLED } from '../../config/features.ts';
 import { getActiveBearerToken } from '../../lib/firebase.ts';
 import { Panel, StatusBadge, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps } from './shared.tsx';
 import { Wave3LabsTab } from './Wave3LabsTab.tsx';
@@ -450,7 +451,7 @@ export function EnterpriseLabsPanel({
     { id: 'arena', label: 'Arena & Forecast', icon: Scale },
     { id: 'scoring', label: 'Decision Scoring', icon: Gauge },
     { id: 'jobs', label: 'Jobs & Webhooks', icon: Clock },
-    { id: 'governance', label: 'Guardrails, RBAC & LoRA', icon: ShieldCheck },
+    { id: 'governance', label: LABS_ENABLED ? 'Guardrails, RBAC & LoRA' : 'Guardrails & RBAC', icon: ShieldCheck },
   ];
 
   const guardrails = data.guardrails;
@@ -870,6 +871,7 @@ export function EnterpriseLabsPanel({
             {ttsAudioUrl && <audio controls src={ttsAudioUrl} className="w-full h-9" />}
           </Panel>
 
+          {LABS_ENABLED && (
           <Panel className="p-4 space-y-3">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Radio className="h-4 w-4 text-amber-400" /> Dual-Speaker Podcast Briefing</h3>
             <textarea rows={3} value={podcastScript} onChange={(e) => setPodcastScript(e.target.value)} className={inputCls} placeholder="Alex: ...\nSam: ..." />
@@ -898,6 +900,7 @@ export function EnterpriseLabsPanel({
             </button>
             {podcastAudioUrl && <audio controls src={podcastAudioUrl} className="w-full h-9" />}
           </Panel>
+          )}
 
           <Panel className="p-4 space-y-3">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Languages className="h-4 w-4 text-indigo-400" /> Multilingual Voice Translator</h3>
@@ -1880,6 +1883,7 @@ export function EnterpriseLabsPanel({
             </Panel>
           </div>
 
+          {LABS_ENABLED && (
           <Panel className="p-4 space-y-3">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Cpu className="h-4 w-4 text-purple-400" /> LoRA / QLoRA / Modelfile Training Job Registry</h3>
             <form
@@ -1961,7 +1965,9 @@ export function EnterpriseLabsPanel({
               </div>
             )}
           </Panel>
+          )}
 
+          {LABS_ENABLED && (
           <Panel className="p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
@@ -2181,6 +2187,7 @@ export function EnterpriseLabsPanel({
               </div>
             )}
           </Panel>
+          )}
         </div>
       )}
     </div>

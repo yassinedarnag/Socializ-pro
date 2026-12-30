@@ -41,6 +41,7 @@ import {
   workflows,
   workspaces,
 } from './schema.ts';
+import { isPlatformStaffRole } from '../config/features.ts';
 import { chunkDocumentText } from '../utils/ragEngine.ts';
 
 function id(prefix: string, wsId: string, key: string) {
@@ -577,8 +578,8 @@ export async function seedWorkspaceIfNeeded(
     await db
       .insert(approvals)
       .values([
-        { id: id('apr', wsId, 'a1'), workspaceId: wsId, title: 'Q1 Paid Acquisition Budget', description: 'Approve $2,400 controlled test budget for hospitality demand generation.', category: 'budget_spend', amountUsd: 2400, departmentId: deptIds.get('growth')!, requesterId: agentIds.get('growth_dir')!, taskId: id('tsk', wsId, 't3'), riskLevel: 'high', rationale: 'Exceeds the $1,000 autonomous spend threshold.', impactSummary: 'Commits marketing reserve once approved; posts expense draft on execution.', status: 'pending' },
-        { id: id('apr', wsId, 'a2'), workspaceId: wsId, title: 'Atlas Property Services Agreement', description: 'Legal approval required before releasing annual contract worth $42,000.', category: 'contract', amountUsd: 42000, departmentId: deptIds.get('legal')!, requesterId: agentIds.get('legal_dir')!, riskLevel: 'medium', rationale: 'Contract release requires explicit human owner sign-off.', impactSummary: 'Moves contract status from awaiting_approval to active.', status: 'pending' },
+        { id: id('apr', wsId, 'a1'), workspaceId: wsId, title: 'Q1 Paid Acquisition Budget', description: 'Approve $2,400 controlled test budget for hospitality demand generation.', category: 'budget_spend', amountUsd: 2400, departmentId: deptIds.get('growth')!, requesterId: agentIds.get('growth_dir')!, taskId: id('tsk', wsId, 't3'), entityType: 'campaign', entityId: id('cmp', wsId, 'c1'), riskLevel: 'high', rationale: 'Exceeds the $1,000 autonomous spend threshold.', impactSummary: 'Commits marketing reserve once approved; posts expense draft on execution.', status: 'pending' },
+        { id: id('apr', wsId, 'a2'), workspaceId: wsId, title: 'Atlas Property Services Agreement', description: 'Legal approval required before releasing annual contract worth $42,000.', category: 'contract', amountUsd: 42000, departmentId: deptIds.get('legal')!, requesterId: agentIds.get('legal_dir')!, entityType: 'contract', entityId: id('con', wsId, 'k1'), riskLevel: 'medium', rationale: 'Contract release requires explicit human owner sign-off.', impactSummary: 'Moves contract status from awaiting_approval to active.', status: 'pending' },
       ])
       .onConflictDoNothing();
 
@@ -691,7 +692,8 @@ export async function seedWorkspaceIfNeeded(
   }
 }
 
-export async function ensureUserWorkspace(ownerUid: string, ownerEmail: string, ownerName: string) {
+export async function ensureUserWorkspace(ownerUid: string, ownerEmail: string, ownerName: string, role: string = 'customer') {
+  const isStaff = isPlatformStaffRole(role);
   const existing = await db
     .select()
     .from(workspaces)
@@ -701,25 +703,27 @@ export async function ensureUserWorkspace(ownerUid: string, ownerEmail: string, 
     return existing;
   }
 
+  const type = isStaff ? 'internal_company' : 'customer_workspace';
+  const name = isStaff ? 'MULTIVERSE ADVANCE' : `${ownerName || 'My'} Brand`;
   const wsId = `ws-${crypto.createHash('sha1').update(ownerUid).digest('hex').slice(0, 12)}`;
   await db
     .insert(workspaces)
     .values({
       id: wsId,
       ownerUid,
-      name: 'MULTIVERSE ADVANCE',
-      slug: 'multiverse-advance',
-      type: 'internal_company',
-      industry: 'AI Business Operating System',
-      plan: 'Enterprise BOS',
+      name,
+      slug: isStaff ? 'multiverse-advance' : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'brand',
+      type,
+      industry: isStaff ? 'AI Business Operating System' : 'Digital Marketing',
+      plan: isStaff ? 'Enterprise BOS' : 'starter',
       monthlyFee: 0,
       currency: 'USD',
-      timezone: 'Africa/Casablanca',
+      timezone: isStaff ? 'Africa/Casablanca' : 'UTC',
       status: 'active',
     })
     .onConflictDoNothing();
 
-  await seedWorkspaceIfNeeded(wsId, ownerUid, ownerEmail, ownerName, 'MULTIVERSE ADVANCE', 'internal_company');
+  await seedWorkspaceIfNeeded(wsId, ownerUid, ownerEmail, ownerName, name, type);
 
   return db.select().from(workspaces).where(eq(workspaces.ownerUid, ownerUid));
 }

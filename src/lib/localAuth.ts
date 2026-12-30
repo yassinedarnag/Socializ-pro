@@ -48,9 +48,25 @@ function toPublicUser(row: typeof localAuthAccounts.$inferSelect): LocalPublicUs
   };
 }
 
-export async function hasAnyLocalAccount(): Promise<boolean> {
-  const [row] = await db.select({ total: count() }).from(localAuthAccounts);
+/** True once an owner exists. Customer accounts must not count, or they would block owner setup. */
+export async function hasOwnerAccount(): Promise<boolean> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(localAuthAccounts)
+    .where(eq(localAuthAccounts.role, 'owner'));
   return Number(row?.total ?? 0) > 0;
+}
+
+/**
+ * Owner setup is a public endpoint, so in production it needs proof of server access.
+ */
+function isSetupTokenRequired(): boolean {
+  return process.env.NODE_ENV === 'production' || Boolean(process.env.OWNER_SETUP_TOKEN?.trim());
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const digest = (v: string) => crypto.createHash('sha256').update(v).digest();
+  return crypto.timingSafeEqual(digest(a), digest(b));
 }
 
 export async function createLocalSession(uid: string): Promise<{ token: string; expiresAt: string }> {
@@ -214,7 +230,7 @@ export async function upsertLocalOwnerAccount(input: {
     account = inserted;
   }
 
-  await ensureUserWorkspace(account.uid, account.email, account.displayName);
+  await ensureUserWorkspace(account.uid, account.email, account.displayName, role);
   return toPublicUser(account);
 }
 
@@ -224,11 +240,13 @@ export async function registerPublicAuthRoutes(
 ) {
   app.get('/api/auth/config', async (_req: Request, res: Response) => {
     try {
-      const hasAccount = await hasAnyLocalAccount();
+      const hasOwner = await hasOwnerAccount();
       res.json({
         localLoginEnabled: true,
         googleLoginEnabled: true,
-        setupRequired: !hasAccount,
+        // The setup form is only offered through /?setup=owner, so customers see the normal sign-in.
+        ownerSetupAvailable: !hasOwner,
+        ownerSetupTokenRequired: isSetupTokenRequired(),
       });
     } catch (error) {
       console.error('GET /api/auth/config error:', error);
@@ -262,10 +280,22 @@ export async function registerPublicAuthRoutes(
   // First-run owner setup (only available when zero local accounts exist)
   app.post('/api/auth/setup', applyRateLimit('auth_setup', 5), async (req: Request, res: Response) => {
     try {
-      const alreadyExists = await hasAnyLocalAccount();
+      const alreadyExists = await hasOwnerAccount();
       if (alreadyExists) {
         res.status(409).json({ error: 'Platform owner account is already configured. Please sign in.' });
         return;
+      }
+
+      if (isSetupTokenRequired()) {
+        const expected = (process.env.OWNER_SETUP_TOKEN || '').trim();
+        if (!expected) {
+          res.status(503).json({ error: 'Set OWNER_SETUP_TOKEN on the server before creating the owner account.' });
+          return;
+        }
+        if (!safeEqual(String(req.body?.setupToken || '').trim(), expected)) {
+          res.status(403).json({ error: 'The owner setup token is incorrect.' });
+          return;
+        }
       }
 
       const email = normalizeIdentifier(typeof req.body?.email === 'string' ? req.body.email : '');
@@ -284,6 +314,17 @@ export async function registerPublicAuthRoutes(
       }
       if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
         res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` });
+        return;
+      }
+
+      // Never convert or overwrite an existing customer's account.
+      const [taken] = await db
+        .select({ id: localAuthAccounts.id })
+        .from(localAuthAccounts)
+        .where(or(eq(localAuthAccounts.email, email), eq(localAuthAccounts.username, username)))
+        .limit(1);
+      if (taken) {
+        res.status(409).json({ error: 'This email or username already belongs to a customer account. Choose another.' });
         return;
       }
 
@@ -434,7 +475,7 @@ export function registerProtectedAuthRoutes(app: Express) {
       email: req.user.email || '',
       displayName: req.user.name || req.user.email?.split('@')[0] || 'User',
       username: req.user.username || null,
-      role: req.user.role || 'owner',
+      role: req.user.role || 'customer',
       authProvider: req.user.authProvider || 'google',
     });
   });

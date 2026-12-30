@@ -1,3 +1,4 @@
+import { getBoundSecret } from '../config/env.ts';
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { and, eq, sql } from 'drizzle-orm';
@@ -78,11 +79,7 @@ function resolveProviderBaseUrl(provider: ProviderConfig): { ok: true; url: stri
 }
 
 function getProviderApiKey(provider: ProviderConfig): string {
-  const envName = provider.apiKeyEnvVar.trim();
-  if (!envName) return '';
-  // Allow only clean uppercase env variable identifiers
-  if (!/^[A-Z][A-Z0-9_]{1,64}$/.test(envName)) return '';
-  return process.env[envName]?.trim() || '';
+  return getBoundSecret(provider.apiKeyEnvVar, provider.baseUrl);
 }
 
 export function isProviderEnvConfigured(provider: { providerType: string; baseUrl: string; apiKeyEnvVar: string }): boolean {
@@ -93,7 +90,7 @@ export function isProviderEnvConfigured(provider: { providerType: string; baseUr
     return Boolean(process.env.OLLAMA_BASE_URL?.trim());
   }
   if (provider.apiKeyEnvVar.trim()) {
-    return Boolean(process.env[provider.apiKeyEnvVar.trim()]?.trim());
+    return Boolean(getBoundSecret(provider.apiKeyEnvVar, provider.baseUrl));
   }
   return true;
 }
@@ -119,7 +116,7 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 2000
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    return await fetch(url, { ...init, signal: ctrl.signal });
+    return await fetch(url, { redirect: 'manual', ...init, signal: ctrl.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -211,7 +208,7 @@ export async function testProviderConnection(provider: ProviderConfig): Promise<
         status: 'not_connected',
         latencyMs: Date.now() - start,
         discoveredModels: [],
-        message: `Server env variable ${provider.apiKeyEnvVar} is not set.`,
+        message: `${provider.apiKeyEnvVar} is not approved for this host. The server operator must add it to TENANT_SECRET_BINDINGS.`,
       };
     }
     const headers: Record<string, string> = {};
@@ -370,7 +367,7 @@ export async function generateProviderCompletion(
   // OpenAI-compatible chat completions
   const apiKey = getProviderApiKey(provider);
   if (provider.apiKeyEnvVar && !apiKey) {
-    throw new Error(`Server env variable ${provider.apiKeyEnvVar} is not configured.`);
+    throw new Error(`${provider.apiKeyEnvVar} is not approved for this host (TENANT_SECRET_BINDINGS).`);
   }
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;

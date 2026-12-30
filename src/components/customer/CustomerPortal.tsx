@@ -26,6 +26,8 @@ import {
   Layers,
   ShieldCheck,
 } from 'lucide-react';
+import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
+import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
 import { scoreConversionCopy, type AdVariation, type RepurposedDraft, type UtmBuildResult } from '../../utils/marketingGrowthKit.ts';
 import { CalendarWorkspace } from './CalendarWorkspace.tsx';
@@ -52,7 +54,8 @@ interface PlanRow {
 
 interface CustomerOverview {
   workspace: { id: string; name: string; industry: string; currency: string; type: string };
-  subscription: { id: string; status: string; billingCycle: string; currentPeriodEnd: string; plan: PlanRow };
+  subscription: { id: string; status: string; billingCycle: string; currentPeriodEnd: string; plan: PlanRow; canManageBilling: boolean; blockedReason: string | null };
+  linkedin: LinkedInStatus;
   plans: PlanRow[];
   quotas: {
     periodYm: string;
@@ -83,6 +86,9 @@ interface CustomerOverview {
     status: string;
     scheduledFor: string;
     publishMode: string;
+    approvedAt: string | null;
+    publishedUrl: string | null;
+    publishError: string | null;
     createdAt: string;
   }>;
   leads: Array<{
@@ -377,19 +383,6 @@ export function CustomerPortal({
     }
   };
 
-  const handleUpdatePostStatus = async (postId: string, status: string) => {
-    try {
-      await apiCall(`/api/resources/posts/${postId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ workspaceId, status }),
-      });
-      notify(`Post marked as ${status}.`, 'success');
-      await loadOverview();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update post.', 'error');
-    }
-  };
-
   const handleAddLead = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!leadName.trim()) return;
@@ -452,21 +445,52 @@ export function CustomerPortal({
     }
   };
 
-  const handleSwitchPlan = async (planSlug: string) => {
+  const handleSwitchPlan = async (plan: PlanRow) => {
+    const paidAlready = Boolean(overview?.subscription.canManageBilling && overview.subscription.status !== 'cancelled');
+    if (paidAlready && !window.confirm(`Change to ${plan.name} at $${plan.monthlyPriceUsd}/month? Your saved card is charged the difference now.`)) {
+      return;
+    }
     setBusy(true);
     try {
-      const res = await apiCall('/api/customer/upgrade-plan', {
-        method: 'POST',
-        body: JSON.stringify({ workspaceId, planSlug, billingCycle: 'monthly' }),
+      await openInNewTab(async () => {
+        const res = await apiCall('/api/customer/upgrade-plan', {
+          method: 'POST',
+          body: JSON.stringify({ workspaceId, planSlug: plan.slug, billingCycle: 'monthly' }),
+        });
+        if (res.updated) notify(`You are now on ${plan.name}.`, 'success');
+        return res.checkoutUrl ?? null;
       });
-      notify(res.notice || `Switched to ${planSlug}.`, 'success');
       await loadOverview();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Plan switch failed.', 'error');
+      notify(err instanceof Error ? err.message : 'Could not start the payment.', 'error');
     } finally {
       setBusy(false);
     }
   };
+
+  const handleManageBilling = async () => {
+    setBusy(true);
+    try {
+      await openInNewTab(async () => {
+        const res = await apiCall('/api/customer/billing-portal', { method: 'POST', body: JSON.stringify({ workspaceId }) });
+        return res.url as string;
+      });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not open billing.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(
+    () =>
+      onReturnMessage((msg) => {
+        if (msg.type !== 'billing') return;
+        if (msg.result === 'success') notify('Payment received. Your plan updates in a few seconds.', 'success');
+        void loadOverview();
+      }),
+    [loadOverview, notify],
+  );
 
   const handleRepurposeContent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1105,7 +1129,7 @@ export function CustomerPortal({
 
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span className="text-xs text-slate-500 dark:text-slate-400">
-                          Drafts save directly to your calendar. Direct auto-publishing connects once platform OAuth keys are added.
+                          Saved as a draft in your calendar. Nothing is published until you approve it.
                         </span>
                         <div className="flex gap-2">
                           <button type="button" disabled={busy} onClick={() => void handleGenerate7DayPlan()} className={secondaryBtnCls}>
@@ -1302,17 +1326,36 @@ export function CustomerPortal({
                 />
               )}
 
+              {overview.subscription.blockedReason && tab !== 'billing' && (
+                <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+                  <span>{overview.subscription.blockedReason}</span>
+                  <button type="button" onClick={() => setTab('billing')} className={primaryBtnCls}>
+                    See plans
+                  </button>
+                </div>
+              )}
+
               {/* TAB 4: Content Calendar (Month Grid + Inline Edit + Bulk Approve + CSV) */}
               {tab === 'calendar' && (
-                <CalendarWorkspace
-                  workspaceId={workspaceId}
-                  brandName={overview.brandKit.businessName || overview.workspace.name}
-                  posts={overview.posts}
-                  apiCall={apiCall}
-                  notify={notify}
-                  onRefresh={loadOverview}
-                  onCopy={copyCaption}
-                />
+                <div className="space-y-5">
+                  <LinkedInConnection
+                    workspaceId={workspaceId}
+                    linkedin={overview.linkedin}
+                    apiCall={apiCall}
+                    notify={notify}
+                    onRefresh={loadOverview}
+                  />
+                  <CalendarWorkspace
+                    workspaceId={workspaceId}
+                    brandName={overview.brandKit.businessName || overview.workspace.name}
+                    posts={overview.posts}
+                    canPublishToLinkedIn={overview.linkedin.connected}
+                    apiCall={apiCall}
+                    notify={notify}
+                    onRefresh={loadOverview}
+                    onCopy={copyCaption}
+                  />
+                </div>
               )}
 
               {/* TAB 5: Leads Inbox (Public Capture + Pipeline + AI Follow-Up + Won-to-ROI) */}
@@ -1365,7 +1408,8 @@ export function CustomerPortal({
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {overview.plans.map((plan) => {
-                      const isCurrent = plan.id === overview.subscription.plan.id;
+                      // A trial is not a purchase, so the trial's own plan can still be bought.
+                      const isCurrent = plan.id === overview.subscription.plan.id && overview.subscription.status === 'active';
                       return (
                         <div
                           key={plan.id}
@@ -1387,14 +1431,6 @@ export function CustomerPortal({
                                 <span>AI credits</span>
                                 <span className="font-mono tabular-nums font-semibold">{plan.maxAiCreditsPerMonth.toLocaleString()}</span>
                               </div>
-                              <div className="flex justify-between">
-                                <span>Social accounts</span>
-                                <span className="font-mono tabular-nums font-semibold">{plan.maxSocialAccounts}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span>Team seats</span>
-                                <span className="font-mono tabular-nums font-semibold">{plan.maxTeamSeats}</span>
-                              </div>
                             </div>
                             <ul className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
                               {plan.features.map((f) => (
@@ -1408,19 +1444,24 @@ export function CustomerPortal({
                           <button
                             type="button"
                             disabled={isCurrent || busy}
-                            onClick={() => void handleSwitchPlan(plan.slug)}
+                            onClick={() => void handleSwitchPlan(plan)}
                             className={`mt-5 w-full ${isCurrent ? secondaryBtnCls : primaryBtnCls}`}
                           >
-                            {isCurrent ? 'Current Plan' : `Switch to ${plan.name}`}
+                            {isCurrent ? 'Current Plan' : `Choose ${plan.name}`}
                           </button>
                         </div>
                       );
                     })}
                   </div>
 
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Plan switches update your workspace quota limits immediately. Live card payment processing is not connected yet.
-                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                    <span>Payments open in a new tab on Stripe. Your plan changes once the payment is confirmed.</span>
+                    {overview.subscription.canManageBilling && (
+                      <button type="button" disabled={busy} onClick={() => void handleManageBilling()} className={secondaryBtnCls}>
+                        Manage card, invoices or cancel
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </>

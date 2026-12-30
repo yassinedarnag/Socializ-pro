@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import { users } from './schema.ts';
 
-export async function getOrCreateUser(uid: string, email: string, displayName?: string) {
+export async function getOrCreateUser(uid: string, email: string, displayName?: string, role: string = 'customer') {
   try {
     const safeEmail = email || 'unknown@multiverse.local';
     const safeName = displayName?.trim() || safeEmail.split('@')[0] || 'Administrator';
@@ -12,13 +12,14 @@ export async function getOrCreateUser(uid: string, email: string, displayName?: 
         uid,
         email: safeEmail,
         displayName: safeName,
-        role: 'owner',
+        role,
       })
       .onConflictDoUpdate({
         target: users.uid,
         set: {
           email: safeEmail,
           displayName: safeName,
+          role,
           updatedAt: new Date(),
         },
       })

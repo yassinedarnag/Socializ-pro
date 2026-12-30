@@ -56,6 +56,7 @@ export const workspaces = pgTable('workspaces', {
   currency: text('currency').notNull().default('USD'),
   timezone: text('timezone').notNull().default('Africa/Casablanca'),
   status: text('status').notNull().default('active'),
+  approvalBoardToken: text('approval_board_token'), // unguessable key for the public approval link
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -256,6 +257,8 @@ export const approvals = pgTable('approvals', {
   departmentId: text('department_id').references(() => departments.id, { onDelete: 'set null' }),
   requesterId: text('requester_id'),
   taskId: text('task_id'),
+  entityType: text('entity_type'), // campaign | contract: the one record this decision releases
+  entityId: text('entity_id'),
   riskLevel: text('risk_level').notNull().default('medium'), // low | medium | high
   rationale: text('rationale').notNull().default(''),
   impactSummary: text('impact_summary').notNull().default(''),
@@ -339,10 +342,16 @@ export const posts = pgTable('posts', {
   handle: text('handle').notNull(),
   caption: text('caption').notNull(),
   hashtags: text('hashtags').notNull().default(''),
-  status: text('status').notNull().default('draft'), // draft | pending_review | scheduled | published | failed
+  status: text('status').notNull().default('draft'), // draft | pending_review | scheduled | publishing | published | failed
   authorAgentId: text('author_agent_id'),
   scheduledFor: text('scheduled_for').notNull().default(''),
   publishMode: text('publish_mode').notNull().default('manual_draft'), // manual_draft | api_published
+  approvedAt: timestamp('approved_at'), // set by an explicit approval; required for auto-publishing
+  publishStartedAt: timestamp('publish_started_at'),
+  publishedAt: timestamp('published_at'),
+  externalPostId: text('external_post_id'),
+  publishedUrl: text('published_url'),
+  publishError: text('publish_error'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1064,6 +1073,8 @@ export const workspaceSubscriptions = pgTable('workspace_subscriptions', {
   aiCostBudgetUsd: doublePrecision('ai_cost_budget_usd').notNull().default(15),
   currentPeriodStart: timestamp('current_period_start').defaultNow().notNull(),
   currentPeriodEnd: timestamp('current_period_end').notNull(),
+  stripeCustomerId: text('stripe_customer_id'),
+  stripeSubscriptionId: text('stripe_subscription_id'),
   notes: text('notes').notNull().default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -1122,4 +1133,20 @@ export const customerCampaignMetrics = pgTable('customer_campaign_metrics', {
   conversions: integer('conversions').notNull().default(0),
   revenueUsd: doublePrecision('revenue_usd').notNull().default(0),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 46. Connected social accounts. Kept apart from social_accounts because it holds
+// (encrypted) access tokens and must never be included in workspace snapshots.
+export const socialConnections = pgTable('social_connections', {
+  id: text('id').primaryKey(), // `${workspaceId}:${platform}`, one connection per platform
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  platform: text('platform').notNull(), // linkedin
+  externalId: text('external_id').notNull(),
+  displayName: text('display_name').notNull().default(''),
+  accessTokenEnc: text('access_token_enc').notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
