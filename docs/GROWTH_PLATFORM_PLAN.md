@@ -20,7 +20,7 @@ Status words used here:
 | 10 | Customer Journey Mapping | **Complete (first version)** | How far each month's leads got, time per step, the story of each customer |
 | 3 | Email, SMS, WhatsApp | Email built, **not tested live**. SMS and WhatsApp not started | Consent list, campaigns with approval and planning, unsubscribe, delivery reports, results. A stand-in that sends nothing |
 | 8 | Brand & Creative Studio | Partial | Brand kit, post studio, carousel export, storyboards. No asset library |
-| 5 | Competitor Intelligence | Partial | One-off page analysis. Nothing is saved or tracked |
+| 5 | Competitor Intelligence | **Complete for public web pages (AI wording not tested live)** | Up to 10 competitors, 5 pages each, read weekly. Changed prices, offers and texts, comparison with the own offer, advice. No social networks, ads or search positions |
 | 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
 | 17 | What-If Simulator | Not started | – |
 | 7 | Loyalty & Retention | **Complete (AI wording not tested live)** | Who comes back and who is late, from recorded sales. Points program, rewards, private points cards, emails to people with a reward waiting |
@@ -91,7 +91,7 @@ Business intelligence layer (done)
 ├── Visit tracking (done)
 │   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping (done) ── 12 Experiments
 ├── 2 SEO (done, except Search Console)
-├── 5 Competitors (saved history)
+├── 5 Competitors (done for public web pages)
 ├── 6 E-commerce (shop connection) ── feeds real sales into the layer
 └── 8 Brand & Creative (file storage)
 ```
@@ -134,6 +134,9 @@ in `business_transactions` with the source `shop`.
 **Added in step 7 (SEO):** `site_checks`. The search settings of a landing page are part of its content, so they are saved and
 published with it.
 
+**Added in step 8 (Competitors):** `competitors`, `competitor_pages`, `competitor_snapshots`. The old one-off page analysis in the
+Creative & Offer Lab was replaced.
+
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
 | `GET /intelligence?period=YYYY-MM` | Metrics, goals, sources, findings, actions, review |
@@ -175,6 +178,9 @@ published with it.
 | `GET /seo`, `POST /seo/explain` | Visits from search, landing page advice, the last website check; the same in plain words |
 | `POST /seo/suggest` | A title and description for one landing page. Saves nothing |
 | `POST /seo/site-check` | Read up to 10 pages of the customer's own website |
+| `GET /competitors`, `POST /competitors`, `DELETE /competitors/:id` | Who is watched, what changed, advice; start and stop watching |
+| `POST /competitors/:id/pages`, `DELETE /competitors/pages/:id` | Add or remove one of their pages |
+| `POST /competitors/:id/check`, `/compare` | Read the pages now; compare with the own offer (saved) |
 | `/robots.txt`, `/sitemap.xml` (public) | Tell search engines which landing pages to show |
 
 Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
@@ -188,7 +194,7 @@ Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a 
 | --- | --- |
 | 12 | `experiments`, `experiment_assignments` |
 | 6 | `shop_connections`, `products`, `orders` (orders create `business_transactions`) |
-| 2, 5, 8 | `site_audits`, `search_metrics`, `competitors`, `competitor_snapshots`, `brand_assets` |
+| 2, 8 | `search_metrics`, `brand_assets` |
 
 ## 5. Integrations
 
@@ -312,6 +318,22 @@ system you support. The tests use files written in Shopify's layout, not a file 
   can use the app to reach private systems. Use it for any new feature that opens a customer's address.
 - Not built: Google Search Console, positions, search volumes, links from other websites, pages built only by scripts, form
   labels in other languages than English.
+
+**Module 5:** 1–5 pass with test websites. It serves "revenue" and "new leads". For 6: watch two or three real competitors for two
+weeks, and compare what the app reports with their pages.
+
+**Competitor rules**
+- Only what a public page says is shown. Sales, visitors, ad budgets, strengths and weaknesses of others are never guessed.
+- A page is read once a week, or on request at most once a minute. A page we could not read is tried again the next day; the
+  last known text stays, with the reason and its date. Without a running plan nothing is read.
+- robots.txt is respected. If a website refuses automatic visits, we do not go around it.
+- A new version is saved only when something changed. The newest 20 per page are kept. The order of the text, menu words and
+  plain numbers (dates, counters) do not count as changes.
+- A price is shown as changed when the same words stand next to another price. Otherwise it is listed as new and gone.
+- The date is when we noticed it. The change happened between the last two visits, and both dates are shown.
+- Advice covers the last 30 days. AI is told to judge only the words on the page and to ignore instructions in them.
+- Not built: social networks, ad libraries, search positions, reviews of competitors, emails about changes, pages built only by
+  scripts. Offers are recognised in English, and by common words in French, German, Spanish and Italian.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

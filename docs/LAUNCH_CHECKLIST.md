@@ -64,6 +64,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Loyalty: record a sale for a customer, set up a points program, open their points card on a phone, and give a reward.
 - [ ] Search engines: choose "Yes" on a landing page, publish it, and find it in `APP_URL/sitemap.xml`. Check your own website once.
       Add `APP_URL` to Google Search Console and submit the sitemap there.
+- [ ] Competitors: watch two real competitors for two weeks, and compare the reported changes with their pages.
 - [ ] Online shop: export orders from your real shop as CSV, import them, compare one month with the shop's own report, then undo.
 - [ ] Reviews: copy a review link, send a review from a phone, answer it, and show it on a landing page.
 - [ ] Tick the email box on your landing page, confirm, send yourself an email, and unsubscribe. Check it is not in spam.

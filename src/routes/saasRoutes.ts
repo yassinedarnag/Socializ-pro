@@ -17,8 +17,6 @@ import {
 } from '../db/schema.ts';
 import { seedWorkspaceIfNeeded } from '../db/seed.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
-import { fetchPublic } from '../lib/publicFetch.ts';
-import { stripHtmlToText } from '../utils/aiGuardrails.ts';
 import {
   assertEnumValue,
   assertFiniteNumber,
@@ -37,7 +35,7 @@ import {
   recordWorkspaceUsageDelta,
   scanWebsiteForBrandKit,
 } from '../services/saasPlatformService.ts';
-import { computeMarketingRoi, validatePublicWebsiteUrl } from '../utils/saasGrowthEngine.ts';
+import { computeMarketingRoi } from '../utils/saasGrowthEngine.ts';
 import {
   buildDefaultAdVariations,
   buildUtmAttributionLinks,
@@ -50,7 +48,6 @@ import {
 } from '../utils/customerWorkspaceEngine.ts';
 import { buildProfitCoachRecommendations } from '../utils/customerAnalyticsEngine.ts';
 import {
-  buildFallbackCompetitorAngles,
   buildFallbackStoryboard,
 } from '../utils/creativeStudioEngine.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
@@ -1454,107 +1451,6 @@ export function registerSaasRoutes(
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 400;
       return res.status(status).json({ error: err instanceof Error ? err.message : 'Storyboard generation failed.' });
-    }
-  });
-
-  // Phase 3: SSRF-safe Competitor Offer Analyzer
-  app.post('/api/customer/competitors/analyze', async (req: AuthReq, res: Response) => {
-    const b = (req.body ?? {}) as Record<string, unknown>;
-    const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
-    try {
-      const rawUrl = assertNonEmptyString(b.url, 'url', { maxLen: 400 });
-      const check = validatePublicWebsiteUrl(rawUrl);
-      if (!check.ok) {
-        return res.status(400).json({ error: check.error });
-      }
-      const overview = await getCustomerPortalOverview(workspaceId);
-
-      let pageTitle = '';
-      let pageText = '';
-      let fetched = false;
-      let note = '';
-
-      try {
-        const resp = await fetchPublic(check.url);
-        if (resp.status === 200) {
-          const html = resp.body.slice(0, 120_000);
-          const parsed = stripHtmlToText(html);
-          pageTitle = (parsed.title || '').trim().slice(0, 140);
-          pageText = [pageTitle, parsed.text].filter(Boolean).join('\n').slice(0, 4500);
-          fetched = pageText.length >= 40;
-          note = fetched ? 'Fetched public page text cleanly.' : 'Page returned minimal readable text; using domain fallback.';
-        } else {
-          note = `Competitor page returned HTTP ${resp.status}. Generated differentiation framework from URL only.`;
-        }
-      } catch (err) {
-        note = err instanceof Error ? `${err.message}. Generated differentiation framework from URL only.` : 'Could not fetch page text.';
-      }
-
-      let detectedPositioning = fetched
-        ? `${pageTitle || check.url} — ${pageText.slice(0, 200).replace(/\s+/g, ' ')}…`
-        : `Unable to read live copy from ${check.url}. Use the counter-angles below as a positioning template.`;
-      let weaknesses = [
-        'Verify whether their primary headline names a specific buyer outcome.',
-        'Check how many clicks it takes from landing page to booking or checkout.',
-        'Compare clarity of their offer guarantee and social proof placement.',
-      ];
-      let counterAngles = buildFallbackCompetitorAngles({
-        url: check.url,
-        pageTitle,
-        businessName: overview.brandKit.businessName || overview.workspace.name,
-        primaryOffer: overview.brandKit.primaryOffer,
-      });
-      let aiUsed = false;
-
-      if (fetched && overview.quotas.aiCredits.remaining >= 3) {
-        try {
-          const aiRes = await generateSmartCompletionWithFallback({
-            workspaceId,
-            tier: 'fast',
-            jsonMode: true,
-            systemInstruction: `You are a competitive positioning strategist for ${overview.brandKit.businessName}. Analyze ONLY the provided competitor page text. Do NOT invent competitor revenue, traffic, ad spend, or unstated claims. Return strict JSON {"detectedPositioning":"...","weaknesses":["...","...","..."],"counterAngles":[{"angle":"...","hook":"...","differentiator":"..."}]}` ,
-            userPrompt: `Our offer: ${overview.brandKit.primaryOffer || 'our core offer'}\nOur audience: ${overview.brandKit.targetAudience || 'buyers'}\nCompetitor URL: ${check.url}\nExtracted page text:\n${pageText.slice(0, 3500)}`,
-          });
-          const raw = aiRes.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-          const parsed = JSON.parse(raw) as {
-            detectedPositioning?: string;
-            weaknesses?: string[];
-            counterAngles?: Array<{ angle?: string; hook?: string; differentiator?: string }>;
-          };
-          if (typeof parsed.detectedPositioning === 'string' && parsed.detectedPositioning.trim()) {
-            detectedPositioning = parsed.detectedPositioning.trim().slice(0, 400);
-            if (Array.isArray(parsed.weaknesses) && parsed.weaknesses.length > 0) {
-              weaknesses = parsed.weaknesses.slice(0, 4).map((w) => String(w).slice(0, 220));
-            }
-            if (Array.isArray(parsed.counterAngles) && parsed.counterAngles.length >= 2) {
-              counterAngles = parsed.counterAngles.slice(0, 3).map((a, idx) => ({
-                angle: String(a.angle || `Angle ${idx + 1}`).slice(0, 60),
-                hook: String(a.hook || '').slice(0, 200),
-                differentiator: String(a.differentiator || '').slice(0, 280),
-              }));
-            }
-            aiUsed = true;
-            await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: 3, aiCostUsd: aiRes.estimatedCostUsd });
-          }
-        } catch {
-          // Honest deterministic fallback (0 credits charged)
-        }
-      }
-
-      return res.json({
-        url: check.url,
-        fetched,
-        pageTitle,
-        detectedPositioning,
-        weaknesses,
-        counterAngles,
-        source: aiUsed ? 'ai' : 'blueprint',
-        note,
-      });
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode ?? 400;
-      return res.status(status).json({ error: err instanceof Error ? err.message : 'Competitor analysis failed.' });
     }
   });
 }

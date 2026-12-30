@@ -16,6 +16,7 @@ import {
 } from '../services/businessIntelligenceService.ts';
 import { explainHealth, getBusinessHealth, getRadar } from '../services/businessHealthService.ts';
 import { getEmailFindings, isEmailFinding } from '../services/emailService.ts';
+import { getCompetitorFindings, isCompetitorFinding } from '../services/competitorService.ts';
 import { getSeoFindings, isSeoFinding } from '../services/seoService.ts';
 import { getShopFindings, isShopFinding } from '../services/shopService.ts';
 import { getReviewFindings, isReviewFinding } from '../services/reviewService.ts';
@@ -115,7 +116,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
       const status = assertEnumValue(req.body.status, 'status', ['open', 'dismissed'], 'open');
       const completedAt = status === 'open' ? null : new Date();
       const fromRadar = findingKey.startsWith('radar:');
-      const loadFindings = isWebsiteFinding(findingKey) ? getWebsiteFindings : isEmailFinding(findingKey) ? getEmailFindings : isLoyaltyFinding(findingKey) ? getLoyaltyFindings : isReviewFinding(findingKey) ? getReviewFindings : isShopFinding(findingKey) ? getShopFindings : isSeoFinding(findingKey) ? getSeoFindings : null;
+      const loadFindings = isWebsiteFinding(findingKey) ? getWebsiteFindings : isEmailFinding(findingKey) ? getEmailFindings : isLoyaltyFinding(findingKey) ? getLoyaltyFindings : isReviewFinding(findingKey) ? getReviewFindings : isShopFinding(findingKey) ? getShopFindings : isSeoFinding(findingKey) ? getSeoFindings : isCompetitorFinding(findingKey) ? getCompetitorFindings : null;
       let finding: { goalMetric: string; title: string; detail: string; clientId: string | null } | undefined;
       if (fromRadar) {
         const o = (await getRadar(workspaceId)).opportunities.find((x) => x.key === findingKey);

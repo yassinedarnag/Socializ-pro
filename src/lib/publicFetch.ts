@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 import { HttpError } from '../middleware/security.ts';
 import { isPrivateOrUnsafeHost } from '../utils/ragEngine.ts';
 
-const USER_AGENT = 'MultiverseAdvanceBot/1.0 (website check requested by its owner)';
+const USER_AGENT = 'MultiverseAdvanceBot/1.0';
 const refused = () => new HttpError(422, 'This address cannot be opened. Use the public address of your website.');
 
 type Resolve = (host: string) => Promise<Array<{ address: string; family: number }>>;

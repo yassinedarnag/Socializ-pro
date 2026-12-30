@@ -148,6 +148,7 @@ async function startServer(extra: Record<string, string> = {}) {
       PUBLISH_INTERVAL_SECONDS: '1',
       HEALTH_INTERVAL_SECONDS: '1',
       EMAIL_INTERVAL_SECONDS: '1',
+      COMPETITOR_INTERVAL_SECONDS: '1',
       EMAIL_PER_SECOND: '100',
       EMAIL_FROM_ADDRESS: 'news@mail.example.com',
       RESEND_API_KEY: 're_test',
@@ -1459,6 +1460,102 @@ test('search engines: page settings, sitemap, visits, website check and advice',
   // Without a plan: nothing new, and the page leaves the list.
   await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
   assert.deepEqual([(await check(address)).status, await inMap(listed.slug), (await api('GET', '/api/customer/seo')).status], [402, false, 200]);
+});
+
+test('competitors: watch, notice changes, weekly visit, compare and remove', { skip }, async () => {
+  const u = await register('watcher', { 'X-Forwarded-For': '10.6.0.1' });
+  const other = await stranger();
+  const base = '/api/customer/competitors';
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const list = async () => (await api('GET', base)).body;
+  const rival = `rival-${run}.site.test`;
+  const html = (price: string, more = '') => `<html><head><title>Rival Gardens</title></head><body><nav><a href="/prices">Prices</a> <a href="/about">About</a></nav><h1>Gardens done right</h1><p>${'We care for gardens in every season. '.repeat(4)}</p><h3>Basic care</h3><div><span>$</span><span>${price}</span> per month</div>${more}<p>${Math.floor(Math.random() * 1e6)} people looked at this page</p></body></html>`;
+  const put = (path: string, status: number, body: string, headers?: Record<string, string>) => sites.set(`/${rival}${path}`, [status, body, headers]);
+  const visits = (path: string) => calls.filter((c) => c.path === `/${rival}${path}`).length;
+  put('/', 200, html('50'));
+  put('/prices', 200, html('50', '<p>Summer sale: 20% off all plans</p>'));
+  put('/empty', 200, '<html><body><div id="root"></div></body></html>');
+  put('/closed', 200, html('1'));
+  put('/robots.txt', 200, 'User-agent: *\nDisallow: /closed', { 'Content-Type': 'text/plain' });
+
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, uid, email, role, status) VALUES ($3, $1, $2, $4, 'viewer', 'active')`, [u.ws, other.uid, `wm-${crypto.randomUUID()}`, `stranger-${run}@example.com`]);
+  assert.deepEqual(await list(), { competitors: [], changes: [], suggestions: [] });
+  const add = (name: string, url: string, token = u.token) => api('POST', base, { name, url }, token);
+  assert.equal((await add('Rival', rival, other.token)).status, 403);
+  for (const [url, status] of [['http://10.0.0.1/', 400], [`${rival}/empty`, 422], [`${rival}/closed`, 422], [`${rival}/none`, 422]] as const) assert.equal((await add('Rival', url)).status, status, url);
+  assert.equal(visits('/closed'), 0, 'a page closed to automatic visits is not opened');
+  assert.equal((await list()).competitors.length, 0);
+
+  // A double click adds one.
+  const twice = await Promise.all([add('Rival', rival), add('rival', rival)]);
+  assert.deepEqual(twice.map((r) => r.status).sort(), [201, 409]);
+  let data = await list();
+  const { id } = data.competitors[0];
+  assert.deepEqual([data.competitors[0].pages[0].headings, data.competitors[0].pages[0].offers, data.competitors[0].ideas], [['Gardens done right'], ['Basic care: $50 per month'], [`https://${rival}/prices`]]);
+  assert.equal((await api('POST', `${base}/${id}/pages`, { url: `https://${rival}/prices` })).status, 201);
+  assert.equal((await api('POST', `${base}/${id}/pages`, { url: `https://${rival}/prices` })).status, 409);
+  assert.deepEqual((await list()).competitors[0].pages[1].offers, ['Basic care: $50 per month', 'Summer sale: 20% off all plans']);
+  for (const [method, path] of [['POST', `/${id}/check`], ['POST', `/${id}/compare`], ['DELETE', `/${id}`]]) {
+    assert.equal((await call(method, base + path, { token: other.token, body: { workspaceId: other.ws } })).status, 404, path);
+    assert.equal((await api(method, base + path, {}, other.token)).status, 403, path);
+  }
+
+  // Only a counter changed: nothing to report. Two clicks open the pages once.
+  const older = (days: number) => pool.query(`UPDATE competitor_pages SET checked_at = checked_at - make_interval(days => $2), next_check_at = now() + interval '5 days' WHERE workspace_id = $1`, [u.ws, days]);
+  await older(2);
+  put('/', 200, html('50'));
+  const before = visits('/');
+  const checks = await Promise.all([1, 2].map(() => api('POST', `${base}/${id}/check`, {})));
+  assert.deepEqual(checks.map((r) => r.status).sort(), [200, 429]);
+  assert.deepEqual(checks.find((r) => r.status === 200)!.body, { changed: 0, same: 2, failed: 0 });
+  assert.equal(visits('/') - before, 1);
+
+  // A new price and a new offer; the other page breaks, and keeps what we knew.
+  await older(3);
+  put('/', 200, html('45', '<p>Free consultation for new customers</p>'));
+  put('/prices', 503, 'down');
+  assert.deepEqual((await api('POST', `${base}/${id}/check`, {})).body, { changed: 1, same: 0, failed: 1 });
+  data = await list();
+  assert.deepEqual(data.changes.map((c: any) => c.changes), [{ prices: [{ text: 'Basic care: $45 per month', from: '$50', to: '$45' }], added: ['Free consultation for new customers'], removed: [] }]);
+  assert.ok(data.changes[0].after < data.changes[0].on);
+  const prices = data.competitors[0].pages[1];
+  assert.match(prices.error, /503/);
+  assert.equal(prices.offers.length, 2);
+  assert.deepEqual(data.suggestions.map((s: any) => [s.key.split(':')[1], s.goalMetric]), [['price', 'revenue'], ['offer', 'new_leads']]);
+  const action = await api('POST', '/api/customer/actions', { period: new Date().toISOString().slice(0, 7), findingKey: data.suggestions[0].key, status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule], [201, 'competitor']);
+  assert.equal((await list()).suggestions.length, 1);
+
+  // The comparison is stored, and without AI it is built from what was read.
+  const compared = (await api('POST', `${base}/${id}/compare`, {})).body;
+  assert.equal(compared.source, 'rules');
+  assert.ok(compared.text.includes('Rival Gardens') && compared.text.includes('2 lines with prices on 2 pages'), compared.text);
+  assert.equal((await list()).competitors[0].comparison.text, compared.text);
+
+  // The weekly visit happens by itself, but not while there is no plan.
+  const due = () => pool.query(`UPDATE competitor_pages SET next_check_at = now() - interval '1 minute' WHERE workspace_id = $1`, [u.ws]);
+  put('/prices', 302, '', { Location: 'https://elsewhere.site.test/' });
+  sites.set('/elsewhere.site.test/', [200, html('9')]);
+  put('/', 200, html('40', '<p>Free consultation for new customers</p>'));
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
+  const quiet = visits('/');
+  await due();
+  await until('the pages to be put off', async () => (await pool.query('SELECT 1 FROM competitor_pages WHERE workspace_id = $1 AND next_check_at < now()', [u.ws])).rowCount === 0);
+  assert.equal(visits('/'), quiet);
+  assert.equal((await api('POST', `${base}/${id}/check`, {})).status, 402);
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'active' WHERE workspace_id = $1`, [u.ws]);
+  await due();
+  await until('the weekly visit', async () => (await list()).changes.length === 2);
+  data = await list();
+  assert.deepEqual(data.changes[0].changes.prices[0].to, '$40');
+  await until('the moved page to be noticed', async () => /another website/.test((await list()).competitors[0].pages[1].error));
+
+  // Removing: the last page belongs to the competitor. Nothing stays behind.
+  const [home, second] = data.competitors[0].pages;
+  assert.equal((await api('DELETE', `${base}/pages/${second.id}`)).status, 200);
+  assert.equal((await api('DELETE', `${base}/pages/${home.id}`)).status, 409);
+  assert.equal((await api('DELETE', `${base}/${id}`)).status, 200);
+  assert.equal((await pool.query('SELECT 1 FROM competitor_snapshots WHERE workspace_id = $1', [u.ws])).rowCount, 0);
 });
 
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {

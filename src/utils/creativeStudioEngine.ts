@@ -14,21 +14,6 @@ export interface VideoStoryboardScene {
   onScreenText: string;
 }
 
-export interface CompetitorAnalysisResult {
-  url: string;
-  fetched: boolean;
-  pageTitle: string;
-  detectedPositioning: string;
-  weaknesses: string[];
-  counterAngles: Array<{
-    angle: string;
-    hook: string;
-    differentiator: string;
-  }>;
-  source: 'ai' | 'blueprint';
-  note: string;
-}
-
 export function buildDefaultCarouselSlides(input: {
   topic: string;
   businessName: string;
@@ -130,33 +115,4 @@ export function buildFallbackStoryboard(input: {
       },
     ],
   };
-}
-
-export function buildFallbackCompetitorAngles(input: {
-  url: string;
-  pageTitle: string;
-  businessName: string;
-  primaryOffer?: string;
-}): CompetitorAnalysisResult['counterAngles'] {
-  const brand = input.businessName.trim() || 'Our brand';
-  const offer = input.primaryOffer?.trim() || 'our guided offer';
-  const subject = input.pageTitle.trim() || input.url;
-
-  return [
-    {
-      angle: 'Simplicity & Speed',
-      hook: `Tired of complicated setups like "${subject.slice(0, 42)}"?`,
-      differentiator: `Position ${brand} around faster onboarding and zero guesswork with ${offer}.`,
-    },
-    {
-      angle: 'Transparent Value',
-      hook: 'Know exactly what you get before you spend a dollar.',
-      differentiator: 'Publish clear scope, pricing expectations, and real deliverable checklists.',
-    },
-    {
-      angle: 'Outcome-First Story',
-      hook: 'Features do not close buyers — solved problems do.',
-      differentiator: `Open ads with the customer bottleneck instead of product jargon, then invite leads to ${offer}.`,
-    },
-  ];
 }

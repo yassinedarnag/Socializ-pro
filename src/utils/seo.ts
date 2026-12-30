@@ -122,8 +122,11 @@ export interface PageFacts {
   images: number;
   imagesWithoutAlt: number;
   links: string[];
+  /** The visible text, one entry per block (paragraph, list item, heading, cell). */
+  lines: string[];
 }
 
+const BLOCKS = new Set('address article aside blockquote body br button dd details div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol option p pre section summary table tbody td tfoot th thead tr ul'.split(' '));
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', copy: '©', reg: '®', rsquo: '’', lsquo: '‘', laquo: '«', raquo: '»', eacute: 'é', egrave: 'è', agrave: 'à', ccedil: 'ç', ouml: 'ö', uuml: 'ü', auml: 'ä', szlig: 'ß' };
 const decodeEntities = (s: string) =>
   s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (all, e: string) => {
@@ -159,7 +162,7 @@ function endOfTag(html: string, from: number): number {
  * twice, because the page comes from outside and could be built to keep the server busy.
  */
 export function readPage(html: string, pageUrl: string): PageFacts {
-  const facts: PageFacts = { title: '', description: '', noindex: false, canonical: '', hasMobileView: false, h1: [], words: 0, images: 0, imagesWithoutAlt: 0, links: [] };
+  const facts: PageFacts = { title: '', description: '', noindex: false, canonical: '', hasMobileView: false, h1: [], words: 0, images: 0, imagesWithoutAlt: 0, links: [], lines: [] };
   const links = new Set<string>();
   let base = pageUrl;
   const absolute = (href: string) => {
@@ -170,11 +173,18 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     }
   };
   let heading: string | null = null;
+  let block: string[] = [];
+  const endBlock = () => {
+    const line = tidy(block.join(''));
+    if (line) facts.lines.push(line);
+    block = [];
+  };
   let seenTitle = false;
   let i = 0;
   while (i < html.length) {
     const lt = html.indexOf('<', i);
     const text = html.slice(i, lt < 0 ? undefined : lt);
+    if (text) block.push(text);
     if (text.trim()) {
       facts.words += words(decodeEntities(text)).length;
       if (heading !== null) heading += text;
@@ -196,6 +206,7 @@ export function readPage(html: string, pageUrl: string): PageFacts {
     i = end;
     if (!name) continue;
     const tag = name[2].toLowerCase();
+    if (BLOCKS.has(tag)) endBlock();
     if (name[1]) {
       if (tag === 'h1' && heading !== null) {
         if (tidy(heading)) facts.h1.push(tidy(heading).slice(0, 300));
@@ -237,6 +248,7 @@ export function readPage(html: string, pageUrl: string): PageFacts {
       if (/^https?:/.test(href)) links.add(href);
     }
   }
+  endBlock();
   facts.links = [...links];
   return facts;
 }

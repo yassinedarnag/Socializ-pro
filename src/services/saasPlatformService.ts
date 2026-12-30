@@ -25,7 +25,7 @@ import {
   validatePublicWebsiteUrl,
   type BrandKitDraftInput,
 } from '../utils/saasGrowthEngine.ts';
-import { stripHtmlToText } from '../utils/aiGuardrails.ts';
+import { readPage } from '../utils/seo.ts';
 
 function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 10)}`;
@@ -415,10 +415,9 @@ export async function scanWebsiteForBrandKit(workspaceId: string, rawUrl: string
     const resp = await fetchPublic(check.url);
     let parsedTitle = '';
     if (resp.status === 200) {
-      const html = resp.body.slice(0, 120_000);
-      const parsed = stripHtmlToText(html);
-      parsedTitle = parsed.title?.trim() || '';
-      pageText = [parsedTitle, parsed.text].filter(Boolean).join('\n').slice(0, 5000);
+      const parsed = readPage(resp.body, resp.url);
+      parsedTitle = parsed.title;
+      pageText = [parsedTitle, ...parsed.lines].filter(Boolean).join('\n').slice(0, 5000);
       fetched = pageText.length >= 40;
     } else {
       fetchNote = `Site returned HTTP ${resp.status}. You can still edit fields manually.`;

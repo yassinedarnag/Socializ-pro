@@ -1,4 +1,5 @@
 import type { EmailContent } from '../utils/emailContent.ts';
+import type { PageChanges, PageText } from '../utils/competitors.ts';
 import type { SiteCheck } from '../utils/seo.ts';
 import type { OrderItem } from '../utils/orderFile.ts';
 import type { ReviewLink } from '../utils/reviews.ts';
@@ -1617,4 +1618,59 @@ export const siteChecks = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('site_checks_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+// 70. Businesses a customer wants to keep an eye on.
+export const competitors = pgTable(
+  'competitors',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    comparison: jsonb('comparison').$type<{ text: string; source: 'ai' | 'rules'; on: string }>(), // the last comparison with the own offer
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('competitors_workspace').on(t.workspaceId)],
+);
+
+// 71. Their public pages. nextCheckAt drives the weekly visit.
+export const competitorPages = pgTable(
+  'competitor_pages',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    competitorId: text('competitor_id')
+      .references(() => competitors.id, { onDelete: 'cascade' })
+      .notNull(),
+    url: text('url').notNull(),
+    ideas: jsonb('ideas').$type<string[]>().notNull().default([]), // other pages of the website that may show prices
+    checkedAt: timestamp('checked_at').notNull(), // last time we could read it
+    nextCheckAt: timestamp('next_check_at').notNull(),
+    lastError: text('last_error').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('competitor_pages_url').on(t.competitorId, t.url), index('competitor_pages_due').on(t.nextCheckAt), index('competitor_pages_workspace').on(t.workspaceId)],
+);
+
+// 72. The text of a page: the first time, and then only when it changed.
+export const competitorSnapshots = pgTable(
+  'competitor_snapshots',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    pageId: text('page_id')
+      .references(() => competitorPages.id, { onDelete: 'cascade' })
+      .notNull(),
+    text: jsonb('text').$type<PageText>().notNull(),
+    changes: jsonb('changes').$type<PageChanges>(), // empty for the first one
+    sinceAt: timestamp('since_at'), // the visit before: the change happened between then and createdAt
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('competitor_snapshots_page').on(t.pageId, t.createdAt), index('competitor_snapshots_workspace').on(t.workspaceId, t.createdAt)],
 );

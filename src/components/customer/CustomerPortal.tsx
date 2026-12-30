@@ -4,6 +4,7 @@ import {
   Palette,
   Gift,
   Search,
+  Binoculars,
   ShoppingCart,
   Star,
   Mail,
@@ -40,6 +41,7 @@ import { roleCan, type CustomerPermission, type CustomerRole } from '../../confi
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
+import { CompetitorsWorkspace } from './CompetitorsWorkspace.tsx';
 import { SeoWorkspace } from './SeoWorkspace.tsx';
 import { ShopWorkspace } from './ShopWorkspace.tsx';
 import { ReviewsWorkspace } from './ReviewsWorkspace.tsx';
@@ -56,7 +58,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -169,6 +171,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'calendar', label: 'Content Calendar', icon: Calendar },
   { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
   { id: 'seo', label: 'Search Engines', icon: Search },
+  { id: 'competitors', label: 'Competitors', icon: Binoculars },
   { id: 'email', label: 'Email Marketing', icon: Mail },
   { id: 'leads', label: 'Leads Inbox', icon: Users },
   { id: 'shop', label: 'Online Shop', icon: ShoppingCart },
@@ -1376,7 +1379,7 @@ export function CustomerPortal({
                 );
               })()}
 
-              {/* TAB 3B: Creative & Offer Lab (1080x1080 PNG Carousel + Reel Storyboard + Competitor Offer Analyzer) */}
+              {/* TAB 3B: Creative & Offer Lab (1080x1080 PNG Carousel + Reel Storyboard) */}
               {tab === 'creative' && (
                 <CreativeOfferWorkspace
                   workspaceId={workspaceId}
@@ -1457,6 +1460,8 @@ export function CustomerPortal({
               {tab === 'loyalty' && <LoyaltyWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenSection={setTab} />}
 
               {tab === 'reviews' && <ReviewsWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenSection={setTab} />}
+
+              {tab === 'competitors' && <CompetitorsWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
 
               {tab === 'seo' && <SeoWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
 

@@ -4,14 +4,12 @@ import {
   Download,
   Film,
   Layers,
-  Radar,
   RefreshCw,
   Save,
 } from 'lucide-react';
 import {
   buildDefaultCarouselSlides,
   type CarouselSlide,
-  type CompetitorAnalysisResult,
   type VideoStoryboardScene,
 } from '../../utils/creativeStudioEngine.ts';
 
@@ -137,7 +135,7 @@ export function CreativeOfferWorkspace({
   onRefresh,
   onCopy,
 }: CreativeOfferWorkspaceProps) {
-  const [mode, setMode] = useState<'carousel' | 'storyboard' | 'competitor'>('carousel');
+  const [mode, setMode] = useState<'carousel' | 'storyboard'>('carousel');
   const [busy, setBusy] = useState(false);
 
   // Carousel Builder state
@@ -164,10 +162,6 @@ export function CreativeOfferWorkspace({
     scenes: VideoStoryboardScene[];
     source: string;
   } | null>(null);
-
-  // Competitor Analyzer state
-  const [compUrl, setCompUrl] = useState('');
-  const [compResult, setCompResult] = useState<CompetitorAnalysisResult | null>(null);
 
   const activeSlide = slides[activeSlideIdx] ?? slides[0];
 
@@ -251,30 +245,6 @@ export function CreativeOfferWorkspace({
     }
   };
 
-  const handleAnalyzeCompetitor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!compUrl.trim()) return;
-    setBusy(true);
-    try {
-      const res = (await apiCall('/api/customer/competitors/analyze', {
-        method: 'POST',
-        body: JSON.stringify({ workspaceId, url: compUrl.trim() }),
-      })) as CompetitorAnalysisResult;
-      setCompResult(res);
-      notify(
-        res.source === 'ai'
-          ? 'Competitor page analyzed via live AI.'
-          : res.note || 'Generated counter-angle template (0 AI credits charged).',
-        'success',
-      );
-      await onRefresh();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Competitor analysis failed.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const cardCls = 'rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5';
   const inputCls =
     'w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500';
@@ -289,7 +259,7 @@ export function CreativeOfferWorkspace({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Creative &amp; Offer Lab</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Export 1080×1080 PNG carousel slides locally, script short-form Reels, and reverse-engineer public competitor pages.
+            Export 1080×1080 PNG carousel slides locally, and script short-form Reels.
           </p>
         </div>
         <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
@@ -312,16 +282,6 @@ export function CreativeOfferWorkspace({
           >
             <Film className="h-3.5 w-3.5" />
             Reel Storyboard
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('competitor')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${
-              mode === 'competitor' ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            <Radar className="h-3.5 w-3.5" />
-            Offer Analyzer
           </button>
         </div>
       </div>
@@ -483,65 +443,6 @@ export function CreativeOfferWorkspace({
                     <div><strong>Visual:</strong> <span className="text-slate-600 dark:text-slate-300">{sc.visual}</span></div>
                     <div><strong>Voiceover:</strong> <span className="text-slate-700 dark:text-slate-200">{sc.voiceover}</span></div>
                     <div><strong>On-screen text:</strong> <span className="font-mono text-sky-600 dark:text-sky-400">{sc.onScreenText}</span></div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* MODE 3: Competitor Offer Analyzer */}
-      {mode === 'competitor' && (
-        <div className="space-y-4">
-          <form onSubmit={handleAnalyzeCompetitor} className={`${cardCls} space-y-3`}>
-            <label className="block text-xs text-slate-500">Public competitor landing page URL (SSRF-protected)</label>
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <input
-                type="url"
-                required
-                value={compUrl}
-                onChange={(e) => setCompUrl(e.target.value)}
-                placeholder="https://competitor.com"
-                className={inputCls}
-              />
-              <button type="submit" disabled={busy} className={primaryBtnCls}>
-                <Radar className="h-3.5 w-3.5" />
-                {busy ? 'Analyzing…' : 'Analyze Offer'}
-              </button>
-            </div>
-          </form>
-
-          {compResult && (
-            <div className="space-y-4">
-              <div className={`${cardCls} space-y-2`}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                  <span className="font-semibold text-slate-900 dark:text-white">{compResult.pageTitle || compResult.url}</span>
-                  <span className="font-mono">
-                    {compResult.fetched ? 'page fetched' : 'URL only'} · {compResult.source === 'ai' ? 'live AI' : 'template · 0 credits'}
-                  </span>
-                </div>
-                <p className="text-sm text-slate-700 dark:text-slate-300">{compResult.detectedPositioning}</p>
-                <p className="text-xs text-slate-500">{compResult.note}</p>
-                <ul className="pt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400 list-disc pl-5">
-                  {compResult.weaknesses.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {compResult.counterAngles.map((a) => (
-                  <div key={a.angle} className={`${cardCls} flex flex-col justify-between gap-3`}>
-                    <div className="space-y-1.5">
-                      <div className="text-xs font-semibold text-orange-500">{a.angle}</div>
-                      <h3 className="font-display text-sm font-bold leading-snug">{a.hook}</h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-400">{a.differentiator}</p>
-                    </div>
-                    <button type="button" onClick={() => void onCopy(`${a.hook}\n\n${a.differentiator}`)} className={secondaryBtnCls}>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy Angle
-                    </button>
                   </div>
                 ))}
               </div>
