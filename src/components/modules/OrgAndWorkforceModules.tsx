@@ -4,6 +4,7 @@ import {
   FileCode2, Download, X, ChevronDown, ChevronRight, Edit3, Landmark, Scale,
   AlertTriangle, Users, Sparkles, Check, Flame, Gavel
 } from 'lucide-react';
+import { LABS_ENABLED } from '../../config/features.ts';
 import { authFetch } from '../../lib/firebase.ts';
 import type { AiAgentRecord } from '../../types/bos.ts';
 import { buildCsv } from '../../utils/importExport.ts';
@@ -710,6 +711,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
         >
           <Users className="h-3.5 w-3.5" /> AI Workforce Roster ({data.agents.length})
         </button>
+        {LABS_ENABLED && (
         <button
           type="button"
           onClick={() => setWorkforceTab('council')}
@@ -721,6 +723,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
         >
           <Landmark className="h-3.5 w-3.5" /> Executive Council Chambers (C-Suite Board)
         </button>
+        )}
       </div>
 
       {workforceTab === 'roster' && (
@@ -1339,6 +1342,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
                 >
                   <Trash2 className="h-3.5 w-3.5" /> Remove Agent
                 </button>
+                {LABS_ENABLED && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -1359,6 +1363,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
                 >
                   <FileCode2 className="h-3.5 w-3.5" /> Ollama Modelfile
                 </button>
+                )}
               </div>
               <button type="button" onClick={() => setSelected(null)} className={btnSecondaryCls}>Close</button>
             </div>

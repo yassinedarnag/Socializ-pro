@@ -26,6 +26,105 @@ export type AllowedAnalystTable = (typeof ALLOWED_ANALYST_TABLES)[number];
 const FORBIDDEN_SQL_PATTERN =
   /\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|copy|execute|call|do|merge|replace|vacuum|analyze|reindex|cluster|comment|lock|set|reset|show|explain|pg_sleep|pg_read_file|pg_ls_dir|pg_stat|pg_catalog|information_schema|local_auth_accounts|local_auth_sessions|users)\b/i;
 
+// Functions (and keywords that can precede a parenthesis) the analyst may use. Everything
+// else is refused, because PostgreSQL has functions that read arbitrary tables or settings.
+const ALLOWED_BEFORE_PAREN = new Set([
+  'count', 'sum', 'avg', 'min', 'max', 'round', 'abs', 'ceil', 'floor', 'coalesce', 'nullif', 'greatest', 'least',
+  'lower', 'upper', 'length', 'trim', 'concat', 'left', 'right', 'replace', 'split_part', 'string_agg', 'array_agg',
+  'date_trunc', 'date_part', 'to_char', 'to_date', 'now', 'age', 'cast', 'numeric', 'decimal', 'varchar',
+  'row_number', 'rank', 'dense_rank', 'lag', 'lead', 'ntile', 'percentile_cont', 'percentile_disc',
+  'over', 'filter', 'within', 'group', 'as', 'in', 'exists', 'any', 'all', 'some', 'and', 'or', 'not', 'on', 'using',
+  'where', 'having', 'by', 'select', 'distinct', 'from', 'join', 'lateral', 'case', 'when', 'then', 'else', 'union',
+  'intersect', 'except', 'between', 'like', 'ilike', 'is', 'limit', 'offset',
+]);
+const FROM_CLAUSE_END = new Set(['where', 'group', 'having', 'order', 'limit', 'offset', 'window', 'fetch', 'union', 'intersect', 'except', 'select']);
+
+/**
+ * Walks the query token by token and returns the tables it reads. Tenant isolation works by
+ * shadowing table names with CTEs, so anything that can name a table another way is refused:
+ * schema prefixes, quoted identifiers, comma joins and the TABLE keyword.
+ */
+function scanSqlTables(sqlText: string): { ok: true; tables: AllowedAnalystTable[] } | { ok: false; error: string } {
+  if (/["\\$`]/.test(sqlText) || /\b[eubx]&?'/i.test(sqlText)) {
+    return { ok: false, error: 'Quoted identifiers, escapes and dollar quoting are not permitted.' };
+  }
+  const withoutStrings = sqlText.replace(/'(?:[^']|'')*'/g, ' 0 ');
+  if (withoutStrings.includes("'")) return { ok: false, error: 'Unterminated string literal.' };
+  const tokens = withoutStrings.toLowerCase().match(/[a-z_][a-z0-9_]*|\d+(?:\.\d+)?|[^\s]/g) ?? [];
+  const isWord = (t: string | undefined): t is string => Boolean(t && /^[a-z_]/.test(t));
+
+  if (/[^\x00-\x7f]/.test(withoutStrings)) return { ok: false, error: 'Only ASCII identifiers are permitted.' };
+
+  // CTEs are only accepted in a leading WITH, and a name only becomes usable once its
+  // definition has closed. Otherwise "WITH a AS (SELECT * FROM workspaces), workspaces AS ..."
+  // would read the real table under cover of a CTE that shares its name.
+  const cteNames = new Set<string>();
+  let inCteHeader = tokens[0] === 'with';
+  let openCte: string | null = null;
+
+  const allowed = new Set<string>(ALLOWED_ANALYST_TABLES);
+  const tables = new Set<AllowedAnalystTable>();
+  // One entry per open parenthesis: are we inside a FROM clause, and is a table expected next?
+  const stack = [{ inFrom: false, expectTable: false }];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    const top = stack[stack.length - 1];
+    if (t === 'public' || t === 'table' || t === 'recursive' || t.startsWith('pg_')) {
+      return { ok: false, error: `"${t}" is not permitted. Use plain table names.` };
+    }
+    if (t === 'with' && i > 0) return { ok: false, error: 'WITH is only permitted at the start of a query.' };
+    if (t === '(') {
+      if (inCteHeader && stack.length === 1 && tokens[i - 1] === 'as') openCte = tokens[i - 2] ?? null;
+      const prev = tokens[i - 1];
+      if (isWord(prev) && !ALLOWED_BEFORE_PAREN.has(prev)) {
+        return { ok: false, error: `Function "${prev}" is not permitted.` };
+      }
+      // "FROM (" opens either a subquery or a parenthesised join.
+      stack.push({ inFrom: top.expectTable, expectTable: top.expectTable });
+      top.expectTable = false;
+      continue;
+    }
+    if (t === ')') {
+      if (stack.length === 1) return { ok: false, error: 'Unbalanced parentheses.' };
+      stack.pop();
+      if (stack.length === 1 && openCte) {
+        cteNames.add(openCte);
+        openCte = null;
+      }
+      continue;
+    }
+    if (t === ',' && top.inFrom) {
+      return { ok: false, error: 'Comma joins are not permitted. Use explicit JOIN ... ON.' };
+    }
+    if (!isWord(t)) continue;
+    if (t === 'select' && stack.length === 1) inCteHeader = false;
+    if (t === 'from' || t === 'join') {
+      top.inFrom = true;
+      top.expectTable = true;
+      continue;
+    }
+    if (FROM_CLAUSE_END.has(t)) {
+      top.inFrom = false;
+      top.expectTable = false;
+      continue;
+    }
+    if (top.expectTable) {
+      if (t === 'lateral') continue;
+      top.expectTable = false;
+      if (tokens[i + 1] === '.') return { ok: false, error: 'Schema-qualified table names are not permitted.' };
+      if (cteNames.has(t)) continue;
+      if (!allowed.has(t)) {
+        return { ok: false, error: `Table "${t}" is not in the read-only business analytics allowlist.` };
+      }
+      tables.add(t as AllowedAnalystTable);
+    }
+  }
+  if (stack.length !== 1) return { ok: false, error: 'Unbalanced parentheses.' };
+  if (tables.size === 0) return { ok: false, error: 'Query must reference at least one workspace analytics table.' };
+  return { ok: true, tables: [...tables] };
+}
+
 export function validateSafeReadOnlySql(rawSql: string): {
   ok: true;
   cleanedSql: string;
@@ -57,34 +156,9 @@ export function validateSafeReadOnlySql(rawSql: string): {
     return { ok: false, error: 'Query contains restricted SQL keywords or protected system/auth tables.' };
   }
 
-  // Extract identifiers following FROM / JOIN
-  const tableRefs = new Set<string>();
-  const fromJoinRe = /\b(?:from|join)\s+(?:public\.)?([a-z_][a-z0-9_]*)\b/gi;
-  let match: RegExpExecArray | null;
-  while ((match = fromJoinRe.exec(sqlText)) !== null) {
-    tableRefs.add(match[1].toLowerCase());
-  }
-
-  if (tableRefs.size === 0) {
-    return { ok: false, error: 'Query must reference at least one workspace analytics table.' };
-  }
-
-  // Allow CTE names defined inside leading WITH ... AS (...)
-  const cteNames = new Set<string>();
-  const cteRe = /\b(?:with|,)\s*([a-z_][a-z0-9_]*)\s+as\s*\(/gi;
-  while ((match = cteRe.exec(sqlText)) !== null) {
-    cteNames.add(match[1].toLowerCase());
-  }
-
-  const allowedSet = new Set<string>(ALLOWED_ANALYST_TABLES);
-  const referencedTables: AllowedAnalystTable[] = [];
-  for (const tbl of tableRefs) {
-    if (cteNames.has(tbl)) continue;
-    if (!allowedSet.has(tbl)) {
-      return { ok: false, error: `Table "${tbl}" is not in the read-only business analytics allowlist.` };
-    }
-    referencedTables.push(tbl as AllowedAnalystTable);
-  }
+  const scan = scanSqlTables(sqlText);
+  if (!scan.ok) return { ok: false, error: scan.error };
+  const referencedTables = scan.tables;
 
   // Strip any existing LIMIT clause above 50 or append LIMIT 50
   const hasLimit = /\blimit\s+\d+\s*$/i.test(sqlText);

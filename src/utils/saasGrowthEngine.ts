@@ -346,3 +346,18 @@ export function validatePublicWebsiteUrl(raw: string): { ok: true; url: string }
   }
   return { ok: true, url: parsed.toString() };
 }
+
+/** Whether a workspace may create and publish content: paid, or still inside its free trial. */
+export function evaluateEntitlement(
+  sub: { status: string; currentPeriodEnd: Date | string },
+  now: Date = new Date(),
+): { ok: true } | { ok: false; reason: string } {
+  if (sub.status === 'active') return { ok: true };
+  if (sub.status === 'trialing') {
+    return new Date(sub.currentPeriodEnd).getTime() > now.getTime()
+      ? { ok: true }
+      : { ok: false, reason: 'Your free trial has ended. Choose a plan to keep creating and publishing.' };
+  }
+  if (sub.status === 'past_due') return { ok: false, reason: 'Your last payment failed. Update your card to continue.' };
+  return { ok: false, reason: 'Your subscription has ended. Choose a plan to continue.' };
+}

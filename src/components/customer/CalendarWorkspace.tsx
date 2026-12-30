@@ -27,6 +27,9 @@ export interface CustomerPost {
   status: string;
   scheduledFor: string;
   publishMode: string;
+  approvedAt: string | null;
+  publishedUrl: string | null;
+  publishError: string | null;
   createdAt: string;
 }
 
@@ -34,6 +37,7 @@ interface CalendarWorkspaceProps {
   workspaceId: string;
   brandName: string;
   posts: CustomerPost[];
+  canPublishToLinkedIn: boolean;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onRefresh: () => Promise<void>;
@@ -47,6 +51,7 @@ export function CalendarWorkspace({
   workspaceId,
   brandName,
   posts,
+  canPublishToLinkedIn,
   apiCall,
   notify,
   onRefresh,
@@ -135,7 +140,8 @@ export function CalendarWorkspace({
           caption: editCaption.trim(),
           hashtags: editHashtags.trim(),
           scheduledFor: editDate,
-          status: editStatus,
+          // "failed" and "publishing" are set by the publisher and cannot be sent back.
+          ...(['failed', 'publishing'].includes(editStatus) ? {} : { status: editStatus }),
         }),
       });
       setEditing(null);
@@ -158,6 +164,20 @@ export function CalendarWorkspace({
       await onRefresh();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not update post.', 'error');
+    }
+  };
+
+  const handlePublish = async (postId: string) => {
+    if (!window.confirm('Publish this post to LinkedIn now? Everyone will be able to see it.')) return;
+    setBusy(true);
+    try {
+      await apiCall(`/api/customer/posts/${postId}/publish`, { method: 'POST', body: JSON.stringify({ workspaceId }) });
+      notify('Published to LinkedIn.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not publish this post.', 'error');
+    } finally {
+      await onRefresh();
+      setBusy(false);
     }
   };
 
@@ -222,6 +242,8 @@ export function CalendarWorkspace({
       ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
       : st === 'published'
         ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30'
+        : st === 'failed'
+        ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
         : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
 
   const liveScore = editing ? scoreConversionCopy(editCaption, editPlatform) : null;
@@ -232,7 +254,7 @@ export function CalendarWorkspace({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Content Calendar</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {summary.total} total · {summary.draft} drafts · {summary.scheduled} scheduled · {summary.published} published. Posts stay in manual draft mode until social OAuth is connected.
+            {summary.total} total · {summary.draft} drafts · {summary.scheduled} scheduled · {summary.published} published. Approved LinkedIn posts publish automatically. Copy the others to share them yourself.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -426,10 +448,28 @@ export function CalendarWorkspace({
                     <td className="py-3 px-4 max-w-md">
                       <div className="line-clamp-2 text-slate-800 dark:text-slate-200">{p.caption}</div>
                     </td>
-                    <td className="py-3 px-4 capitalize text-xs whitespace-nowrap">{p.status}</td>
+                    <td className="py-3 px-4 text-xs">
+                      <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>
+                      {p.publishError && <div className="mt-1 max-w-[14rem] text-rose-600 dark:text-rose-400">{p.publishError}</div>}
+                    </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
-                        {p.status !== 'scheduled' && (
+                        {p.publishedUrl && (
+                          <a href={p.publishedUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline">
+                            View post
+                          </a>
+                        )}
+                        {canPublishToLinkedIn && p.platform === 'LinkedIn' && p.approvedAt && ['scheduled', 'failed'].includes(p.status) && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handlePublish(p.id)}
+                            className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            {p.status === 'failed' ? 'Try again' : 'Publish now'}
+                          </button>
+                        )}
+                        {(['draft', 'pending_review'].includes(p.status) || (p.status === 'scheduled' && !p.approvedAt)) && (
                           <button
                             type="button"
                             onClick={() => void handleQuickStatus(p.id, 'scheduled')}
@@ -488,8 +528,9 @@ export function CalendarWorkspace({
                   <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)} className={inputCls}>
                     <option value="draft">Draft</option>
                     <option value="pending_review">Pending review</option>
-                    <option value="scheduled">Scheduled</option>
-                    <option value="published">Published (manual)</option>
+                    <option value="scheduled">Approved &amp; scheduled</option>
+                    <option value="published">Published by me</option>
+                    {['failed', 'publishing'].includes(editStatus) && <option value={editStatus}>{editStatus}</option>}
                   </select>
                 </div>
               </div>

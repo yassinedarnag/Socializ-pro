@@ -376,7 +376,7 @@ export function evaluateRagAnswer(
 }
 
 export function isPrivateOrUnsafeHost(hostname: string): boolean {
-  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!h) return true;
   if (
     h === 'localhost' ||
@@ -384,10 +384,15 @@ export function isPrivateOrUnsafeHost(hostname: string): boolean {
     h === '0.0.0.0' ||
     h === '::1' ||
     h === 'metadata.google.internal' ||
+    h.endsWith('.localhost') ||
     h.endsWith('.local') ||
     h.endsWith('.internal')
   ) {
     return true;
+  }
+  if (h.includes(':')) {
+    // IPv6 literal: allow only global unicast (2000::/3), and not 6to4, which embeds IPv4.
+    return !/^[23][0-9a-f]{3}:/.test(h) || h.startsWith('2002:');
   }
   const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
@@ -396,6 +401,8 @@ export function isPrivateOrUnsafeHost(hostname: string): boolean {
     if (a === 169 && b === 254) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
   }
   return false;
 }

@@ -29,9 +29,10 @@ const INTEGRATIONS_STATUS = [
   { name: 'AI Copy, Plans & Coaching (Gemini / Router)', state: 'Operational', note: 'Live when provider key or local Ollama endpoint is active; honest 0-credit template fallback otherwise.' },
   { name: 'Public Lead-Capture & Client Approval Links', state: 'Operational', note: 'Live on this app with rate limits and real-time workspace updates.' },
   { name: '1080×1080 PNG Carousel Studio', state: 'Operational', note: 'Renders and exports locally in your browser with zero external GPU dependency.' },
-  { name: 'Social OAuth Auto-Publishing (IG/TikTok/LI/X)', state: 'Needs Credentials', note: 'Posts remain manual drafts until Meta/TikTok/LinkedIn OAuth app keys are configured.' },
-  { name: 'Live Paid Ads API Sync (Meta/Google)', state: 'Needs Credentials', note: 'Log spend and revenue manually or via Won-lead attribution until Ads API tokens are connected.' },
-  { name: 'Live Card Billing (Stripe) & Email Invites (SMTP)', state: 'Needs Credentials', note: 'Plan quotas update immediately and team invites store locally until Stripe/SMTP keys are added.' },
+  { name: 'LinkedIn Publishing', state: 'Operational', note: 'Connect your profile in the Calendar tab. Text posts only.' },
+  { name: 'Instagram, TikTok, Facebook, YouTube and X Publishing', state: 'Not Available', note: 'Copy these posts and share them yourself.' },
+  { name: 'Paid Ads Sync (Meta/Google)', state: 'Not Available', note: 'Log spend and revenue yourself, or let won leads add revenue.' },
+  { name: 'Teammate Sign-In & Email Invites', state: 'Not Available', note: 'Only the account owner can sign in to this workspace.' },
 ] as const;
 
 export function TeamWorkspace({
@@ -48,10 +49,24 @@ export function TeamWorkspace({
   const [role, setRole] = useState<'admin' | 'manager' | 'editor' | 'viewer'>('editor');
   const [busy, setBusy] = useState(false);
 
-  const approvalUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/?approveBoard=${encodeURIComponent(workspaceId)}`
-      : `/?approveBoard=${encodeURIComponent(workspaceId)}`;
+  const [approvalUrl, setApprovalUrl] = useState('');
+
+  const loadApprovalLink = useCallback(
+    async (rotate: boolean) => {
+      try {
+        const res = await apiCall('/api/customer/approval-link', { method: 'POST', body: JSON.stringify({ workspaceId, rotate }) });
+        setApprovalUrl(`${window.location.origin}/?approveBoard=${encodeURIComponent(res.token)}`);
+        if (rotate) notify('New link created. The old one no longer works.', 'success');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Could not load the approval link.', 'error');
+      }
+    },
+    [apiCall, notify, workspaceId],
+  );
+
+  useEffect(() => {
+    void loadApprovalLink(false);
+  }, [loadApprovalLink]);
 
   const loadTeam = useCallback(async () => {
     try {
@@ -131,10 +146,19 @@ export function TeamWorkspace({
             <Share2 className="h-4 w-4 text-orange-500" />
             <h2 className="font-display text-base font-semibold">Shareable Client Approval Board</h2>
           </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={() => void onCopy(approvalUrl)} className={secondaryBtnCls}>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!approvalUrl} onClick={() => void onCopy(approvalUrl)} className={secondaryBtnCls}>
               <Copy className="h-3.5 w-3.5" />
               Copy Link
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('Create a new link? Anyone using the old link will lose access.')) void loadApprovalLink(true);
+              }}
+              className={secondaryBtnCls}
+            >
+              New Link
             </button>
             <a href={approvalUrl} target="_blank" rel="noreferrer" className={secondaryBtnCls}>
               <ExternalLink className="h-3.5 w-3.5" />
@@ -146,7 +170,7 @@ export function TeamWorkspace({
           {approvalUrl}
         </div>
         <p className="text-xs text-slate-500">
-          Exposes only your Brand Name and draft/scheduled post captions — never leads, revenue, or account settings.
+          Anyone with this link can see your brand name and draft or scheduled posts, and approve them. Approved LinkedIn posts are published on their date. Share it only with people you trust to decide.
         </p>
       </div>
 
@@ -187,7 +211,7 @@ export function TeamWorkspace({
             {seats.remaining <= 0 ? 'Seat Limit Reached' : 'Add to Workspace Roster'}
           </button>
           <p className="text-[11px] text-slate-500">
-            Invites save immediately to PostgreSQL. Automatic email delivery activates once SMTP credentials are configured.
+            This keeps a list of your team. Teammates cannot sign in to this workspace yet: use the approval link above to get their sign-off.
           </p>
         </form>
 

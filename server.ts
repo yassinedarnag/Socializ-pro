@@ -61,7 +61,7 @@ import {
 } from './src/db/schema.ts';
 import { ensureUserWorkspace, seedWorkspaceIfNeeded } from './src/db/seed.ts';
 import { getOrCreateUser } from './src/db/users.ts';
-import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { enforceProductAccess, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { registerProtectedAuthRoutes, registerPublicAuthRoutes } from './src/lib/localAuth.ts';
 import { checkAgentSpendCap, ensureWorkspaceGuardrails, startBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
 import { registerEnterpriseRoutes, registerInboundWebhookRoute } from './src/routes/enterpriseRoutes.ts';
@@ -112,7 +112,9 @@ import {
   registerPublicApprovalBoardRoutes,
   registerPublicLeadCaptureRoutes,
   registerSaasRoutes,
+  registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
+import { startPostPublisher, stopPostPublisher } from './src/services/postPublisher.ts';
 import { ensureDefaultSaasPlans } from './src/services/saasPlatformService.ts';
 
 const config = loadServerConfig();
@@ -228,6 +230,32 @@ async function writeNotification(
   }
 }
 
+/**
+ * Releases only the campaign or contract this approval was raised for. Approvals created
+ * before entity links existed are matched on amount, and only if exactly one record fits.
+ */
+async function releaseApprovedEntity(approval: typeof approvals.$inferSelect) {
+  const { workspaceId, entityId, amountUsd } = approval;
+  const kind = approval.entityType ?? ({ budget_spend: 'campaign', contract: 'contract' }[approval.category] || null);
+  if (kind === 'campaign') {
+    const waiting = and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.status, 'pending_approval'));
+    let targetId = entityId;
+    if (!targetId && amountUsd !== null && !approval.taskId) {
+      const rows = await db.select({ id: campaigns.id }).from(campaigns).where(and(waiting, eq(campaigns.budgetUsd, amountUsd)));
+      if (rows.length === 1) targetId = rows[0].id;
+    }
+    if (targetId) await db.update(campaigns).set({ status: 'approved' }).where(and(waiting, eq(campaigns.id, targetId)));
+  } else if (kind === 'contract') {
+    const waiting = and(eq(contracts.workspaceId, workspaceId), eq(contracts.status, 'awaiting_approval'));
+    let targetId = entityId;
+    if (!targetId && amountUsd !== null && !approval.taskId) {
+      const rows = await db.select({ id: contracts.id }).from(contracts).where(and(waiting, eq(contracts.valueUsd, amountUsd)));
+      if (rows.length === 1) targetId = rows[0].id;
+    }
+    if (targetId) await db.update(contracts).set({ status: 'active' }).where(and(waiting, eq(contracts.id, targetId)));
+  }
+}
+
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
@@ -269,6 +297,9 @@ async function startServer() {
   // Public HMAC-signed inbound webhook receiver (verified via server env secret)
   registerInboundWebhookRoute(app);
 
+  // Payment confirmations from Stripe (verified by signature)
+  registerStripeWebhookRoute(app);
+
   // Public email/username + password authentication routes (Google Sign-In remains optional)
   await registerPublicAuthRoutes(app, applyRateLimit);
 
@@ -279,7 +310,7 @@ async function startServer() {
   registerPublicApprovalBoardRoutes(app, applyRateLimit);
 
   // Protect all remaining /api/* routes with local session or Firebase Auth verification and rate limits
-  app.use('/api', requireAuth);
+  app.use('/api', requireAuth, enforceProductAccess);
   registerProtectedAuthRoutes(app);
   app.use('/api', applyRateLimit('general', 240));
   const aiRouteLimiter = applyRateLimit('ai', 45);
@@ -287,13 +318,10 @@ async function startServer() {
     [
       '/api/command',
       '/api/rag/ask',
-      '/api/rag/stream',
       '/api/agents/communicate',
       '/api/agents/council-debate',
-      '/api/agents/tool-run',
       '/api/agents/swarm',
       '/api/ai/consensus',
-      '/api/research/deep',
       '/api/decisions/score',
       '/api/extract/structured',
       '/api/knowledge/graph-rag',
@@ -310,6 +338,18 @@ async function startServer() {
       '/api/departments/:id/ai-brief',
       '/api/operations/generate-sop',
       '/api/tasks/run-ready',
+      '/api/agent/run-tools',
+      '/api/knowledge/rag/stream',
+      '/api/ai/deep-research',
+      '/api/customer/onboarding/scan-website',
+      '/api/customer/growth-plan/generate',
+      '/api/customer/posts/quick-create',
+      '/api/customer/repurpose',
+      '/api/customer/ad-variations',
+      '/api/customer/leads/:id/ai-followup',
+      '/api/customer/roi/ai-coach',
+      '/api/customer/studio/storyboard',
+      '/api/customer/competitors/analyze',
     ],
     aiRouteLimiter,
   );
@@ -321,8 +361,10 @@ async function startServer() {
       const email = req.user!.email || 'user@multiverse.local';
       const displayName = (req.user as { name?: string }).name || email.split('@')[0] || 'Owner';
 
-      const dbUser = await getOrCreateUser(uid, email, displayName);
-      const userWorkspaces = await ensureUserWorkspace(uid, email, displayName);
+      const role = req.user!.role || 'customer';
+
+      const dbUser = await getOrCreateUser(uid, email, displayName, role);
+      const userWorkspaces = await ensureUserWorkspace(uid, email, displayName, role);
 
       const requestedWsId = typeof req.query.workspaceId === 'string' ? req.query.workspaceId : '';
       const activeWs =
@@ -1302,17 +1344,8 @@ async function startServer() {
           })
           .where(eq(tasks.id, existing.taskId));
       }
-      if (existing.category === 'contract' && decision === 'approved') {
-        await db
-          .update(contracts)
-          .set({ status: 'active' })
-          .where(and(eq(contracts.workspaceId, workspaceId), eq(contracts.status, 'awaiting_approval')));
-      }
-      if (existing.category === 'budget_spend' && decision === 'approved') {
-        await db
-          .update(campaigns)
-          .set({ status: 'approved' })
-          .where(and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.status, 'pending_approval')));
+      if (decision === 'approved') {
+        await releaseApprovedEntity(existing);
       }
 
       const actorName = (req.user as { name?: string }).name || req.user!.email || 'Owner';
@@ -1488,6 +1521,8 @@ Return ONLY raw JSON with no markdown fences.`,
             description: `Requested via AI Command Center ($${budget}).`,
             category: 'budget_spend',
             amountUsd: budget,
+            entityType: 'campaign',
+            entityId: c.id,
             riskLevel: 'high',
             rationale: 'Exceeds $1,000 autonomous spend threshold.',
             status: 'pending',
@@ -1719,6 +1754,8 @@ Return ONLY raw JSON with no markdown fences.`,
           description: `Approve $${budget.toLocaleString()} spend on ${row.channels}.`,
           category: 'budget_spend',
           amountUsd: budget,
+          entityType: 'campaign',
+          entityId: row.id,
           riskLevel: 'high',
           rationale: 'Campaign budget meets/exceeds $1,000 approval threshold.',
           status: 'pending',
@@ -1815,6 +1852,9 @@ Return ONLY raw JSON with no markdown fences.`,
     positions: { table: positions, prefix: 'pos' },
   };
 
+  // Only the approval and publishing code may write these.
+  const SERVER_MANAGED_POST_FIELDS = ['publishMode', 'approvedAt', 'publishStartedAt', 'publishedAt', 'externalPostId', 'publishedUrl', 'publishError'];
+
   app.post('/api/resources/:collection', async (req: AuthRequest, res: Response) => {
     try {
       const col = String(req.params.collection);
@@ -1844,6 +1884,7 @@ Return ONLY raw JSON with no markdown fences.`,
         rowData.code = `CS-${Math.floor(200 + Math.random() * 799)}`;
       }
       if (col === 'posts') {
+        for (const f of SERVER_MANAGED_POST_FIELDS) delete rowData[f];
         rowData.publishMode = 'manual_draft';
       }
       const insertedRows = (await db.insert(spec.table).values(rowData).returning()) as Array<Record<string, unknown>>;
@@ -1873,7 +1914,9 @@ Return ONLY raw JSON with no markdown fences.`,
       delete payload.workspaceId;
       delete payload.createdAt;
       if (col === 'posts') {
-        delete payload.publishMode;
+        for (const f of SERVER_MANAGED_POST_FIELDS) delete payload[f];
+        // Generic edits never count as approval to auto-publish.
+        payload.approvedAt = null;
       }
       if (col === 'social-accounts') {
         delete payload.connectionStatus;
@@ -2226,8 +2269,9 @@ Return ONLY raw JSON with no markdown fences.`,
         } else if (entityType === 'campaigns') {
           const budget = Number(r.budgetUsd) || 0;
           const gated = budget >= 1000;
+          const cmpId = newId('cmp');
           await db.insert(campaigns).values({
-            id: newId('cmp'), workspaceId, name: String(r.name), objective: String(r.objective || ''),
+            id: cmpId, workspaceId, name: String(r.name), objective: String(r.objective || ''),
             audience: String(r.audience || ''), channels: String(r.channels || 'LinkedIn'),
             budgetUsd: budget, status: gated ? 'pending_approval' : 'approved',
           });
@@ -2235,7 +2279,7 @@ Return ONLY raw JSON with no markdown fences.`,
             await db.insert(approvals).values({
               id: newId('apr'), workspaceId, title: `Campaign Budget: ${String(r.name)}`,
               description: `Imported campaign budget $${budget} requires approval.`, category: 'budget_spend',
-              amountUsd: budget, riskLevel: 'high', rationale: 'Exceeds $1,000 autonomous spend gate.', status: 'pending',
+              amountUsd: budget, entityType: 'campaign', entityId: cmpId, riskLevel: 'high', rationale: 'Exceeds $1,000 autonomous spend gate.', status: 'pending',
             });
           }
         } else {
@@ -4138,6 +4182,7 @@ Return ONLY raw JSON with no markdown fences.`,
   });
 
   startBackgroundJobScheduler();
+  startPostPublisher();
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     logger.info('MULTIVERSE ADVANCE BOS server started', { port: PORT, nodeEnv: config.nodeEnv });
@@ -4150,6 +4195,7 @@ Return ONLY raw JSON with no markdown fences.`,
     logger.info('Graceful shutdown initiated', { signal });
 
     stopBackgroundJobScheduler();
+    stopPostPublisher();
     rateLimiter.stopCleanup();
     const closedSse = closeAllSseClients(signal);
     logger.info('Closed active SSE subscribers', { closedSse });

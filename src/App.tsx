@@ -37,6 +37,7 @@ import { DataImportModal } from './components/modules/DataImportModal.tsx';
 import { KnowledgeRagHub } from './components/modules/KnowledgeRagModule.tsx';
 import { CustomerPortal } from './components/customer/CustomerPortal.tsx';
 import { PublicApprovalBoardPage } from './components/customer/PublicApprovalBoardPage.tsx';
+import { ReturnPage } from './components/customer/ReturnPage.tsx';
 import { PublicLeadFormPage } from './components/customer/PublicLeadFormPage.tsx';
 import { OwnerSaasConsole } from './components/modules/OwnerSaasConsole.tsx';
 import type { ImportEntityType } from './utils/importExport.ts';
@@ -48,7 +49,7 @@ export default function App() {
   const authUser = localUser || firebaseUser;
   const [data, setData] = useState<BosBootstrapPayload | null>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
-  const [activeModule, setActiveModule] = useState<NavModuleId>('dashboard');
+  const [activeModule, setActiveModule] = useState<NavModuleId>('saas_console');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(() => {
@@ -230,6 +231,14 @@ export default function App() {
     };
   }, [authUser, activeWorkspaceId, loadBootstrap]);
 
+  if (window.location.pathname.startsWith('/return/')) {
+    return (
+      <ErrorBoundary>
+        <ReturnPage />
+      </ErrorBoundary>
+    );
+  }
+
   // Public shareable customer lead-capture page (no authentication required)
   const publicLeadFormWsId =
     typeof window !== 'undefined'
@@ -244,14 +253,14 @@ export default function App() {
   }
 
   // Public shareable client content approval board (no authentication required)
-  const publicApprovalWsId =
+  const publicApprovalToken =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('approveBoard')?.trim() || ''
       : '';
-  if (publicApprovalWsId) {
+  if (publicApprovalToken) {
     return (
       <ErrorBoundary>
-        <PublicApprovalBoardPage workspaceId={publicApprovalWsId} />
+        <PublicApprovalBoardPage token={publicApprovalToken} />
       </ErrorBoundary>
     );
   }
@@ -259,7 +268,7 @@ export default function App() {
   if (!authReady) {
     return (
       <div className="min-h-screen cockpit-bg flex items-center justify-center text-slate-300 text-sm">
-        Initializing MULTIVERSE ADVANCE…
+        Loading…
       </div>
     );
   }
@@ -272,7 +281,7 @@ export default function App() {
     return (
       <div className="min-h-screen cockpit-bg flex flex-col items-center justify-center gap-3 text-slate-200 p-6">
         <div className="text-sm font-semibold">
-          {loading ? 'Loading PostgreSQL workspace…' : errorMsg || 'Workspace unavailable.'}
+          {loading ? 'Loading your workspace…' : errorMsg || 'Workspace unavailable.'}
         </div>
         {!loading && errorMsg && (
           <div className="flex gap-2">

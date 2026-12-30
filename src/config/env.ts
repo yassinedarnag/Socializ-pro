@@ -154,3 +154,52 @@ export function getSafeConfigDiagnostics(env: NodeJS.ProcessEnv = process.env) {
     },
   };
 }
+
+/**
+ * Resolves a secret that a workspace asked for by name (AI provider / MCP server settings).
+ *
+ * Workspaces choose both the variable name and the destination URL, so a name alone must
+ * never be enough: the operator has to pair the variable with an exact host, for example
+ * TENANT_SECRET_BINDINGS="OPENAI_COMPAT_API_KEY@api.groq.com". Anything else returns ''.
+ */
+export function getBoundSecret(envVarName: string, destinationUrl: string, env: NodeJS.ProcessEnv = process.env): string {
+  const name = (envVarName || '').trim();
+  if (!isValidEnvVarName(name)) return '';
+  let url: URL;
+  try {
+    url = new URL(destinationUrl);
+  } catch {
+    return '';
+  }
+  if (url.protocol !== 'https:') return '';
+  const wanted = `${name}@${url.host.toLowerCase()}`;
+  const allowed = (env.TENANT_SECRET_BINDINGS || '').split(',').some((raw) => {
+    const [bindName, bindHost] = raw.trim().split('@');
+    return Boolean(bindHost) && `${bindName}@${bindHost.toLowerCase()}` === wanted;
+  });
+  return allowed ? getEnvSecret(name, env) : '';
+}
+
+/** Webhook settings may only name dedicated signing secrets, never other server variables. */
+export function getWebhookSigningSecret(envVarName: string, env: NodeJS.ProcessEnv = process.env): string {
+  const name = (envVarName || '').trim();
+  return /^WEBHOOK_SIGNING_[A-Z0-9_]+$/.test(name) ? getEnvSecret(name, env) : '';
+}
+
+/** Google accounts are platform owners only when their verified email is listed in OWNER_EMAILS. */
+export function isOwnerEmail(email: string | undefined, emailVerified: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
+  const wanted = (email || '').trim().toLowerCase();
+  if (!wanted || !emailVerified) return false;
+  return (env.OWNER_EMAILS || '').split(',').some((e) => e.trim().toLowerCase() === wanted);
+}
+
+/** Public base URL used in payment and OAuth redirects. Null when APP_URL is missing or a placeholder. */
+export function getPublicAppUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  try {
+    const url = new URL((env.APP_URL || '').trim());
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}

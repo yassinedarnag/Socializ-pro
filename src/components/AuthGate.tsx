@@ -3,9 +3,9 @@ import {
   Lock,
   ShieldCheck,
   ArrowRight,
-  Layers,
-  Database,
-  Bot,
+  PenTool,
+  CheckCheck,
+  Send,
   Mail,
   Eye,
   EyeOff,
@@ -19,8 +19,10 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // First-run owner claim state (only displayed if DB has zero local accounts)
+  // Owner setup is only offered at /?setup=owner, and only until an owner exists.
   const [setupRequired, setSetupRequired] = useState(false);
+  const [setupTokenRequired, setSetupTokenRequired] = useState(false);
+  const [setupToken, setSetupToken] = useState('');
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [setupDisplayName, setSetupDisplayName] = useState('');
   const [setupUsername, setSetupUsername] = useState('');
@@ -36,8 +38,9 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
     fetch('/api/auth/config')
       .then((res) => (res.ok ? res.json() : null))
       .then((cfg) => {
-        if (active && cfg && typeof cfg.setupRequired === 'boolean') {
-          setSetupRequired(cfg.setupRequired);
+        if (active && cfg && new URLSearchParams(window.location.search).get('setup') === 'owner') {
+          setSetupRequired(Boolean(cfg.ownerSetupAvailable));
+          setSetupTokenRequired(Boolean(cfg.ownerSetupTokenRequired));
         }
       })
       .catch(() => {
@@ -82,6 +85,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             username: setupUsername.trim() || identifier.trim().split('@')[0],
             displayName: setupDisplayName.trim() || 'Platform Owner',
             password,
+            setupToken: setupToken.trim() || undefined,
           }
         : authMode === 'signup'
           ? {
@@ -143,33 +147,32 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                 <h1 className="font-display text-xl font-bold tracking-tight text-white">
                   MULTIVERSE <span className="text-orange-400">ADVANCE</span>
                 </h1>
-                <p className="text-xs text-slate-400">AI Business Operating System (BOS)</p>
+                <p className="text-xs text-slate-400">Growth Studio</p>
               </div>
             </div>
 
             <h2 className="mt-8 font-display text-3xl sm:text-4xl font-bold leading-tight text-white">
-              One Operating System for Your <span className="text-orange-400">AI-Operated Company</span>.
+              From idea to <span className="text-orange-400">approved post</span>, in one place.
             </h2>
             <p className="mt-4 text-sm text-slate-300 leading-relaxed max-w-lg">
-              Manage 18 integrated departments, hierarchical AI employees powered by Gemini or self-hosted open-source AI
-              (Ollama, vLLM, OpenAI-compatible), Hybrid RAG knowledge, controlled human approvals, and a balanced PostgreSQL double-entry ledger inside one secure workspace.
+              Plan your content, get it signed off by you or your client, publish to LinkedIn, and keep your leads and results in the same place.
             </p>
 
             <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
-                <Layers className="h-4 w-4 text-orange-400 mb-2" />
-                <div className="text-xs font-semibold text-white">18 Departments</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Executive to Security & Risk</div>
+                <PenTool className="h-4 w-4 text-orange-400 mb-2" />
+                <div className="text-xs font-semibold text-white">Write</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">AI drafts in your brand voice</div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
-                <Bot className="h-4 w-4 text-purple-400 mb-2" />
-                <div className="text-xs font-semibold text-white">Controlled Autonomy</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Human sign-off on spend & contracts</div>
+                <CheckCheck className="h-4 w-4 text-purple-400 mb-2" />
+                <div className="text-xs font-semibold text-white">Approve</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Nothing goes out without a yes</div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
-                <Database className="h-4 w-4 text-sky-400 mb-2" />
-                <div className="text-xs font-semibold text-white">PostgreSQL Ledger</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Real SQL records & audit trails</div>
+                <Send className="h-4 w-4 text-sky-400 mb-2" />
+                <div className="text-xs font-semibold text-white">Publish</div>
+                <div className="text-[11px] text-slate-400 mt-0.5">Straight to LinkedIn on the day</div>
               </div>
             </div>
           </div>
@@ -184,21 +187,21 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
         <div className="order-1 lg:order-2 lg:col-span-5 p-8 sm:p-10 flex flex-col justify-center bg-[#070b15]/85">
           <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-400 mb-3">
             <ShieldCheck className="h-4 w-4" />
-            {setupRequired ? 'First-Run Owner Setup' : 'Protected Workspace Access'}
+            {setupRequired ? 'First-Run Owner Setup' : 'Private workspace'}
           </div>
           <h3 className="font-display text-2xl font-bold text-white">
             {setupRequired
               ? 'Create Owner Account'
               : authMode === 'signup'
                 ? 'Start Your Growth Studio'
-                : 'Sign in to Multiverse Advance'}
+                : 'Sign in to Growth Studio'}
           </h3>
           <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
             {setupRequired
-              ? 'Claim the initial platform owner account to unlock your PostgreSQL-backed command center.'
+              ? 'This account manages the platform and its customers.'
               : authMode === 'signup'
-                ? 'Launch your private social marketing workspace with a 14-day Starter trial.'
-                : 'Sign in as a platform owner or customer to access your workspace.'}
+                ? 'Try the Starter plan free for 14 days. No card needed.'
+                : 'Welcome back.'}
           </p>
 
           {!setupRequired && (
@@ -340,6 +343,24 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               </div>
             </div>
 
+            {setupRequired && setupTokenRequired && (
+              <div>
+                <label htmlFor="setup-token" className="block text-[11px] font-medium text-slate-300 mb-1">
+                  Owner Setup Token
+                </label>
+                <input
+                  id="setup-token"
+                  type="password"
+                  autoComplete="off"
+                  value={setupToken}
+                  onChange={(e) => setSetupToken(e.target.value)}
+                  placeholder="OWNER_SETUP_TOKEN from the server settings"
+                  required
+                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                />
+              </div>
+            )}
+
             {(setupRequired || authMode === 'signup') && (
               <div>
                 <label htmlFor="setup-confirm" className="block text-[11px] font-medium text-slate-300 mb-1">
@@ -401,7 +422,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
           </button>
 
           <p className="mt-4 text-[11px] text-slate-500 leading-relaxed">
-            Passwords are hashed server-side with salted scrypt. Sessions stay verified in PostgreSQL with full workspace isolation.
+            Your password is stored as a one-way hash, never as text.
           </p>
         </div>
       </div>

@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
 } from 'lucide-react';
+import { LABS_ENABLED } from '../../config/features.ts';
 import { Panel, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps } from './shared.tsx';
 
 interface GraphNode {
@@ -505,6 +506,7 @@ export function Wave3LabsTab({
           )}
         </Panel>
 
+        {LABS_ENABLED && (
         <Panel className="p-4 space-y-3">
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
             <Box className="h-4 w-4 text-amber-400" /> 3D &amp; Spatial Studio
@@ -545,6 +547,7 @@ export function Wave3LabsTab({
             </div>
           )}
         </Panel>
+        )}
 
         <Panel className="p-4 space-y-3">
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">

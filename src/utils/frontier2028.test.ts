@@ -29,6 +29,38 @@ test('validateSafeReadOnlySql blocks mutations, stacked statements, comments, an
   assert.equal(validateSafeReadOnlySql('SELECT * FROM information_schema.tables').ok, false);
 });
 
+test('validateSafeReadOnlySql blocks every way around the workspace filter', () => {
+  const blocked = [
+    'SELECT DISTINCT workspace_id FROM public.departments',
+    'SELECT * FROM clients, public.workspaces',
+    'SELECT * FROM clients, workspaces',
+    'SELECT * FROM clients c JOIN public.clients p ON true',
+    'SELECT * FROM "clients"',
+    'SELECT * FROM U&"clients"',
+    'SELECT * FROM (workspaces CROSS JOIN clients)',
+    'SELECT name FROM clients WHERE 1 = (SELECT count(*) FROM workspaces)',
+    'SELECT name FROM clients UNION SELECT email FROM local_auth_accounts',
+    'WITH a AS (SELECT * FROM workspaces), workspaces AS (SELECT name FROM clients) SELECT * FROM a',
+    'SELECT name FROM clients WHERE EXISTS (WITH workspaces AS (SELECT 1) SELECT 1 FROM workspaces)',
+    "SELECT query_to_xml('select * from workspaces', true, true, '') FROM clients",
+    "SELECT current_setting('x') FROM clients",
+    'SELECT name FROM clients UNION TABLE workspaces',
+    "SELECT name FROM clients WHERE name = E'\\\\' OR 1=1",
+    "SELECT $$x$$ FROM clients",
+    'SELECT * FROM pg_stat_activity',
+  ];
+  for (const sql of blocked) assert.equal(validateSafeReadOnlySql(sql).ok, false, sql);
+
+  const allowed = [
+    "SELECT status, COUNT(*), SUM(amount_usd) FROM invoices WHERE status IN ('paid', 'from workspaces') GROUP BY status, client_id ORDER BY 2 DESC",
+    'SELECT c.name, i.amount_usd FROM clients c LEFT JOIN invoices i ON i.client_id = c.id WHERE c.id IN (SELECT client_id FROM invoices)',
+    'WITH t AS (SELECT name FROM clients) SELECT name FROM t',
+    'SELECT x.name FROM (SELECT name FROM clients) x',
+    "SELECT date_trunc('month', created_at), count(*) FROM clients GROUP BY 1",
+  ];
+  for (const sql of allowed) assert.deepEqual([sql, validateSafeReadOnlySql(sql).ok], [sql, true]);
+});
+
 test('computeLlmObservabilityMetrics computes honest p50/p95 and handles empty telemetry cleanly', () => {
   const empty = computeLlmObservabilityMetrics({
     executions: [],

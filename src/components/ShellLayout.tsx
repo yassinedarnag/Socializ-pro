@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { HIDDEN_MODULES } from '../config/features.ts';
 import {
   LayoutDashboard,
   Network,
@@ -215,7 +216,7 @@ export function ShellLayout({
 
       {/* 18 Exact Modules */}
       <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-0.5" aria-label="Main Modules">
-        {SIDEBAR_ITEMS.map((item) => {
+        {SIDEBAR_ITEMS.filter((item) => !HIDDEN_MODULES.includes(item.id)).map((item) => {
           const Icon = item.icon;
           const active = activeModule === item.id;
           const badge =
