@@ -11,6 +11,7 @@ import {
   customerCampaignMetrics,
   customerReviews,
   shopOrders,
+  siteChecks,
   emailMessages,
   healthLimits,
   posts,
@@ -95,14 +96,14 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
 
 /** Where the numbers come from, and what is not connected. */
 async function listDataSources(workspaceId: string) {
-  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits | typeof emailMessages | typeof customerReviews | typeof shopOrders) => {
+  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits | typeof emailMessages | typeof customerReviews | typeof shopOrders | typeof siteChecks) => {
     const [row] = await db
       .select({ n: sql<number>`count(*)::int`, at: sql<string | null>`max(${table.createdAt})` })
       .from(table)
       .where(and(eq(table.workspaceId, workspaceId), table === emailMessages ? isNotNull(emailMessages.sentAt) : undefined));
     return row;
   };
-  const [tx, leads, campaigns, content, visits, emails, reviews, orders, linkedin] = await Promise.all([
+  const [tx, leads, campaigns, content, visits, emails, reviews, orders, checks, linkedin] = await Promise.all([
     last(businessTransactions),
     last(clients),
     last(customerCampaignMetrics),
@@ -111,6 +112,7 @@ async function listDataSources(workspaceId: string) {
     last(emailMessages),
     last(customerReviews),
     last(shopOrders),
+    last(siteChecks),
     db
       .select({ expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
@@ -138,7 +140,9 @@ async function listDataSources(workspaceId: string) {
     own('email', 'Marketing emails', emails, 'Emails handed to the email service. Tests do not count'),
     own('reviews', 'Reviews', reviews, 'Your own review form, or entered by you'),
     missing('google_reviews', 'Google and Facebook reviews', 'No integration yet. Enter those reviews by hand'),
-    missing('website', 'Your own website', 'No integration yet. Link it to a landing page to see those visits'),
+    own('site_checks', 'Checks of your own website', checks, 'We read its public pages when you ask for it'),
+    missing('website', 'Visits to your own website', 'No integration yet. Link it to a landing page to see those visits'),
+    missing('search_console', 'Google Search Console', 'No integration yet. Positions in Google and searched words are unknown here'),
     missing('ads', 'Ad platforms (Meta, Google)', 'No integration yet'),
     own('shop', 'Online shop orders', orders, 'Imported from a file'),
     missing('shop_live', 'Direct shop connection (Shopify and others)', 'No integration yet. Import an order file'),

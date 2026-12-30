@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
 import { and, eq, isNull } from 'drizzle-orm';
 import { roleCan } from '../config/customerRoles.ts';
+import { getPublicAppUrl } from '../config/env.ts';
 import { db } from '../db/index.ts';
 import { customerBrandKits, landingPages, workspaces } from '../db/schema.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
@@ -21,6 +22,7 @@ import {
   recordPageVisit,
   resolvePost,
 } from '../services/websiteService.ts';
+import { listSearchPages, publicPageUrl } from '../services/seoService.ts';
 import { getPublicReviews } from '../services/reviewService.ts';
 import { ATTRIBUTION_MODELS, parseVisitSource } from '../utils/attribution.ts';
 import { sanitizeLeadCaptureInput } from '../utils/customerWorkspaceEngine.ts';
@@ -43,7 +45,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
         'X-Frame-Options': 'DENY',
         'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       })
-      .send(renderLandingPage(page.content, { slug, businessName: page.businessName, color: page.color, nonce, visitId: newVisitId(), query: '', countVisit: false, sent: false, reviews, ...view }));
+      .send(renderLandingPage(page.content, { slug, url: publicPageUrl(slug), businessName: page.businessName, color: page.color, nonce, visitId: newVisitId(), query: '', countVisit: false, sent: false, reviews, ...view }));
   };
   const notFound = (res: Response) => res.status(404).type('text/plain').send('This page is not available.');
   const route = (fn: (req: Request, res: Response, page: LivePage, slug: string) => Promise<unknown>) => async (req: Request, res: Response) => {
@@ -95,6 +97,23 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
     }),
   );
 
+  // Every page a customer chose to list. Search engines find this list through robots.txt.
+  app.get('/robots.txt', (_req, res) => {
+    const site = getPublicAppUrl();
+    res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(`User-agent: *\nDisallow: /api/\n${site ? `Sitemap: ${site}/sitemap.xml\n` : ''}`);
+  });
+  app.get('/sitemap.xml', applyRateLimit('sitemap', 30), async (_req, res) => {
+    try {
+      if (!getPublicAppUrl()) return notFound(res);
+      const pages = await listSearchPages();
+      const urls = pages.map((p) => `<url><loc>${publicPageUrl(p.slug)}</loc><lastmod>${p.on}</lastmod></url>`).join('\n');
+      return res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+    } catch (err) {
+      console.error('Sitemap failed', err);
+      return res.status(500).type('text/plain').send('Something went wrong. Please try again.');
+    }
+  });
+
   app.post('/api/public/visits', applyRateLimit('public_visit', 120), async (req: Request, res: Response) => {
     try {
       const b = (req.body ?? {}) as Record<string, unknown>;
@@ -128,6 +147,14 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
     if (!page) throw new HttpError(404, 'Page not found.');
     return page;
   };
+  const loadBrand = async (workspaceId: string) => {
+    const [kit] = await db
+      .select({ name: workspaces.name, businessName: customerBrandKits.businessName, color: customerBrandKits.primaryColor })
+      .from(workspaces)
+      .leftJoin(customerBrandKits, eq(customerBrandKits.workspaceId, workspaces.id))
+      .where(eq(workspaces.id, workspaceId));
+    return { businessName: kit.businessName || kit.name, color: kit.color ?? '' };
+  };
   const readVersion = (value: unknown) => assertFiniteNumber(value, 'version', { min: 1, max: 1_000_000, integer: true });
   const stale = () => new HttpError(409, 'Someone else changed this page. Reload it to see the latest version.');
   const changed = (workspaceId: string, entityId: string, summary: string) => broadcastWorkspaceEvent({ type: 'page_updated', workspaceId, entityId, summary });
@@ -136,8 +163,8 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
     '/api/customer/pages',
     workspaceRoute('view', async (_req, res, workspaceId) => {
       const period = thisMonth();
-      const [pages, suggestions] = await Promise.all([listPages(workspaceId, period), listOpenFindings(workspaceId, ['page:'])]);
-      res.json({ period: period.ym, pages, suggestions });
+      const [pages, suggestions, brand] = await Promise.all([listPages(workspaceId, period), listOpenFindings(workspaceId, ['page:']), loadBrand(workspaceId)]);
+      res.json({ period: period.ym, businessName: brand.businessName, pages, suggestions });
     }),
   );
 
@@ -153,15 +180,11 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
   app.post(
     '/api/customer/pages/preview',
     workspaceRoute('view', async (req, res, workspaceId) => {
-      const [kit] = await db
-        .select({ name: workspaces.name, businessName: customerBrandKits.businessName, color: customerBrandKits.primaryColor })
-        .from(workspaces)
-        .leftJoin(customerBrandKits, eq(customerBrandKits.workspaceId, workspaces.id))
-        .where(eq(workspaces.id, workspaceId));
+      const brand = await loadBrand(workspaceId);
       const content = parsePageContent(req.body.content);
       const html = renderLandingPage(content, {
         reviews: content.showReviews ? await getPublicReviews(workspaceId) : null,
-        slug: 'preview', businessName: kit.businessName || kit.name, color: kit.color ?? '', nonce: 'preview', visitId: '', query: '', countVisit: false, sent: req.body.sent === true,
+        slug: 'preview', url: '', ...brand, nonce: 'preview', visitId: '', query: '', countVisit: false, sent: req.body.sent === true,
       });
       res.json({ html });
     }),

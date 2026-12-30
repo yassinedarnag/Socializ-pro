@@ -1,4 +1,5 @@
 import type { EmailContent } from '../utils/emailContent.ts';
+import type { SiteCheck } from '../utils/seo.ts';
 import type { OrderItem } from '../utils/orderFile.ts';
 import type { ReviewLink } from '../utils/reviews.ts';
 import type { Reward } from '../utils/loyalty.ts';
@@ -1601,4 +1602,19 @@ export const shopOrders = pgTable(
     index('shop_orders_client').on(t.clientId),
     index('shop_orders_transaction').on(t.transactionId),
   ],
+);
+
+// 69. What was found on a customer's own website. Only the newest checks are kept.
+export const siteChecks = pgTable(
+  'site_checks',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    url: text('url').notNull(), // as typed in, for the next check
+    result: jsonb('result').$type<SiteCheck>().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('site_checks_workspace').on(t.workspaceId, t.createdAt)],
 );

@@ -15,7 +15,7 @@ import {
 } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { isLinkedInConfigured } from './linkedin.ts';
-import { safeFetchWithRetry } from './integrationClients.ts';
+import { fetchPublic } from '../lib/publicFetch.ts';
 import {
   buildDefaultGrowthPlan,
   computeMarketingRoi,
@@ -412,17 +412,10 @@ export async function scanWebsiteForBrandKit(workspaceId: string, rawUrl: string
   let fetchNote = '';
 
   try {
-    const resp = await safeFetchWithRetry(
-      check.url,
-      {
-        method: 'GET',
-        headers: { 'User-Agent': 'MultiverseAdvanceBot/1.0 (+brand-onboarding)' },
-      },
-      { timeoutMs: 7000, maxRetries: 1 },
-    );
+    const resp = await fetchPublic(check.url);
     let parsedTitle = '';
-    if (resp.ok) {
-      const html = (await resp.text()).slice(0, 120_000);
+    if (resp.status === 200) {
+      const html = resp.body.slice(0, 120_000);
       const parsed = stripHtmlToText(html);
       parsedTitle = parsed.title?.trim() || '';
       pageText = [parsedTitle, parsed.text].filter(Boolean).join('\n').slice(0, 5000);

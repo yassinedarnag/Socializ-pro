@@ -4,7 +4,9 @@ import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import { campaignKey } from '../../utils/attribution.ts';
 import type { Finding, Section } from '../../utils/businessIntelligence.ts';
 import { checkPage, MAX_BENEFITS, type PageContent } from '../../utils/landingPage.ts';
+import { checkSearch, searchDescription, searchTitle } from '../../utils/seo.ts';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import { SearchPreview } from './SearchPreview.tsx';
 import { SuggestionList } from './SuggestionList.tsx';
 
 interface Page {
@@ -79,7 +81,7 @@ function ShareLink({ page, onCopy }: { page: Page; onCopy: (text: string) => Pro
 }
 
 export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiCall, notify, onCopy, onOpenSection }: LandingPagesWorkspaceProps) {
-  const [data, setData] = useState<{ period: string; pages: Page[]; suggestions: Finding[] } | null>(null);
+  const [data, setData] = useState<{ period: string; businessName: string; pages: Page[]; suggestions: Finding[] } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [offer, setOffer] = useState('');
@@ -192,17 +194,35 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
 
   if (editor) {
     const set = (patch: Partial<PageContent>) => setEditor((cur) => cur && { ...cur, content: { ...cur.content, ...patch }, dirty: true });
-    const field = (label: string, key: 'headline' | 'subheadline' | 'details' | 'quote' | 'quoteName' | 'ctaLabel' | 'thanksText' | 'privacyUrl', max: number, rows = 1, placeholder = '') => (
+    const field = (label: string, key: 'headline' | 'subheadline' | 'details' | 'quote' | 'quoteName' | 'ctaLabel' | 'thanksText' | 'privacyUrl' | 'searchPhrase' | 'seoTitle' | 'seoDescription', max: number, rows = 1, placeholder = '') => (
       <label className={`block ${mutedCls}`}>
         {label}
         {rows > 1 ? (
-          <textarea rows={rows} maxLength={max} value={editor.content[key]} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value })} className={`${inputCls} mt-1`} />
+          <textarea rows={rows} maxLength={max} value={editor.content[key] ?? ''} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value })} className={`${inputCls} mt-1`} />
         ) : (
-          <input maxLength={max} value={editor.content[key]} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value })} className={`${inputCls} mt-1`} />
+          <input maxLength={max} value={editor.content[key] ?? ''} placeholder={placeholder} onChange={(e) => set({ [key]: e.target.value })} className={`${inputCls} mt-1`} />
         )}
       </label>
     );
     const checks = checkPage(editor.content);
+    const businessName = data?.businessName ?? '';
+    const { inSearch } = editor.content;
+    const suggest = () =>
+      run(async () => {
+        const { source, ...texts } = await send('/api/customer/seo/suggest', 'POST', { content: editor.content });
+        set(texts);
+        notify(source === 'ai' ? 'AI wrote a suggestion. Check that every word is true.' : 'Filled in from your own words. AI text is not available right now.', 'info');
+      });
+    const list = (items: typeof checks) => (
+      <ul className="space-y-1.5 text-sm">
+        {items.map((c) => (
+          <li key={c.key} className="flex gap-2">
+            {c.ok ? <Check aria-label="Done" className="h-4 w-4 mt-0.5 shrink-0 text-emerald-500" /> : <Circle aria-label="Open" className="h-4 w-4 mt-0.5 shrink-0 text-slate-400" />}
+            {c.label}
+          </li>
+        ))}
+      </ul>
+    );
     return (
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -264,18 +284,39 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
                 <input type="checkbox" checked={editor.content.showReviews === true} onChange={(e) => set({ showReviews: e.target.checked })} /> Show my reviews (choose them in Reviews)
               </label>
             </div>
+            <div className="space-y-4 border-t border-slate-200 dark:border-slate-800 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-base font-semibold">In search engines</h2>
+                {inSearch !== false && (
+                  <button type="button" disabled={busy || !editor.content.headline} onClick={() => void suggest()} className={secondaryBtnCls}>
+                    <Sparkles className="h-3.5 w-3.5" /> Suggest texts (2 AI credits)
+                  </button>
+                )}
+              </div>
+              <label className={`block ${mutedCls}`}>
+                May people find this page on Google and other search engines?
+                <select value={inSearch === undefined ? '' : String(inSearch)} onChange={(e) => set({ inSearch: e.target.value === '' ? undefined : e.target.value === 'true' })} className={`${inputCls} mt-1`}>
+                  <option value="">Not decided yet</option>
+                  <option value="true">Yes, list it for search engines</option>
+                  <option value="false">No, ask them not to show it</option>
+                </select>
+              </label>
+              {inSearch !== false && (
+                <>
+                  {field('Words your customers would search for', 'searchPhrase', 80, 1, 'For example: garden care Boston')}
+                  {field('Title in search results (empty: your headline)', 'seoTitle', 100)}
+                  {field('Description in search results (empty: the text under the headline)', 'seoDescription', 300, 3)}
+                  <SearchPreview title={searchTitle(editor.content, businessName)} description={searchDescription(editor.content)} slug={editor.page?.slug ?? '…'} />
+                  {list(checkSearch(editor.content, businessName))}
+                  <p className={mutedCls}>Search engines decide what they show, and may use other words from your page. New pages can take days or weeks to appear.</p>
+                </>
+              )}
+            </div>
           </fieldset>
           <div className="space-y-5 min-w-0">
             <section className={`${cardCls} space-y-2`}>
               <h2 className="font-display text-base font-semibold">Advice for this page</h2>
-              <ul className="space-y-1.5 text-sm">
-                {checks.map((c) => (
-                  <li key={c.key} className="flex gap-2">
-                    {c.ok ? <Check aria-label="Done" className="h-4 w-4 mt-0.5 shrink-0 text-emerald-500" /> : <Circle aria-label="Open" className="h-4 w-4 mt-0.5 shrink-0 text-slate-400" />}
-                    {c.label}
-                  </li>
-                ))}
-              </ul>
+              {list(checks)}
               <p className={mutedCls}>General advice for pages with a form. Your own visits and requests show what really works.</p>
             </section>
             <section className={`${cardCls} space-y-2`}>

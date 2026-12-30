@@ -17,7 +17,7 @@ import {
 } from '../db/schema.ts';
 import { seedWorkspaceIfNeeded } from '../db/seed.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
-import { safeFetchWithRetry } from '../services/integrationClients.ts';
+import { fetchPublic } from '../lib/publicFetch.ts';
 import { stripHtmlToText } from '../utils/aiGuardrails.ts';
 import {
   assertEnumValue,
@@ -1476,13 +1476,9 @@ export function registerSaasRoutes(
       let note = '';
 
       try {
-        const resp = await safeFetchWithRetry(
-          check.url,
-          { method: 'GET', headers: { 'User-Agent': 'MultiverseAdvanceBot/1.0 (+offer-research)' } },
-          { timeoutMs: 7000, maxRetries: 1 },
-        );
-        if (resp.ok) {
-          const html = (await resp.text()).slice(0, 120_000);
+        const resp = await fetchPublic(check.url);
+        if (resp.status === 200) {
+          const html = resp.body.slice(0, 120_000);
           const parsed = stripHtmlToText(html);
           pageTitle = (parsed.title || '').trim().slice(0, 140);
           pageText = [pageTitle, parsed.text].filter(Boolean).join('\n').slice(0, 4500);

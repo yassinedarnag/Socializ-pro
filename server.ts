@@ -115,6 +115,7 @@ import {
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerSeoRoutes } from './src/routes/seoRoutes.ts';
 import { registerShopRoutes } from './src/routes/shopRoutes.ts';
 import { registerPublicReviewRoutes, registerReviewRoutes } from './src/routes/reviewRoutes.ts';
 import { registerLoyaltyRoutes, registerPublicLoyaltyRoutes } from './src/routes/loyaltyRoutes.ts';
@@ -4191,6 +4192,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerLoyaltyRoutes(app, customerHelpers);
   registerReviewRoutes(app, customerHelpers);
   registerShopRoutes(app, customerHelpers);
+  registerSeoRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {

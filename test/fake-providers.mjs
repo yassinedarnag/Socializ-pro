@@ -1,3 +1,6 @@
+import http from 'node:http';
+import https from 'node:https';
+
 // Loaded with --import into the server under test: sends Stripe and LinkedIn calls to the
 // fake provider server in integration.test.ts and refuses every other outside host.
 const realFetch = globalThis.fetch;
@@ -10,3 +13,14 @@ globalThis.fetch = (input, init) => {
   if (!['127.0.0.1', 'localhost'].includes(url.hostname)) return Promise.reject(new Error(`Blocked in tests: ${url.hostname}`));
   return realFetch(input, init);
 };
+
+// Customer websites are opened with http(s).request. Names ending in .site.test are pages of the fake server.
+const realRequest = http.request;
+const toFake = (options, onAnswer) => {
+  const { hostname, path } = options;
+  if (!hostname?.endsWith('.site.test')) return realRequest('http://blocked-in-tests.invalid').destroy(new Error(`Blocked in tests: ${hostname}`));
+  const { port } = new URL(fake);
+  return realRequest({ ...options, protocol: 'http:', hostname: '127.0.0.1', port, lookup: undefined, path: `/${hostname}${path}` }, onAnswer);
+};
+https.request = toFake;
+http.request = toFake;

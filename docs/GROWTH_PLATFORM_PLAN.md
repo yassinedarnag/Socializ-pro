@@ -25,7 +25,7 @@ Status words used here:
 | 17 | What-If Simulator | Not started | – |
 | 7 | Loyalty & Retention | **Complete (AI wording not tested live)** | Who comes back and who is late, from recorded sales. Points program, rewards, private points cards, emails to people with a reward waiting |
 | 12 | Experimentation | Not started | – |
-| 2 | SEO & Organic Growth | Not started | – |
+| 2 | SEO & Organic Growth | **Complete without Google data (AI wording not tested live).** Search Console not started | Search settings per landing page, sitemap, visits from search, check of the customer's own website, advice |
 | 4 | Reputation & Reviews | **Complete for your own review form (AI wording not tested live)** | Private review links, requests by link or email, public form, answers, reviews on landing pages, ratings. Google and Facebook reviews are entered by hand |
 | 6 | E-commerce Growth | **Complete for order files (AI wording not tested live).** Direct shop connection not started | Import of order files (CSV) with check, undo and refunds; products, bought together, advice, emails to buyers of a product |
 
@@ -90,7 +90,7 @@ Business intelligence layer (done)
 │   └── 3 Email (built) / SMS / WhatsApp ── 7 Loyalty (done) ── 4 Review requests (done)
 ├── Visit tracking (done)
 │   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping (done) ── 12 Experiments
-├── 2 SEO (site checks, then Search Console)
+├── 2 SEO (done, except Search Console)
 ├── 5 Competitors (saved history)
 ├── 6 E-commerce (shop connection) ── feeds real sales into the layer
 └── 8 Brand & Creative (file storage)
@@ -131,6 +131,9 @@ record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change i
 **Added in step 6:** `shop_imports`, `shop_orders` (with their products), and `clients.from_shop`. The money of each order is
 in `business_transactions` with the source `shop`.
 
+**Added in step 7 (SEO):** `site_checks`. The search settings of a landing page are part of its content, so they are saved and
+published with it.
+
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
 | `GET /intelligence?period=YYYY-MM` | Metrics, goals, sources, findings, actions, review |
@@ -169,6 +172,10 @@ in `business_transactions` with the source `shop`.
 | `GET /shop`, `POST /shop/explain` | Orders, products and advice of a month; the same in plain words |
 | `POST /shop/check`, `POST /shop/imports` | What an import would do; import up to 500 orders at a time |
 | `POST /shop/imports/:id/undo` | Take an import back |
+| `GET /seo`, `POST /seo/explain` | Visits from search, landing page advice, the last website check; the same in plain words |
+| `POST /seo/suggest` | A title and description for one landing page. Saves nothing |
+| `POST /seo/site-check` | Read up to 10 pages of the customer's own website |
+| `/robots.txt`, `/sitemap.xml` (public) | Tell search engines which landing pages to show |
 
 Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
 `GET` and `POST /e/confirm/:token` and `/e/stop/:id` (agree and unsubscribe), `POST /api/webhooks/email` (delivery reports).
@@ -290,6 +297,21 @@ system you support. The tests use files written in Shopify's layout, not a file 
 - Undo removes the orders, their sales, and people the import added who did nothing else since.
 - Advice is measured up to the newest order, because a file can be old.
 - Not built: a direct connection to Shopify, WooCommerce or others; stock; abandoned carts; other currencies; Excel files.
+
+**Module 2:** 1–5 pass. It serves "new leads". For 6: check one real website, and add the sitemap to Google Search Console.
+
+**Search engine rules**
+- A landing page is in the sitemap only if its owner chose "Yes" and published it. "No" adds a request not to show the page.
+  Pages without a choice stay as they were before: not listed, not forbidden.
+- Visits from search are recorded visits. Clicks on ads are left out. Positions and searched words are shown as unknown.
+- There is no SEO score, and nothing promises a place in Google. Advice names what was found, where and when.
+- A website check opens the home page and up to 9 pages it links to. It follows robots.txt, and skips files and links that
+  could be actions (cart, login, addresses with "?"). One check at a time, at most one a minute. The newest 10 are kept.
+- A page that did not answer our visit, or refused it, is not called broken.
+- Every address a customer types in is opened by `src/lib/publicFetch.ts`. It checks where the name really leads, so nobody
+  can use the app to reach private systems. Use it for any new feature that opens a customer's address.
+- Not built: Google Search Console, positions, search volumes, links from other websites, pages built only by scripts, form
+  labels in other languages than English.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

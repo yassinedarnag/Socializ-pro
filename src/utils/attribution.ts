@@ -56,7 +56,8 @@ export function parseVisitSource(query: string, referrer: string, ownHost: strin
   const postId = q.get('post') ?? '';
   return {
     channel: normalizeChannel(q.get('utm_source') || host),
-    medium: (q.get('utm_medium') ?? '').trim().toLowerCase().slice(0, 40),
+    // Google and Microsoft mark clicks on ads themselves, also when the link has no labels.
+    medium: (q.get('utm_medium') || (['gclid', 'gbraid', 'wbraid', 'msclkid'].some((k) => q.has(k)) ? 'cpc' : '')).trim().toLowerCase().slice(0, 40),
     campaign: campaignKey(q.get('utm_campaign') ?? ''),
     postId: /^pst-[a-zA-Z0-9_-]{3,40}$/.test(postId) ? postId : null,
   };

@@ -32,7 +32,7 @@ test('everyone sees the same public links, and typed text stays text', () => {
 });
 
 test('a landing page shows chosen reviews with the average of all of them', () => {
-  const view = { slug: 's', businessName: 'Shop', color: '', nonce: 'n', visitId: '', query: '', countVisit: false, sent: false, reviews: { average: 3.5, count: 8, items: [{ rating: 4, body: '<b>Nice', authorName: 'Ann Lee' }] } };
+  const view = { slug: 's', url: '', businessName: 'Shop', color: '', nonce: 'n', visitId: '', query: '', countVisit: false, sent: false, reviews: { average: 3.5, count: 8, items: [{ rating: 4, body: '<b>Nice', authorName: 'Ann Lee' }] } };
   const html = renderLandingPage(parsePageContent({ showReviews: true }), view);
   assert.ok(html.includes('3.5 out of 5 on average, from all 8 reviews') && html.includes('&#60;b&#62;Nice') && html.includes('<footer>Ann</footer>') && !html.includes('Lee'));
   assert.ok(!renderLandingPage(parsePageContent({}), view).includes('What customers say'));

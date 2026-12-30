@@ -18,6 +18,12 @@ export interface PageContent {
   askNews?: boolean;
   /** Adds the reviews chosen in the Reviews section. Missing on pages from before reviews. */
   showReviews?: boolean;
+  /** For search engines. Missing on pages from before the SEO section. */
+  searchPhrase?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  /** True: listed for search engines. False: they are asked not to show it. Missing: not decided, so neither. */
+  inSearch?: boolean;
 }
 
 /** What a visitor agrees to. Stored word for word as proof of the consent. */
@@ -26,7 +32,8 @@ export const newsConsentText = (businessName: string) => `Yes, ${businessName} m
 /** Plain errors, because the browser uses this file too. The routes turn statusCode into a response. */
 const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
 
-const LIMITS = { headline: 120, subheadline: 240, details: 2000, quote: 400, quoteName: 80, ctaLabel: 40, thanksText: 240 } as const;
+const LIMITS = { headline: 120, subheadline: 240, details: 2000, quote: 400, quoteName: 80, ctaLabel: 40, thanksText: 240, searchPhrase: 80, seoTitle: 100, seoDescription: 300 } as const;
+const LIMIT_NAMES: Partial<Record<keyof typeof LIMITS, string>> = { ctaLabel: 'button text', searchPhrase: 'search phrase', seoTitle: 'title for search engines', seoDescription: 'description for search engines' };
 export const MAX_BENEFITS = 6;
 
 /** Accepts what the browser (or AI) sent and returns a complete, bounded page. */
@@ -34,7 +41,7 @@ export function parsePageContent(raw: unknown): PageContent {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const text = (key: keyof typeof LIMITS) => {
     const v = typeof r[key] === 'string' ? (r[key] as string).trim() : '';
-    if (v.length > LIMITS[key]) throw badRequest(`The ${key === 'ctaLabel' ? 'button text' : key} is too long (${LIMITS[key]} characters at most).`);
+    if (v.length > LIMITS[key]) throw badRequest(`The ${LIMIT_NAMES[key] ?? key} is too long (${LIMITS[key]} characters at most).`);
     return v;
   };
   const benefits = (Array.isArray(r.benefits) ? r.benefits : []).map((b) => String(b).trim()).filter(Boolean);
@@ -55,6 +62,10 @@ export function parsePageContent(raw: unknown): PageContent {
     askMessage: r.askMessage === true,
     askNews: r.askNews === true,
     showReviews: r.showReviews === true,
+    searchPhrase: text('searchPhrase'),
+    seoTitle: text('seoTitle'),
+    seoDescription: text('seoDescription'),
+    ...(typeof r.inSearch === 'boolean' ? { inSearch: r.inSearch } : {}),
   };
 }
 
@@ -114,6 +125,8 @@ export function readableTextOn(hex: string): '#000000' | '#ffffff' {
 
 export interface PageView {
   slug: string;
+  /** The full public address, or empty when the server does not know its own address. */
+  url: string;
   businessName: string;
   color: string;
   /** Random value for the Content-Security-Policy, so only our own style and script run. */
@@ -130,6 +143,8 @@ export interface PageView {
 
 export function renderLandingPage(c: PageContent, v: PageView): string {
   const color = /^#[0-9a-fA-F]{6}$/.test(v.color) ? v.color : '#f97316';
+  const title = c.seoTitle || c.headline || v.businessName;
+  const description = c.seoDescription || c.subheadline;
   const val = (k: 'name' | 'email' | 'phone' | 'message') => esc(v.values?.[k] ?? '');
   const form = v.sent
     ? `<div class="card" role="status"><h2>${esc(c.thanksText || 'Thank you. We received your request.')}</h2></div>`
@@ -154,7 +169,8 @@ ${c.askNews ? `<label class="tick"><input type="checkbox" name="news" value="yes
       }</script>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(c.headline || v.businessName)}</title><meta name="description" content="${esc(c.subheadline)}">
+<title>${esc(title)}</title><meta name="description" content="${esc(description)}">${v.sent || c.inSearch === false ? '<meta name="robots" content="noindex">' : ''}${v.url ? `<link rel="canonical" href="${esc(v.url)}"><meta property="og:url" content="${esc(v.url)}">` : ''}
+<meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:site_name" content="${esc(v.businessName)}">
 <style nonce="${esc(v.nonce)}">
 *{box-sizing:border-box}body{margin:0;font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a;background:#f8fafc}
 main{max-width:1040px;margin:0 auto;padding:40px 20px;display:grid;gap:40px}@media(min-width:820px){main{grid-template-columns:1.2fr 1fr;align-items:start;padding-top:72px}}

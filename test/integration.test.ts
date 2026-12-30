@@ -27,6 +27,8 @@ type Call = { method: string; path: string; body: string; headers: http.Incoming
 const calls: Call[] = [];
 const stripeSubs = new Map<string, any>();
 let linkedInStatus = 201;
+/** Pages of made-up customer websites, by host and path: [status, body, headers]. */
+const sites = new Map<string, [number, string, Record<string, string>?]>();
 const EMAIL_SECRET = crypto.randomBytes(24);
 const mailbox = new Map<string, { id: string; mail: any; tries: number }>(); // by idempotency key, as Resend does
 const fake = http.createServer((req, res) => {
@@ -67,6 +69,8 @@ const fake = http.createServer((req, res) => {
       if (mail.to[0].startsWith('flaky') && known.tries === 1) return send(500, {});
       return send(200, { id: known.id });
     }
+    const site = sites.get(path);
+    if (site) return res.writeHead(site[0], { 'Content-Type': 'text/html', ...site[2] }).end(site[1]);
     return send(404, {});
   });
 });
@@ -1355,6 +1359,106 @@ test('online shop: import orders, no double counting, refunds, products, email b
   await pool.query(`UPDATE workspace_subscriptions SET status = 'canceled' WHERE workspace_id = $1`, [u.ws]);
   assert.equal((await send([order('10', '2025-03-25', 7, null)])).status, 402);
   await pool.query('UPDATE workspace_subscriptions SET status = $2 WHERE workspace_id = $1', [u.ws, status]);
+});
+
+test('search engines: page settings, sitemap, visits, website check and advice', { skip }, async () => {
+  const u = await register('seo', { 'X-Forwarded-For': '10.5.0.1' });
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const seo = async () => (await api('GET', '/api/customer/seo')).body;
+  const get = async (path: string) => (await fetch(`${BASE}${path}`, { headers: { 'X-Forwarded-For': '10.5.0.2' } })).text();
+
+  const empty = await seo();
+  assert.deepEqual([empty.pages, empty.check, empty.suggestions, empty.months.length, empty.months[5].visits], [[], null, [], 6, null]);
+
+  // Two pages: one is not decided, one gets its texts and is listed.
+  const { content } = (await api('POST', '/api/customer/pages/draft', { offer: 'Garden care in Boston' })).body;
+  const create = async (name: string, c: object) => {
+    const { page } = (await api('POST', '/api/customer/pages', { name, content: c })).body;
+    assert.equal((await api('POST', `/api/customer/pages/${page.id}/publish`, { version: page.version })).status, 200);
+    return page;
+  };
+  const undecided = await create('Undecided', content);
+  const text = await api('POST', '/api/customer/seo/suggest', { content });
+  assert.deepEqual([text.body.source, text.body.seoTitle], ['template', 'Garden care in Boston | seo Shop']);
+  const { source: _s, ...texts } = text.body;
+  const listed = await create('Listed', { ...content, ...texts, searchPhrase: 'garden care', inSearch: true });
+  const hidden = await create('Hidden', { ...content, inSearch: false });
+
+  const html = await get(`/p/${listed.slug}?utm_source=x`);
+  assert.ok(html.includes('<title>Garden care in Boston | seo Shop</title>') && html.includes(`<link rel="canonical" href="https://app.example.com/p/${listed.slug}">`) && !html.includes('noindex'));
+  assert.ok((await get(`/p/${hidden.slug}`)).includes('content="noindex"'));
+  assert.match(await get('/robots.txt'), /Disallow: \/api\/\nSitemap: https:\/\/app\.example\.com\/sitemap\.xml/);
+  const inMap = async (slug: string) => (await get('/sitemap.xml')).includes(`<loc>https://app.example.com/p/${slug}</loc>`);
+  assert.deepEqual([await inMap(listed.slug), await inMap(undecided.slug), await inMap(hidden.slug)], [true, false, false]);
+
+  // A saved change counts only after it is published.
+  await api('PUT', `/api/customer/pages/${listed.id}`, { name: 'Listed', content: { ...content, inSearch: false }, version: 1 });
+  assert.equal(await inMap(listed.slug), true);
+  let data = await seo();
+  const row = (id: string) => data.pages.find((p: any) => p.id === id);
+  assert.deepEqual([row(listed.id).inSearch, row(listed.id).hasChanges, row(undecided.id).inSearch, row(hidden.id).inSearch], [true, true, null, false]);
+  assert.deepEqual(row(undecided.id).checks.find((c: any) => c.key === 'unique').ok, false, 'two pages have the same title');
+
+  // Visits: search, an ad on Google, and somewhere else.
+  const visit = (referrer: string, query = '') => call('POST', '/api/public/visits', { headers: { 'User-Agent': 'Mozilla/5.0', 'X-Forwarded-For': '10.5.0.3' }, body: { slug: listed.slug, visitId: `vis-${crypto.randomBytes(12).toString('hex')}`, query, referrer } });
+  await visit('https://www.google.com/');
+  await visit('https://duckduckgo.com/');
+  await visit('https://www.google.com/', '?gclid=abc');
+  await visit('https://www.instagram.com/');
+  data = await seo();
+  assert.deepEqual([data.months[5].searchVisits, data.months[5].visits, data.months[4].visits, row(listed.id).searchVisits], [2, 4, null, 2]);
+
+  // The customer's own website.
+  const shop = `/bakery-${run}.site.test`;
+  const pageHtml = (title: string, more = '') => `<html><head><title>${title}</title><meta name="viewport" content="width=device-width"><meta name="description" content="Fresh bread"></head><body><h1>Bread</h1><p>${'bread '.repeat(120)}</p>${more}</body></html>`;
+  const links = '<a href="/shop">Shop</a><a href="/gone">Gone</a><a href="/secret">Secret</a><a href="/menu.pdf">Menu</a><a href="/away">Away</a><a href="/?add-to-cart=1">Buy</a>';
+  sites.set(`${shop}/`, [200, pageHtml('Bakery', `${links}<img src="a.png">`)]);
+  sites.set(`${shop}/shop`, [200, pageHtml('Bakery')]);
+  sites.set(`${shop}/gone`, [404, 'gone']);
+  sites.set(`${shop}/away`, [302, '', { Location: 'http://169.254.169.254/latest/meta-data' }]);
+  sites.set(`${shop}/robots.txt`, [200, 'User-agent: *\nDisallow: /secret', { 'Content-Type': 'text/plain' }]);
+  const address = `bakery-${run}.site.test`;
+  const check = (url: string, token = u.token) => api('POST', '/api/customer/seo/site-check', { url }, token);
+
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, uid, email, role, status) VALUES ($3, $1, $2, $4, 'viewer', 'active')`, [u.ws, other.uid, `wm-${crypto.randomUUID()}`, `stranger-${run}@example.com`]);
+  assert.equal((await check(address, other.token)).status, 403);
+  assert.equal((await api('POST', '/api/customer/seo/explain', {}, other.token)).status, 403);
+  assert.equal((await call('GET', `/api/customer/seo?workspaceId=${other.ws}`, { token: u.token })).status, 403);
+  for (const [url, status] of [['http://127.0.0.1/', 400], ['http://2130706433/', 400], ['', 400], ['https://nobody.site.test/', 422]] as const) assert.equal((await check(url)).status, status, url);
+  assert.equal((await seo()).check, null, 'a failed check stores nothing');
+
+  // A double click runs one check only.
+  const twice = await Promise.all([check(address), check(address)]);
+  assert.deepEqual(twice.map((r) => r.status).sort(), [201, 409]);
+  assert.equal((await check(address)).status, 429);
+  data = await seo();
+  const groups = () => Object.fromEntries(data.check.groups.map((g: any) => [g.key, g.pages.map((p: string) => new URL(p).pathname)]));
+  assert.deepEqual(groups(), { blocked: ['/secret'], broken: ['/gone'], same_title: ['/', '/shop'], images: ['/'], no_sitemap: [], no_page_link: [] });
+  const opened = calls.filter((c) => c.path.startsWith(shop)).map((c) => c.path.slice(shop.length));
+  assert.ok(!opened.includes('/secret') && !opened.some((p) => p.includes('add-to-cart') || p.includes('.pdf')), 'closed pages, actions and files are not opened');
+  assert.ok(!calls.some((c) => c.path.includes('meta-data')));
+
+  // Advice becomes an action under a goal.
+  assert.deepEqual(data.suggestions.slice(0, 4).map((f: any) => f.key), ['seo:site:blocked', 'seo:site:broken', 'seo:site:same_title', `seo:decide:${undecided.id}`]);
+  const action = await api('POST', '/api/customer/actions', { period: new Date().toISOString().slice(0, 7), findingKey: 'seo:site:broken', status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule, action.body.action.goalMetric], [201, 'seo', 'new_leads']);
+  assert.ok(!(await seo()).suggestions.some((f: any) => f.key === 'seo:site:broken'));
+  const story = (await api('POST', '/api/customer/seo/explain', {})).body.text;
+  assert.ok(story.includes('2 visits from search engines so far') && story.includes('1 of 3 online pages is listed'), story);
+
+  // The owner repairs two things and checks again. Only the newest 10 checks stay.
+  sites.set(`${shop}/gone`, [200, pageHtml('Cakes', `<a href="https://app.example.com/p/${listed.slug}?utm_source=site">Garden</a>`)]);
+  await pool.query(`UPDATE site_checks SET created_at = created_at - interval '1 day' WHERE workspace_id = $1`, [u.ws]);
+  await pool.query(`INSERT INTO site_checks (id, workspace_id, url, result, created_at) SELECT 'chk-' || $1 || g, $2, 'https://old.test', '{"site":"old.test","pages":[],"problems":[]}', now() - interval '9 days' FROM generate_series(1, 12) g`, [run, u.ws]);
+  assert.equal((await check(address)).status, 201);
+  data = await seo();
+  assert.deepEqual([data.check.since.solved, data.check.since.added, 'broken' in groups(), 'no_page_link' in groups()], [2, 0, false, false]);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM site_checks WHERE workspace_id = $1', [u.ws])).rows[0].n, 10);
+
+  // Without a plan: nothing new, and the page leaves the list.
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
+  assert.deepEqual([(await check(address)).status, await inMap(listed.slug), (await api('GET', '/api/customer/seo')).status], [402, false, 200]);
 });
 
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {

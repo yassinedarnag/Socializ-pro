@@ -1,3 +1,4 @@
+import { fetchPublic } from '../lib/publicFetch.ts';
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { getWorkspaceRole } from '../services/teamService.ts';
@@ -538,14 +539,9 @@ export function registerEnterpriseRoutes(
     const check = validateExternalAiEndpoint(url);
     if (!check.ok) return res.status(400).json({ error: check.error });
     try {
-      const r = await fetch(check.normalizedUrl, {
-        method: 'GET',
-        headers: { 'User-Agent': 'MULTIVERSE-ADVANCE-KB-Crawler/1.0' },
-        signal: AbortSignal.timeout(12000),
-      });
-      if (!r.ok) return res.status(502).json({ error: `Failed to fetch URL (HTTP ${r.status}).` });
-      const html = await r.text();
-      const extracted = stripHtmlToText(html);
+      const r = await fetchPublic(check.normalizedUrl, { timeoutMs: 12_000 });
+      if (r.status !== 200) return res.status(502).json({ error: `Failed to fetch URL (HTTP ${r.status}).` });
+      const extracted = stripHtmlToText(r.body);
       if (extracted.text.length < 30) return res.status(400).json({ error: 'Page contained too little readable text.' });
       const id = `kb-${crypto.randomBytes(6).toString('hex')}`;
       const title = String(b.title || extracted.title).slice(0, 140);
