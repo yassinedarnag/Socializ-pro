@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
+  activityEvents,
   businessTransactions,
   clients,
   customerBrandKits,
@@ -57,6 +58,8 @@ import { isPlatformStaffRole } from '../config/features.ts';
 import { HttpError, type RequestWithMeta } from '../middleware/security.ts';
 import { buildLinkedInAuthUrl, encryptToken, exchangeLinkedInCode, isValidState } from '../services/linkedin.ts';
 import { newId, recordActivity } from '../services/businessIntelligenceService.ts';
+import { captureFormLead } from '../services/websiteService.ts';
+import { campaignKey, normalizeChannel } from '../utils/attribution.ts';
 import { roleCan } from '../config/customerRoles.ts';
 import { getSeats } from '../services/teamService.ts';
 import { requirePaidWs, requireWs, sendError, type RouteHelpers } from './workspaceGuards.ts';
@@ -140,37 +143,9 @@ export function registerPublicLeadCaptureRoutes(
         return res.status(201).json({ ok: true });
       }
 
-      const { name, email, phone, message, source, utmCampaign } = validated.data;
-      const noteParts = [
-        utmCampaign ? `Campaign: ${utmCampaign}` : '',
-        message ? message : '',
-      ].filter(Boolean);
-
-      const id = `cli-${crypto.randomUUID().slice(0, 10)}`;
-      await db.insert(clients).values({
-        id,
-        workspaceId,
-        code: `WEB-${Math.floor(1000 + Math.random() * 9000)}`,
-        name,
-        contactName: name,
-        email,
-        phone,
-        leadSource: source,
-        monthlyValueUsd: 0,
-        status: 'prospect',
-        pipelineStage: 'new_lead',
-        nextAction: 'Follow up within 24h',
-        notes: noteParts.join(' · ').slice(0, 800),
-      });
-      await recordWorkspaceUsageDelta(workspaceId, { leadsCaptured: 1 });
-      broadcastWorkspaceEvent({
-        type: 'lead_captured',
-        workspaceId,
-        entityId: id,
-        summary: `New web lead from ${source}: ${name}`,
-      });
-
-      return res.status(201).json({ ok: true, id });
+      const { source, utmCampaign, ...person } = validated.data;
+      await captureFormLead(workspaceId, person, { kind: 'form', channel: normalizeChannel(source), campaign: campaignKey(utmCampaign) });
+      return res.status(201).json({ ok: true });
     } catch {
       return res.status(500).json({ error: 'Could not submit your request. Please try again.' });
     }
@@ -1077,6 +1052,8 @@ export function registerSaasRoutes(
       .where(and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId)))
       .returning();
     if (!deleted) return res.status(404).json({ error: 'Lead not found.' });
+    // Messages they sent later are kept in the history; those are personal, so they go too.
+    await db.delete(activityEvents).where(and(eq(activityEvents.workspaceId, workspaceId), eq(activityEvents.entityId, deleted.id), eq(activityEvents.type, 'lead.returned')));
     await helpers.writeAudit(workspaceId, req, 'customer.lead_deleted', 'client', deleted.id, `Deleted the lead ${deleted.name}.`);
     broadcastWorkspaceEvent({
       type: 'lead_deleted',

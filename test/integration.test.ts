@@ -130,6 +130,7 @@ before(async () => {
       LINKEDIN_CLIENT_SECRET: 'li-secret',
       SOCIAL_TOKEN_KEY: crypto.randomBytes(32).toString('base64'),
       GEMINI_API_KEY: '',
+      TRUST_PROXY_HOPS: '1',
       PUBLISH_INTERVAL_SECONDS: '1',
       HEALTH_INTERVAL_SECONDS: '1',
     },
@@ -706,4 +707,143 @@ test('usage: real counts, history, fitting plan and a planned cancellation', { s
   stripeSubs.get('sub_cancel').cancel_at_period_end = false;
   await stripeEvent('customer.subscription.updated', { id: 'sub_cancel' });
   assert.ok(!(await get()).notices.some((n: any) => n.text.includes('cancelled')));
+});
+
+test('landing page: draft, publish, visit, request, sale, attribution and journey', { skip }, async () => {
+  const u = earlyAccount;
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) =>
+    call(method, body ? path : `${path}${path.includes('?') ? '&' : '?'}workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const month = new Date().toISOString().slice(0, 7);
+  const today = new Date().toISOString().slice(0, 10);
+
+  // Without AI the first version uses the customer's own words, and makes no promises for them.
+  const draft = (await api('POST', '/api/customer/pages/draft', { offer: 'Free garden check' })).body;
+  assert.deepEqual([draft.source, draft.content.headline, draft.content.benefits, draft.content.quote], ['template', 'Free garden check', [], '']);
+  const content = { ...draft.content, benefits: ['<script>alert(1)</script>'], quote: '"><img src=x onerror=alert(1)>', quoteName: 'Ann', privacyUrl: 'https://example.com/privacy' };
+  assert.equal((await api('POST', '/api/customer/pages', { name: 'x', content: { ...content, privacyUrl: 'javascript:alert(1)' } })).status, 400);
+  const page = (await api('POST', '/api/customer/pages', { name: 'Garden Check!', content })).body.page;
+  assert.match(page.slug, /^garden-check-[a-f0-9]{8}$/);
+
+  // Offline until published; and only the version that was looked at can be published.
+  const open = (query = '', init: RequestInit = {}) => fetch(`${BASE}/p/${page.slug}${query}`, { redirect: 'manual', ...init });
+  assert.equal((await open()).status, 404);
+  assert.equal((await api('PUT', `/api/customer/pages/${page.id}`, { name: 'Garden Check', content, version: 1 })).status, 200);
+  assert.equal((await api('PUT', `/api/customer/pages/${page.id}`, { name: 'Late', content, version: 1 })).status, 409);
+  assert.equal((await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 1 })).status, 409);
+  assert.equal((await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 2 })).status, 200);
+  assert.equal((await call('POST', `/api/customer/pages/${page.id}/publish`, { token: other.token, body: { workspaceId: other.ws, version: 2 } })).status, 404);
+  await api('PUT', `/api/customer/pages/${page.id}`, { name: 'Garden Check', content: { ...content, headline: 'Not public yet' }, version: 2 });
+
+  const live = await open('?utm_source=ig&utm_campaign="><b>');
+  const html = await live.text();
+  assert.equal(live.status, 200);
+  assert.ok(html.includes('Free garden check') && !html.includes('Not public yet'));
+  assert.ok(!html.includes('<script>alert') && !html.includes('<img') && !html.includes('"><b>'), 'typed text never becomes code');
+  assert.match(live.headers.get('content-security-policy')!, /default-src 'none'.*script-src 'nonce-/);
+  assert.equal(live.headers.get('set-cookie'), null);
+
+  const post = await createPost(u, 'LinkedIn', { topic: undefined, caption: 'Come to our garden day' });
+  const visitId = () => `vis-${crypto.randomBytes(12).toString('hex')}`;
+  const view = (id: string, query: string, extra: { referrer?: string; ua?: string; ip?: string } = {}) =>
+    call('POST', '/api/public/visits', { headers: { 'User-Agent': extra.ua ?? 'Mozilla/5.0', 'X-Forwarded-For': extra.ip ?? '10.0.0.1' }, body: { slug: page.slug, visitId: id, query, referrer: extra.referrer ?? '' } });
+  const submit = (fields: Record<string, string>, ip = '10.0.0.2') =>
+    open('', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Forwarded-For': ip }, body: new URLSearchParams(fields).toString() });
+  const mail = (n: string) => `${n}-${run}@example.com`;
+
+  // Two views of one visit count once, bots not at all, and an address from the page itself is no source.
+  const mia = visitId();
+  const fromPost = `?post=${post.id}`;
+  await Promise.all([view(mia, fromPost), view(mia, fromPost)]);
+  await view(visitId(), '', { referrer: 'https://www.google.com/' });
+  await view(visitId(), '', { ua: 'Googlebot/2.1' });
+
+  // A wrong entry keeps what was typed. A double click makes one lead. The bot trap makes none.
+  const bad = await submit({ name: 'Mia "M"', email: 'nope', visitId: mia, query: fromPost });
+  assert.equal(bad.status, 400);
+  assert.ok((await bad.text()).includes('Mia &#34;M&#34;'));
+  const form = { name: 'Mia', email: mail('mia'), message: 'Please call', visitId: mia, query: fromPost };
+  const sent = await Promise.all([submit(form), submit(form)]);
+  assert.deepEqual(sent.map((r) => [r.status, r.headers.get('location')]), [[303, `/p/${page.slug}?sent=1`], [303, `/p/${page.slug}?sent=1`]]);
+  await submit({ ...form, name: 'Robot', email: mail('robot'), visitId: visitId(), website: 'spam' });
+  const thanks = await (await open('?sent=1')).text();
+  assert.ok(thanks.includes('We received your request') && !thanks.includes('<form'));
+
+  // She comes back through a campaign, without scripts, writing her email differently: still one lead.
+  await submit({ name: 'Mia', email: mail('mia').toUpperCase(), message: 'Any news?', visitId: visitId(), query: '?utm_source=facebook&utm_medium=cpc&utm_campaign=Spring%20Sale' });
+  const leads = (await pool.query('SELECT id, lead_source, next_action FROM clients WHERE workspace_id = $1 AND lower(email) = $2', [u.ws, mail('mia')])).rows;
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].lead_source, 'LinkedIn');
+  assert.match(leads[0].next_action, /Wrote again/);
+
+  // The general lead form is tracked the same way, but never counted as a page visit.
+  assert.equal((await call('POST', `/api/public/lead-form/${u.ws}`, { body: { name: 'Lou', email: mail('lou'), source: 'ig', utmCampaign: 'Spring Sale' } })).status, 201);
+
+  // Mia buys, and the spend for the campaign is logged under its normal name.
+  const miaId = leads[0].id;
+  await api('PATCH', `/api/customer/leads/${miaId}`, { pipelineStage: 'qualified' });
+  assert.equal((await api('POST', `/api/customer/leads/${miaId}/convert-to-revenue`, { revenueUsd: 300 })).status, 200);
+  await api('POST', '/api/customer/transactions', { amountUsd: 50, occurredOn: today });
+  const logged = await api('POST', '/api/customer/roi', { platform: 'Facebook', campaignName: 'Spring Sale', periodYm: month, adSpendUsd: 100, leads: 0 });
+  assert.ok(logged.status < 300, JSON.stringify(logged.body));
+
+  const journeys = async (model: string) => (await api('GET', `/api/customer/journeys?period=${month}&model=${model}`)).body;
+  const row = (rows: any[], key: string) => rows.find((r) => r.key === key);
+  const first = await journeys('first');
+  assert.deepEqual(first.attribution.totals, { records: 2, revenueUsd: 350, trackedUsd: 300, reportedUsd: 0, unlinkedUsd: 50 });
+  assert.deepEqual(row(first.attribution.channels, 'LinkedIn'), { key: 'LinkedIn', visits: 1, leads: 1, revenueUsd: 300 });
+  assert.equal(row(first.attribution.channels, 'Google').visits, 1);
+  assert.deepEqual(row(first.attribution.posts, post.id), { key: post.id, visits: 1, leads: 1, revenueUsd: 300, label: 'LinkedIn: Come to our garden day' });
+  assert.deepEqual(row(first.attribution.campaigns, 'spring-sale'), { key: 'spring-sale', visits: 1, leads: 1, revenueUsd: 0, spendUsd: 100, costPerLeadUsd: 100, returnOnSpend: 0 });
+  assert.equal(row((await journeys('last')).attribution.campaigns, 'spring-sale').returnOnSpend, 3);
+  assert.equal(row((await journeys('even')).attribution.channels, 'LinkedIn').revenueUsd, 150);
+  assert.deepEqual(first.pageVisits, { visits: 3, requests: 2 });
+  assert.equal((await api('GET', `/api/customer/journeys?period=${month}`, undefined, other.token)).status, 200, 'the stranger joined this team earlier');
+  assert.equal((await call('GET', `/api/customer/leads/${miaId}/journey?workspaceId=${other.ws}`, { token: other.token })).status, 404);
+
+  const story = (await api('GET', `/api/customer/leads/${miaId}/journey`)).body.timeline;
+  assert.deepEqual(story.map((t: any) => t.title).sort(), ['Moved to Qualified', 'Moved to Won', 'Sale of $300', 'Sent the form on "Garden Check"', 'Sent the form on "Garden Check"', 'Wrote again']);
+  assert.equal(story[0].detail, 'Came from LinkedIn, your post "Come to our garden day"');
+  assert.equal(story.at(-1).title, 'Sale of $300');
+  assert.ok(first.journey.steps[0].count >= first.journey.steps[4].count && first.journey.steps[5].count >= 1);
+
+  // 30 visits without a request become a suggestion, and an accepted one becomes an action for a goal.
+  const second = (await api('POST', '/api/customer/pages', { name: 'Quiet page', content })).body.page;
+  await api('POST', `/api/customer/pages/${second.id}/publish`, { version: 1 });
+  await pool.query(`INSERT INTO web_visits (id, workspace_id, kind, page_id, channel) SELECT 'vis-' || $1 || g, $2, 'page', $3, 'Direct' FROM generate_series(1, 30) g`, [run, u.ws, second.id]);
+  const key = `page:no-requests:${second.id}`;
+  const list = (await api('GET', '/api/customer/pages')).body;
+  assert.ok(list.suggestions.some((s: any) => s.key === key));
+  assert.deepEqual([row(list.pages.map((p: any) => ({ ...p, key: p.id })), page.id).visits, list.pages.length], [3, 2]);
+  const action = await api('POST', '/api/customer/actions', { period: month, findingKey: key, status: 'open' });
+  assert.deepEqual([action.status, action.body.action?.sourceModule, action.body.action?.goalMetric], [201, 'page', 'new_leads']);
+  assert.ok(!(await api('GET', '/api/customer/pages')).body.suggestions.some((s: any) => s.key === key));
+
+  // Editors may write pages, but not put them online, take them offline or delete live ones.
+  await pool.query(`UPDATE workspace_members SET role = 'editor' WHERE workspace_id = $1 AND uid = $2`, [u.ws, other.uid]);
+  const editor = (method: string, path: string, body?: object) => api(method, path, body, other.token);
+  assert.equal((await editor('PUT', `/api/customer/pages/${second.id}`, { name: 'Quiet page', content, version: 1 })).status, 200);
+  assert.equal((await editor('POST', `/api/customer/pages/${second.id}/publish`, { version: 2 })).status, 403);
+  assert.equal((await editor('POST', `/api/customer/pages/${second.id}/unpublish`, {})).status, 403);
+  assert.equal((await editor('DELETE', `/api/customer/pages/${second.id}`)).status, 403);
+
+  // One busy visitor is slowed down; others are not.
+  const busy = await Promise.all(Array.from({ length: 25 }, () => submit({ name: '' }, '10.0.0.9')));
+  assert.equal(busy.filter((r) => r.status === 429).length, 5);
+  assert.equal((await submit({ name: '' }, '10.0.0.10')).status, 400);
+
+  // Offline when the plan ends, or when the customer says so. Deleting a page keeps its leads.
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'canceled' WHERE workspace_id = $1`, [u.ws]);
+  assert.equal((await open()).status, 404);
+  assert.equal((await submit({ name: 'Late', email: mail('late') })).status, 404);
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'active' WHERE workspace_id = $1`, [u.ws]);
+  assert.equal((await open()).status, 200);
+  assert.equal((await api('POST', `/api/customer/pages/${page.id}/unpublish`, {})).status, 200);
+  assert.equal((await open()).status, 404);
+  assert.equal((await api('DELETE', `/api/customer/pages/${page.id}`)).status, 200);
+  assert.equal(row((await journeys('first')).attribution.channels, 'LinkedIn').revenueUsd, 300);
+
+  // Deleting the lead also deletes what she wrote.
+  assert.equal((await api('DELETE', `/api/customer/leads/${miaId}`)).status, 200);
+  assert.equal((await pool.query(`SELECT 1 FROM activity_events WHERE entity_id = $1 AND type = 'lead.returned'`, [miaId])).rowCount, 0);
 });

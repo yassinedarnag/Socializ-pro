@@ -15,15 +15,15 @@ Status words used here:
 | 16 | Growth Opportunity Radar | **Complete (AI wording not tested live)** | 6 kinds of opportunity, message drafts, actions with later results |
 | 14 | Customer Collaboration | **Complete (no email sending)** | Invitation links, 5 roles, post comments, sending posts back, activity history |
 | 15 | Subscription & Usage | Built, not tested live | 12-month usage, limits, warnings, best-fitting plan, results, seats. Needs one test with real Stripe |
+| 1 | Website & Conversion Studio | **Complete (AI text not tested live)** | Landing pages with form, preview, publish approval, visits and requests, advice. No own domain, no images |
+| 9 | Marketing Attribution | **Complete for landing pages and forms** | Visits, leads and sales by channel, campaign and post; 3 ways to credit a sale; cost per lead. No ad accounts, no tracking on other websites |
+| 10 | Customer Journey Mapping | **Complete (first version)** | How far each month's leads got, time per step, the story of each customer |
 | 8 | Brand & Creative Studio | Partial | Brand kit, post studio, carousel export, storyboards. No asset library |
 | 5 | Competitor Intelligence | Partial | One-off page analysis. Nothing is saved or tracked |
-| 9 | Marketing Attribution | Partial | UTM links, lead source, sales by source. No website tracking |
 | 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
 | 17 | What-If Simulator | Not started | – |
 | 7 | Loyalty & Retention | Not started | – |
-| 10 | Customer Journey Mapping | Not started | Lead stage changes are now recorded |
 | 12 | Experimentation | Not started | – |
-| 1 | Website & Conversion Studio | Not started | Public lead form only |
 | 2 | SEO & Organic Growth | Not started | – |
 | 3 | Email, SMS, WhatsApp | Not started | AI drafts follow-up text; nothing is sent |
 | 4 | Reputation & Reviews | Not started | – |
@@ -48,6 +48,8 @@ signed webhooks.
 | Only the owner could sign in, and a page refresh signed people out | No teamwork, daily annoyance | Invitations and roles; a protected cookie restores the session |
 | Usage was read, added up, then saved | Requests at the same moment were lost | The database adds them up; one row per month is enforced |
 | The start-up call sent customers the whole workspace record, which the portal never used | Needless exposure | Customers get only their name and workspace list |
+| Someone who sent the form twice became two leads | Double counting, broken history | One lead per email address; the new message is in their story |
+| Behind a proxy, all visitors shared one rate limit | Public pages would stop working when busy | `TRUST_PROXY_HOPS` setting |
 
 **Still open**
 - Invitations are links the customer sends. Sending them for the customer needs an email sender.
@@ -86,8 +88,8 @@ Business intelligence layer (done)
 ├── 14 Collaboration (sign-in and roles, done) ── shared permissions for everything else
 ├── Contact consent and job queue
 │   └── 3 Email / SMS / WhatsApp ── 7 Loyalty ── 4 Review requests
-├── Website event tracking
-│   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping ── 12 Experiments
+├── Visit tracking (done)
+│   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping (done) ── 12 Experiments
 ├── 2 SEO (site checks, then Search Console)
 ├── 5 Competitors (saved history)
 ├── 6 E-commerce (shop connection) ── feeds real sales into the layer
@@ -101,7 +103,7 @@ Business intelligence layer (done)
 | 1 (done) | Layer, 18 | Everything reads from it | – |
 | 2 (done) | 13, 16 | Existing data only, no outside accounts | – |
 | 3 (done) | 14, 15 | Real team access before more modules multiply the permission work | Stripe test; email sender (optional) |
-| 4 | 1, 9, 10 | Website events make attribution and journeys real | Domain for hosted pages |
+| 4 (done) | 1, 9, 10 | Visits make attribution and journeys real | – |
 | 5 | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Email, SMS and WhatsApp accounts |
 | 6 | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
@@ -115,6 +117,8 @@ Business intelligence layer (done)
 
 **Added in step 3:** `post_comments`, invitation keys on `workspace_members`, `workspace_subscriptions.cancels_on`, and one
 usage row per workspace and month.
+
+**Added in step 4:** `landing_pages`, `web_visits`.
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -132,6 +136,13 @@ usage row per workspace and month.
 | `GET`, `POST /posts/:id/comments` | Discuss a post, or send it back |
 | `GET /activity` | Who did what |
 | `GET /usage` | Usage, history, warnings, fitting plan, results |
+| `GET /pages`, `POST /pages`, `PUT /pages/:id`, `DELETE /pages/:id` | Landing pages with this month's visits and requests |
+| `POST /pages/draft`, `POST /pages/preview` | First version of a page; what visitors would see |
+| `POST /pages/:id/publish`, `POST /pages/:id/unpublish` | Put a page online or take it offline |
+| `GET /journeys?period=YYYY-MM&model=first\|last\|even` | Attribution and journey map |
+| `GET /leads/:id/journey` | The story of one customer |
+
+Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter).
 
 Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a new account), `POST /restore`.
 
@@ -139,7 +150,7 @@ Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a 
 
 | Modules | New records |
 | --- | --- |
-| 1, 9, 10, 12 | `pages`, `web_events`, `touchpoints`, `experiments`, `experiment_assignments` |
+| 12 | `experiments`, `experiment_assignments` |
 | 3, 4, 7 | `contact_consents`, `segments`, `messages`, `message_events`, `reviews`, `loyalty_accounts` |
 | 6 | `shop_connections`, `products`, `orders` (orders create `business_transactions`) |
 | 2, 5, 8 | `site_audits`, `search_metrics`, `competitors`, `competitor_snapshots`, `brand_assets` |
@@ -173,6 +184,17 @@ A module is **Complete** only when all of these are true:
 
 **Modules 13, 16 and 18:** 1–5 pass. For 6, they were tested with AI switched off, where the text is built from records or
 a template. Try each once with a real AI key.
+
+**Modules 1, 9 and 10:** 1–5 pass. They serve "new leads", "new customers" and "revenue". For 6, only the AI page text
+uses an outside service, and it was tested with AI switched off.
+
+**Module 1 rules:** visitors see only the published version. Everything typed is shown as text, never run as code. AI
+does not write customer quotes, and text with a number the customer never gave is refused. Pages go offline when the
+trial or plan ends.
+**Module 9 rules:** no cookies, IP addresses or device ids are stored, so a visit is a page view, not a person. A visit is
+tied to a lead only when that person sends a form. Only contacts before a sale can get credit for it. Sales with a
+recorded visit, with only a typed-in source, and with no lead are always shown apart.
+**Module 10 rules:** leads are followed by the month they arrived. A skipped step counts as passed. Advice needs 5 leads.
 
 **Module 14:** 1–5 pass, and it uses no outside service. It serves the "posts published" goal: comments and approvals move
 posts to publishing. **Module 15:** 1–5 pass, tested with a fake Stripe server. It shows the month's results and goals next

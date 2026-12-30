@@ -1,3 +1,4 @@
+import type { PageContent } from '../utils/landingPage.ts';
 import { sql } from 'drizzle-orm';
 import {
   boolean,
@@ -1309,4 +1310,47 @@ export const postComments = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('post_comments_post').on(t.postId, t.createdAt)],
+);
+
+// 55. Landing pages. `draft` is being edited; `live` is what visitors see, or null when offline.
+export const landingPages = pgTable(
+  'landing_pages',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    slug: text('slug').notNull(), // public address: /p/<slug>
+    name: text('name').notNull(),
+    draft: jsonb('draft').$type<PageContent>().notNull(),
+    live: jsonb('live').$type<PageContent>(),
+    version: integer('version').notNull().default(1), // goes up with every save
+    liveVersion: integer('live_version'),
+    publishedAt: timestamp('published_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('landing_pages_slug').on(t.slug), index('landing_pages_workspace').on(t.workspaceId)],
+);
+
+// 56. One row per page view. Holds no IP address, cookie or device id. It is tied to a person only
+// when they send the form themselves.
+export const webVisits = pgTable(
+  'web_visits',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    kind: text('kind').notNull(), // page (landing page view) | form (sent the general lead form; its views are not counted)
+    pageId: text('page_id').references(() => landingPages.id, { onDelete: 'set null' }),
+    postId: text('post_id').references(() => posts.id, { onDelete: 'set null' }),
+    clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    channel: text('channel').notNull(),
+    medium: text('medium').notNull().default(''),
+    campaign: text('campaign').notNull().default(''),
+    submittedAt: timestamp('submitted_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('web_visits_period').on(t.workspaceId, t.createdAt), index('web_visits_client').on(t.clientId)],
 );

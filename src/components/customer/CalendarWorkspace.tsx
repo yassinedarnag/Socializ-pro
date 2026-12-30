@@ -16,6 +16,7 @@ import {
   computePostStatusSummary,
 } from '../../utils/customerWorkspaceEngine.ts';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
+import { PageLinkPicker } from './PageLinkPicker.tsx';
 import { PostDiscussion } from './PostDiscussion.tsx';
 import { buildCsv } from '../../utils/importExport.ts';
 import { scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
@@ -566,6 +567,10 @@ export function CalendarWorkspace({
                 </div>
                 <textarea rows={5} required value={editCaption} onChange={(e) => setEditCaption(e.target.value)} className={inputCls} />
               </div>
+
+              {mayWrite && editStatus !== 'published' && (
+                <PageLinkPicker workspaceId={workspaceId} postId={editing.id} caption={editCaption} apiCall={apiCall} onAdd={(url) => setEditCaption((c) => `${c.trimEnd()}\n\n${url}`)} />
+              )}
 
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Hashtags</label>

@@ -45,11 +45,17 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Generate a post with AI and check the text is really AI-written (it falls back to a template if AI fails).
 - [ ] Connect LinkedIn, approve the post from the approval link, publish it, open it on LinkedIn, then delete it there.
 - [ ] Cancel from "Manage card, invoices or cancel". Plan & Usage shows the end date, and new posts are blocked after it.
+- [ ] Publish a landing page, open it on your phone, send the form, and find yourself in Leads Inbox and Sources & Journeys.
 - [ ] Invite a second person as editor and open the link in another browser. They can write, but not approve.
 - [ ] Switch Stripe to live keys, make one real payment with your own card, and refund it.
 
 ## 6. Before taking money
 
+- [ ] `TRUST_PROXY_HOPS` is set (1 on Cloud Run and most hosts). Without it, all visitors share one limit and landing
+      page forms can stop working when busy.
+- [ ] You check from time to time what customers publish under your address, because they use your
+      domain. There is no button for this yet. To take a workspace's public pages offline:
+      `UPDATE workspaces SET status = 'suspended' WHERE id = '...';`
 - [ ] Terms, privacy policy, refund rule and a support address are published.
 - [ ] Database backups run, and you have restored one.
 - [ ] Look for plans that were changed for free before payments existed:

@@ -1,3 +1,4 @@
+import { campaignKey } from './attribution.ts';
 import { validatePublicWebsiteUrl } from './saasGrowthEngine.ts';
 
 export type SocialChannel = 'Instagram' | 'LinkedIn' | 'TikTok' | 'X' | 'Facebook' | 'YouTube';
@@ -254,7 +255,7 @@ export function buildUtmAttributionLinks(input: {
   const checked = validatePublicWebsiteUrl(input.baseUrl);
   if (!checked.ok) return checked;
 
-  const campaign = slugify(input.campaignName, 'launch-campaign');
+  const campaign = campaignKey(input.campaignName) || 'launch-campaign';
   const content = input.contentLabel ? slugify(input.contentLabel, '') : '';
 
   const channels: Array<{ channel: string; source: string; medium: string }> = [

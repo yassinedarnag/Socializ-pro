@@ -12,6 +12,7 @@ import {
   healthLimits,
   posts,
   socialConnections,
+  webVisits,
 } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { HttpError } from '../middleware/security.ts';
@@ -91,18 +92,19 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
 
 /** Where the numbers come from, and what is not connected. */
 async function listDataSources(workspaceId: string) {
-  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts) => {
+  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits) => {
     const [row] = await db
       .select({ n: sql<number>`count(*)::int`, at: sql<string | null>`max(${table.createdAt})` })
       .from(table)
       .where(eq(table.workspaceId, workspaceId));
     return row;
   };
-  const [tx, leads, campaigns, content, linkedin] = await Promise.all([
+  const [tx, leads, campaigns, content, visits, linkedin] = await Promise.all([
     last(businessTransactions),
     last(clients),
     last(customerCampaignMetrics),
     last(posts),
+    last(webVisits),
     db
       .select({ expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
@@ -126,7 +128,8 @@ async function listDataSources(workspaceId: string) {
     linkedinLive
       ? { key: 'linkedin', label: 'LinkedIn publishing', status: 'in_use' as const, records: 0, lastRecordOn: null, how: 'Publishes posts. Does not read likes or views.' }
       : missing('linkedin', 'LinkedIn publishing', 'Connect it in the Content Calendar'),
-    missing('website', 'Website analytics', 'No integration yet'),
+    own('visits', 'Landing page visits and forms', visits, 'Counted on your landing pages, without cookies'),
+    missing('website', 'Your own website', 'No integration yet. Link it to a landing page to see those visits'),
     missing('ads', 'Ad platforms (Meta, Google)', 'No integration yet'),
     missing('shop', 'Online shop', 'No integration yet'),
   ];

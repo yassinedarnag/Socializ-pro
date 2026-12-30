@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Palette,
+  PanelsTopLeft,
+  Route,
   PenTool,
   Calendar,
   ClipboardList,
@@ -31,6 +33,8 @@ import {
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
 import { UsagePanel } from './UsagePanel.tsx';
+import { JourneyWorkspace } from './JourneyWorkspace.tsx';
+import { LandingPagesWorkspace } from './LandingPagesWorkspace.tsx';
 import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
 import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
 import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
@@ -42,7 +46,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'leads' | 'roi' | 'health' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -152,7 +156,9 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'studio', label: 'Post & Ad Studio', icon: PenTool },
   { id: 'creative', label: 'Creative & Offer Lab', icon: Layers },
   { id: 'calendar', label: 'Content Calendar', icon: Calendar },
+  { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
   { id: 'leads', label: 'Leads Inbox', icon: Users },
+  { id: 'journey', label: 'Sources & Journeys', icon: Route },
   { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
   { id: 'health', label: 'Health & Opportunities', icon: HeartPulse },
   { id: 'review', label: 'Business Review', icon: ClipboardList },
@@ -166,6 +172,7 @@ const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission>> = {
   studio: 'content',
   creative: 'content',
   calendar: 'content',
+  pages: 'content',
   leads: 'leads',
   roi: 'results',
   health: 'results',
@@ -1417,6 +1424,22 @@ export function CustomerPortal({
               )}
 
               {/* TAB 6: Campaigns & ROI Profit Center */}
+              {tab === 'pages' && (
+                <LandingPagesWorkspace
+                  workspaceId={workspaceId}
+                  role={role}
+                  liveRefreshTick={liveRefreshTick}
+                  apiCall={apiCall}
+                  notify={notify}
+                  onCopy={copyCaption}
+                  onOpenSection={setTab}
+                />
+              )}
+
+              {tab === 'journey' && (
+                <JourneyWorkspace workspaceId={workspaceId} role={role} leads={overview.leads} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />
+              )}
+
               {tab === 'roi' && (
                 <RoiAnalyticsWorkspace
                   workspaceId={workspaceId}

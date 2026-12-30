@@ -15,6 +15,7 @@ import {
   requirePeriod,
 } from '../services/businessIntelligenceService.ts';
 import { explainHealth, getBusinessHealth, getRadar } from '../services/businessHealthService.ts';
+import { getWebsiteFindings, isWebsiteFinding } from '../services/websiteService.ts';
 import { GOAL_METRICS, isValidPastDate } from '../utils/businessIntelligence.ts';
 import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
 
@@ -113,6 +114,9 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
       if (fromRadar) {
         const o = (await getRadar(workspaceId)).opportunities.find((x) => x.key === findingKey);
         if (o) finding = { ...o, detail: o.evidence };
+      } else if (isWebsiteFinding(findingKey)) {
+        const f = (await getWebsiteFindings(workspaceId)).find((x) => x.key === findingKey);
+        if (f) finding = { ...f, clientId: null };
       } else {
         const f = (await computeBusinessFacts(workspaceId, period)).findings.find((x) => x.key === findingKey);
         if (f) finding = { ...f, clientId: null };
@@ -123,7 +127,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
         .values({
           id: newId('act'),
           workspaceId,
-          sourceModule: fromRadar ? 'opportunity_radar' : 'business_review',
+          sourceModule: fromRadar ? 'opportunity_radar' : isWebsiteFinding(findingKey) ? findingKey.split(':')[0] : 'business_review',
           findingKey,
           goalMetric: finding.goalMetric,
           periodYm: period.ym,

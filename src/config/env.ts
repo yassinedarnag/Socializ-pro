@@ -31,6 +31,8 @@ export interface ServerConfig {
   jsonBodyLimit: string;
   sessionTtlMs: number;
   rateLimitWindowMs: number;
+  /** How many reverse proxies stand in front of the server (0 = none). */
+  trustedProxyHops: number;
   schedulerIntervalMs: number;
   shutdownTimeoutMs: number;
   db: {
@@ -119,6 +121,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     jsonBodyLimit: '16mb',
     sessionTtlMs: parsePositiveInt(env.SESSION_TTL_HOURS, 24, 1, 720) * 60 * 60 * 1000,
     rateLimitWindowMs: 60_000,
+    trustedProxyHops: parsePositiveInt(env.TRUST_PROXY_HOPS, 0, 0, 5),
     schedulerIntervalMs: parsePositiveInt(env.SCHEDULER_INTERVAL_SEC, 60, 15, 3600) * 1000,
     shutdownTimeoutMs: 10_000,
     db: {

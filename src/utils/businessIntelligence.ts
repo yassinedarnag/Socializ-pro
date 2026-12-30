@@ -265,7 +265,7 @@ export function computeContributions(records: BusinessRecords, period: Reporting
 }
 
 /** Pages a suggestion can lead to. */
-export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review';
+export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review' | 'pages' | 'journey';
 
 export interface Finding {
   key: string;

@@ -115,6 +115,7 @@ import {
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerPublicPageRoutes, registerWebsiteRoutes } from './src/routes/websiteRoutes.ts';
 import { registerAccountRoutes } from './src/routes/accountRoutes.ts';
 import { listCustomerWorkspaces } from './src/services/teamService.ts';
 import { registerGrowthRoutes } from './src/routes/growthRoutes.ts';
@@ -265,6 +266,8 @@ async function releaseApprovedEntity(approval: typeof approvals.$inferSelect) {
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  // Behind a proxy, every visitor seems to come from the proxy and would share one rate limit.
+  if (config.trustedProxyHops > 0) app.set('trust proxy', config.trustedProxyHops);
   app.use(express.json({ limit: config.jsonBodyLimit, verify: captureRawBody }));
 
   // Iframe-safe HTTP security headers, request correlation ID, and server timing
@@ -314,6 +317,9 @@ async function startServer() {
 
   // Public rate-limited client content approval board endpoints
   registerPublicApprovalBoardRoutes(app, applyRateLimit);
+
+  // Customers' public landing pages (/p/...) and their visit counter
+  registerPublicPageRoutes(app, applyRateLimit);
 
   // Protect all remaining /api/* routes with local session or Firebase Auth verification and rate limits
   app.use('/api', requireAuth, enforceProductAccess);
@@ -4172,6 +4178,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerSaasRoutes(app, customerHelpers);
   registerGrowthRoutes(app, customerHelpers);
   registerAccountRoutes(app, customerHelpers);
+  registerWebsiteRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {
