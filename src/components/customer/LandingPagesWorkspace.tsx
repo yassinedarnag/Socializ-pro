@@ -6,6 +6,7 @@ import type { Finding, Section } from '../../utils/businessIntelligence.ts';
 import { checkPage, MAX_BENEFITS, type PageContent } from '../../utils/landingPage.ts';
 import { checkSearch, searchDescription, searchTitle } from '../../utils/seo.ts';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import { PicturePicker } from './PicturePicker.tsx';
 import { SearchPreview } from './SearchPreview.tsx';
 import { SuggestionList } from './SuggestionList.tsx';
 
@@ -194,7 +195,7 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
 
   if (editor) {
     const set = (patch: Partial<PageContent>) => setEditor((cur) => cur && { ...cur, content: { ...cur.content, ...patch }, dirty: true });
-    const field = (label: string, key: 'headline' | 'subheadline' | 'details' | 'quote' | 'quoteName' | 'ctaLabel' | 'thanksText' | 'privacyUrl' | 'searchPhrase' | 'seoTitle' | 'seoDescription', max: number, rows = 1, placeholder = '') => (
+    const field = (label: string, key: 'headline' | 'subheadline' | 'details' | 'quote' | 'quoteName' | 'ctaLabel' | 'thanksText' | 'imageAlt' | 'privacyUrl' | 'searchPhrase' | 'seoTitle' | 'seoDescription', max: number, rows = 1, placeholder = '') => (
       <label className={`block ${mutedCls}`}>
         {label}
         {rows > 1 ? (
@@ -264,6 +265,8 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
                 className={`${inputCls} mt-1`}
               />
             </label>
+            <PicturePicker workspaceId={workspaceId} label="Picture" value={editor.content.imageId ?? null} apiCall={apiCall} onChange={(p) => set({ imageId: p?.id, imageAlt: p?.alt ?? '' })} />
+            {editor.content.imageId && field('What does the picture show?', 'imageAlt', 200, 1, 'Read aloud to people who cannot see it')}
             {field('More details', 'details', 2000, 4)}
             {field('Words from a real customer', 'quote', 400, 2, 'Only use real words, with permission')}
             {field('Name of that customer', 'quoteName', 80)}

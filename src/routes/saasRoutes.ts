@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
+  brandAssets,
   activityEvents,
   businessTransactions,
   clients,
@@ -35,6 +36,7 @@ import {
   recordWorkspaceUsageDelta,
   scanWebsiteForBrandKit,
 } from '../services/saasPlatformService.ts';
+import { requirePicture } from '../services/creativeService.ts';
 import { computeMarketingRoi } from '../utils/saasGrowthEngine.ts';
 import {
   buildDefaultAdVariations,
@@ -209,8 +211,11 @@ export function registerPublicApprovalBoardRoutes(
           hashtags: posts.hashtags,
           scheduledFor: posts.scheduledFor,
           status: posts.status,
+          imageId: posts.imageId,
+          imageAlt: brandAssets.alt,
         })
         .from(posts)
+        .leftJoin(brandAssets, eq(brandAssets.id, posts.imageId))
         .where(and(eq(posts.workspaceId, workspaceId), inArray(posts.status, ['draft', 'pending_review', 'scheduled'])))
         .orderBy(desc(posts.createdAt))
         .limit(40);
@@ -544,6 +549,8 @@ export function registerSaasRoutes(
       const topic = optionalString(b.topic, 'topic', { maxLen: 500 }) ?? '';
       const format = assertEnumValue(b.format, 'format', ['post', 'carousel', 'short_video', 'ad_copy', 'thread', 'story'], 'post');
       const useAi = b.useAi !== false && Boolean(topic);
+      const imageId = optionalString(b.imageId, 'imageId', { maxLen: 40 }) || null;
+      await requirePicture(workspaceId, imageId);
       const hasCredits = overview.quotas.aiCredits.remaining >= 4;
 
       let caption = optionalString(b.caption, 'caption', { maxLen: 2500 }) ?? '';
@@ -587,6 +594,7 @@ export function registerSaasRoutes(
           handle: `@${(overview.brandKit.businessName || overview.workspace.name).toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
           caption,
           hashtags,
+          imageId,
           status: 'draft', // always needs an explicit approval, even with a date
           scheduledFor: optionalString(b.scheduledFor, 'scheduledFor', { maxLen: 40 }) ?? '',
           publishMode: 'manual_draft',
@@ -890,6 +898,10 @@ export function registerSaasRoutes(
       if (b.status !== undefined) {
         patch.status = assertEnumValue(b.status, 'status', ['draft', 'pending_review', 'scheduled', 'published']);
       }
+      if (b.imageId !== undefined) {
+        patch.imageId = optionalString(b.imageId, 'imageId', { maxLen: 40 }) || null;
+        await requirePicture(workspaceId, patch.imageId as string | null);
+      }
       if (Object.keys(patch).length === 0) {
         return res.status(400).json({ error: 'No fields provided to update.' });
       }
@@ -904,9 +916,9 @@ export function registerSaasRoutes(
         if (patch.status !== existing.status) return res.status(403).json({ error: `Your role (${role}) cannot approve posts. Send it for review instead.` });
         delete patch.status; // the edit form repeats the current status: that is not a new approval
       }
-      // Approval covers the exact text and channel that was approved. For people who cannot
+      // Approval covers the exact text, picture and channel that was approved. For people who cannot
       // approve it covers the date as well, or they could move when it goes out.
-      const approvedFields = ['platform', 'caption', 'hashtags', ...(mayApprove ? [] : ['scheduledFor' as const])] as const;
+      const approvedFields = ['platform', 'caption', 'hashtags', 'imageId', ...(mayApprove ? [] : ['scheduledFor' as const])] as const;
       const contentChanged = approvedFields.some((f) => patch[f] !== undefined && patch[f] !== existing[f]);
       if (patch.status === 'scheduled') {
         if (contentChanged || !existing.approvedAt || existing.status !== 'scheduled') patch.approvedAt = new Date();

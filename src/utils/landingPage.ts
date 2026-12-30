@@ -1,4 +1,5 @@
 /** Landing pages: what a page contains, the advice on it, and the HTML visitors get. */
+import { PICTURE_ID_RE, pictureUrl } from './pictures.ts';
 import { renderPublicReviews, type PublicReviews } from './reviews.ts';
 
 export interface PageContent {
@@ -18,6 +19,9 @@ export interface PageContent {
   askNews?: boolean;
   /** Adds the reviews chosen in the Reviews section. Missing on pages from before reviews. */
   showReviews?: boolean;
+  /** A picture from the library, and what it shows. Missing on pages from before the library. */
+  imageId?: string;
+  imageAlt?: string;
   /** For search engines. Missing on pages from before the SEO section. */
   searchPhrase?: string;
   seoTitle?: string;
@@ -32,8 +36,8 @@ export const newsConsentText = (businessName: string) => `Yes, ${businessName} m
 /** Plain errors, because the browser uses this file too. The routes turn statusCode into a response. */
 const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
 
-const LIMITS = { headline: 120, subheadline: 240, details: 2000, quote: 400, quoteName: 80, ctaLabel: 40, thanksText: 240, searchPhrase: 80, seoTitle: 100, seoDescription: 300 } as const;
-const LIMIT_NAMES: Partial<Record<keyof typeof LIMITS, string>> = { ctaLabel: 'button text', searchPhrase: 'search phrase', seoTitle: 'title for search engines', seoDescription: 'description for search engines' };
+const LIMITS = { headline: 120, subheadline: 240, details: 2000, quote: 400, quoteName: 80, ctaLabel: 40, thanksText: 240, imageAlt: 200, searchPhrase: 80, seoTitle: 100, seoDescription: 300 } as const;
+const LIMIT_NAMES: Partial<Record<keyof typeof LIMITS, string>> = { ctaLabel: 'button text', imageAlt: 'description of the picture', searchPhrase: 'search phrase', seoTitle: 'title for search engines', seoDescription: 'description for search engines' };
 export const MAX_BENEFITS = 6;
 
 /** Accepts what the browser (or AI) sent and returns a complete, bounded page. */
@@ -62,6 +66,7 @@ export function parsePageContent(raw: unknown): PageContent {
     askMessage: r.askMessage === true,
     askNews: r.askNews === true,
     showReviews: r.showReviews === true,
+    ...(typeof r.imageId === 'string' && PICTURE_ID_RE.test(r.imageId) ? { imageId: r.imageId, imageAlt: text('imageAlt') } : {}),
     searchPhrase: text('searchPhrase'),
     seoTitle: text('seoTitle'),
     seoDescription: text('seoDescription'),
@@ -108,6 +113,7 @@ export function checkPage(c: PageContent): PageCheck[] {
     { key: 'benefits', ok: c.benefits.length >= 3, label: 'At least 3 benefits for the customer' },
     { key: 'cta', ok: c.ctaLabel.length > 0 && !/^(submit|send|click here|ok)$/i.test(c.ctaLabel), label: 'The button says what happens next, not just "Submit"' },
     { key: 'quote', ok: c.showReviews === true || (c.quote.length > 0 && c.quoteName.length > 0), label: 'Words from a real customer with their name, or your reviews' },
+    { key: 'picture', ok: Boolean(c.imageId && c.imageAlt), label: 'A picture of what you offer, with a description for people who cannot see it' },
     { key: 'privacy', ok: c.privacyUrl.length > 0, label: 'A link to your privacy policy, because the form collects personal details' },
   ];
 }
@@ -121,6 +127,12 @@ export function readableTextOn(hex: string): '#000000' | '#ffffff' {
     return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
+}
+
+interface PageImage {
+  id: string;
+  width: number;
+  height: number;
 }
 
 export interface PageView {
@@ -137,6 +149,8 @@ export interface PageView {
   countVisit: boolean;
   sent: boolean;
   reviews?: PublicReviews | null;
+  logo?: PageImage | null;
+  image?: PageImage | null;
   error?: string;
   values?: Partial<Record<'name' | 'email' | 'phone' | 'message' | 'news', string>>;
 }
@@ -145,6 +159,7 @@ export function renderLandingPage(c: PageContent, v: PageView): string {
   const color = /^#[0-9a-fA-F]{6}$/.test(v.color) ? v.color : '#f97316';
   const title = c.seoTitle || c.headline || v.businessName;
   const description = c.seoDescription || c.subheadline;
+  const img = (i: PageImage, alt: string, extra: string) => `<img src="${pictureUrl(i.id)}" alt="${esc(alt)}" width="${i.width}" height="${i.height}" ${extra}>`;
   const val = (k: 'name' | 'email' | 'phone' | 'message') => esc(v.values?.[k] ?? '');
   const form = v.sent
     ? `<div class="card" role="status"><h2>${esc(c.thanksText || 'Thank you. We received your request.')}</h2></div>`
@@ -170,11 +185,11 @@ ${c.askNews ? `<label class="tick"><input type="checkbox" name="news" value="yes
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(description)}">${v.sent || c.inSearch === false ? '<meta name="robots" content="noindex">' : ''}${v.url ? `<link rel="canonical" href="${esc(v.url)}"><meta property="og:url" content="${esc(v.url)}">` : ''}
-<meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:site_name" content="${esc(v.businessName)}">
+<meta property="og:type" content="website"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta property="og:site_name" content="${esc(v.businessName)}">${v.image && v.url ? `<meta property="og:image" content="${esc(new URL(pictureUrl(v.image.id), v.url).href)}">` : ''}
 <style nonce="${esc(v.nonce)}">
 *{box-sizing:border-box}body{margin:0;font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a;background:#f8fafc}
 main{max-width:1040px;margin:0 auto;padding:40px 20px;display:grid;gap:40px}@media(min-width:820px){main{grid-template-columns:1.2fr 1fr;align-items:start;padding-top:72px}}
-.brand{font-weight:600;border-left:4px solid ${color};padding-left:10px;margin:0 0 20px}h1{font-size:clamp(30px,5vw,46px);line-height:1.12;margin:0 0 14px;overflow-wrap:anywhere}
+.logo{display:block;width:auto;height:auto;max-width:220px;max-height:72px;margin:0 0 20px}.photo{display:block;width:100%;height:auto;max-height:460px;object-fit:cover;border-radius:16px;margin:0 0 24px}.brand{font-weight:600;border-left:4px solid ${color};padding-left:10px;margin:0 0 20px}h1{font-size:clamp(30px,5vw,46px);line-height:1.12;margin:0 0 14px;overflow-wrap:anywhere}
 .lead{font-size:19px;color:#475569;margin:0 0 24px}ul{padding-left:22px;margin:0 0 24px}li{margin:8px 0}li::marker{color:${color}}.details{white-space:pre-line}
 blockquote{margin:28px 0 0;padding:16px 20px;background:#fff;border-radius:12px;border:1px solid #e2e8f0}blockquote footer{margin-top:8px;color:#475569;font-size:15px}
 .reviews h2{font-size:22px;margin:36px 0 0}.reviews blockquote{margin-top:14px;overflow-wrap:anywhere;white-space:pre-line}
@@ -184,8 +199,8 @@ input:focus,textarea:focus,button:focus-visible{outline:3px solid ${color}66;out
 .tick{display:flex;gap:9px;align-items:flex-start;font-weight:400}.tick input{width:auto;margin:4px 0 0}
 .small{font-size:13px;color:#475569;margin:12px 0 0}.small a{color:inherit}.error{margin:0 0 14px;padding:10px 12px;border-radius:9px;background:#fef2f2;color:#991b1b;font-size:15px}.trap{position:absolute;left:-9999px;height:1px;width:1px}
 </style></head><body><main><section>
-<p class="brand">${esc(v.businessName)}</p><h1>${esc(c.headline)}</h1>${c.subheadline ? `<p class="lead">${esc(c.subheadline)}</p>` : ''}
-${c.benefits.length > 0 ? `<ul>${c.benefits.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${c.details ? `<p class="details">${esc(c.details)}</p>` : ''}
+${v.logo ? img(v.logo, v.businessName, 'class="logo"') : `<p class="brand">${esc(v.businessName)}</p>`}<h1>${esc(c.headline)}</h1>${c.subheadline ? `<p class="lead">${esc(c.subheadline)}</p>` : ''}
+${v.image ? img(v.image, c.imageAlt ?? '', 'class="photo"') : ''}${c.benefits.length > 0 ? `<ul>${c.benefits.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}${c.details ? `<p class="details">${esc(c.details)}</p>` : ''}
 ${c.quote ? `<blockquote>${esc(c.quote)}${c.quoteName ? `<footer>${esc(c.quoteName)}</footer>` : ''}</blockquote>` : ''}
 ${c.showReviews && v.reviews ? renderPublicReviews(v.reviews) : ''}</section>${form}</main>${script}</body></html>`;
 }

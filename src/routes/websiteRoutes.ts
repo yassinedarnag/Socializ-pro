@@ -23,6 +23,7 @@ import {
   resolvePost,
 } from '../services/websiteService.ts';
 import { listSearchPages, publicPageUrl } from '../services/seoService.ts';
+import { getPageImages, requirePicture } from '../services/creativeService.ts';
 import { getPublicReviews } from '../services/reviewService.ts';
 import { ATTRIBUTION_MODELS, parseVisitSource } from '../utils/attribution.ts';
 import { sanitizeLeadCaptureInput } from '../utils/customerWorkspaceEngine.ts';
@@ -35,7 +36,7 @@ const BOT_RE = /bot|crawl|spider|slurp|facebookexternalhit|preview/i;
 /** Pages visitors open without signing in. Plain HTML: fast, readable by search engines, works without scripts. */
 export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: string, max: number) => RequestHandler) {
   const send = async (res: Response, status: number, page: LivePage, slug: string, view: Partial<PageView>) => {
-    const reviews = page.content.showReviews ? await getPublicReviews(page.workspaceId) : null;
+    const [reviews, images] = await Promise.all([page.content.showReviews ? getPublicReviews(page.workspaceId) : null, getPageImages(page.workspaceId, page.content.imageId)]);
     const nonce = crypto.randomBytes(16).toString('base64');
     res
       .status(status)
@@ -43,9 +44,9 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store', // each view has its own visit id
         'X-Frame-Options': 'DENY',
-        'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+        'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       })
-      .send(renderLandingPage(page.content, { slug, url: publicPageUrl(slug), businessName: page.businessName, color: page.color, nonce, visitId: newVisitId(), query: '', countVisit: false, sent: false, reviews, ...view }));
+      .send(renderLandingPage(page.content, { slug, url: publicPageUrl(slug), businessName: page.businessName, color: page.color, nonce, visitId: newVisitId(), query: '', countVisit: false, sent: false, reviews, ...images, ...view }));
   };
   const notFound = (res: Response) => res.status(404).type('text/plain').send('This page is not available.');
   const route = (fn: (req: Request, res: Response, page: LivePage, slug: string) => Promise<unknown>) => async (req: Request, res: Response) => {
@@ -184,6 +185,7 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
       const content = parsePageContent(req.body.content);
       const html = renderLandingPage(content, {
         reviews: content.showReviews ? await getPublicReviews(workspaceId) : null,
+        ...(await getPageImages(workspaceId, content.imageId)),
         slug: 'preview', url: '', ...brand, nonce: 'preview', visitId: '', query: '', countVisit: false, sent: req.body.sent === true,
       });
       res.json({ html });
@@ -193,7 +195,10 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
   app.post(
     '/api/customer/pages',
     workspaceRoute('content', async (req, res, workspaceId) => {
-      const page = await createPage(workspaceId, assertNonEmptyString(req.body.name, 'Page name', { maxLen: 80 }), parsePageContent(req.body.content));
+      const name = assertNonEmptyString(req.body.name, 'Page name', { maxLen: 80 });
+      const content = parsePageContent(req.body.content);
+      await requirePicture(workspaceId, content.imageId);
+      const page = await createPage(workspaceId, name, content);
       await helpers.writeAudit(workspaceId, req, 'customer.page_created', 'landing_page', page.id, `Created the landing page "${page.name}".`);
       changed(workspaceId, page.id, `New landing page: ${page.name}`);
       res.status(201).json({ page });
@@ -207,6 +212,7 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
       const version = readVersion(req.body.version);
       const name = assertNonEmptyString(req.body.name, 'Page name', { maxLen: 80 });
       const draft = parsePageContent(req.body.content);
+      await requirePicture(workspaceId, draft.imageId);
       await findPage(workspaceId, req.params.id);
       const [page] = await db
         .update(landingPages)
@@ -227,6 +233,7 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
       const version = readVersion(req.body.version);
       const { draft } = await findPage(workspaceId, req.params.id);
       if (!draft.headline || !draft.ctaLabel) throw new HttpError(409, 'Add a headline and a button text before publishing.');
+      await requirePicture(workspaceId, draft.imageId);
       const page = await db.transaction(async (tx) => {
         const [row] = await tx
           .update(landingPages)

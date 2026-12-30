@@ -5,7 +5,8 @@ import { parsePositiveInt } from '../config/env.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
-import { decryptToken, isLinkedInConfigured, LINKEDIN_MAX_CHARS, publishLinkedInText } from './linkedin.ts';
+import { loadPicture } from './creativeService.ts';
+import { decryptToken, isLinkedInConfigured, LINKEDIN_MAX_CHARS, publishToLinkedIn } from './linkedin.ts';
 
 const DEFAULT_PUBLISH_HOUR_UTC = 9;
 /** Older approved posts wait for a manual "Publish now", so reconnecting never releases a backlog. */
@@ -60,8 +61,11 @@ export async function publishPost(workspaceId: string, postId: string) {
     .returning();
   if (!claimed) throw new HttpError(409, 'This post is already being published.');
 
-  // Send the claimed row, not the earlier read: it is exactly the approved text.
-  const result = await publishLinkedInText({ accessToken, memberId: connection.externalId, text: buildPostText(claimed) });
+  // Send the claimed row, not the earlier read: it is exactly the approved text and picture.
+  const image = claimed.imageId ? await loadPicture(workspaceId, claimed.imageId) : undefined;
+  const result = image === null
+    ? { ok: false as const, error: 'The picture of this post no longer exists. Choose another one.' }
+    : await publishToLinkedIn({ accessToken, memberId: connection.externalId, text: buildPostText(claimed), image });
   const [saved] = await db
     .update(posts)
     .set(

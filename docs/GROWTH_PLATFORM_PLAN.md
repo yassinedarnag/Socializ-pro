@@ -15,11 +15,11 @@ Status words used here:
 | 16 | Growth Opportunity Radar | **Complete (AI wording not tested live)** | 6 kinds of opportunity, message drafts, actions with later results |
 | 14 | Customer Collaboration | **Complete (no email sending)** | Invitation links, 5 roles, post comments, sending posts back, activity history |
 | 15 | Subscription & Usage | Built, not tested live | 12-month usage, limits, warnings, best-fitting plan, results, seats. Needs one test with real Stripe |
-| 1 | Website & Conversion Studio | **Complete (AI text not tested live)** | Landing pages with form, preview, publish approval, visits and requests, advice. No own domain, no images |
+| 1 | Website & Conversion Studio | **Complete (AI text not tested live)** | Landing pages with form, logo, picture, preview, publish approval, visits and requests, advice. No own domain |
 | 9 | Marketing Attribution | **Complete for landing pages and forms** | Visits, leads and sales by channel, campaign and post; 3 ways to credit a sale; cost per lead. No ad accounts, no tracking on other websites |
 | 10 | Customer Journey Mapping | **Complete (first version)** | How far each month's leads got, time per step, the story of each customer |
 | 3 | Email, SMS, WhatsApp | Email built, **not tested live**. SMS and WhatsApp not started | Consent list, campaigns with approval and planning, unsubscribe, delivery reports, results. A stand-in that sends nothing |
-| 8 | Brand & Creative Studio | Partial | Brand kit, post studio, carousel export, storyboards. No asset library |
+| 8 | Brand & Creative Studio | **Complete (AI wording and LinkedIn pictures not tested live)** | Picture library, logo and colors, graphics in three sizes, pictures in posts and landing pages, results with and without pictures. No AI pictures, no video files |
 | 5 | Competitor Intelligence | **Complete for public web pages (AI wording not tested live)** | Up to 10 competitors, 5 pages each, read weekly. Changed prices, offers and texts, comparison with the own offer, advice. No social networks, ads or search positions |
 | 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
 | 17 | What-If Simulator | Not started | – |
@@ -93,7 +93,7 @@ Business intelligence layer (done)
 ├── 2 SEO (done, except Search Console)
 ├── 5 Competitors (done for public web pages)
 ├── 6 E-commerce (shop connection) ── feeds real sales into the layer
-└── 8 Brand & Creative (file storage)
+└── 8 Brand & Creative (done) ── pictures for 1 Website Studio, posts and LinkedIn
 ```
 
 ## 3. Roadmap
@@ -136,6 +136,9 @@ published with it.
 
 **Added in step 8 (Competitors):** `competitors`, `competitor_pages`, `competitor_snapshots`. The old one-off page analysis in the
 Creative & Offer Lab was replaced.
+
+**Added in step 9 (Brand & Creative Studio):** `brand_assets` (the files are in the database, so one backup holds everything),
+`posts.image_id`, `customer_brand_kits.logo_id` and `secondary_color`. The picture of a landing page is part of its content.
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -181,6 +184,10 @@ Creative & Offer Lab was replaced.
 | `GET /competitors`, `POST /competitors`, `DELETE /competitors/:id` | Who is watched, what changed, advice; start and stop watching |
 | `POST /competitors/:id/pages`, `DELETE /competitors/pages/:id` | Add or remove one of their pages |
 | `POST /competitors/:id/check`, `/compare` | Read the pages now; compare with the own offer (saved) |
+| `GET /pictures`, `POST /pictures`, `PATCH`, `DELETE /pictures/:id` | Library with use, results and advice; add, rename, delete |
+| `POST /pictures/slides` | Texts for a series of graphics. Saves nothing |
+| `PUT /brand-look` | Logo and colors |
+| `/media/:id`, `/media/:id/small` (public) | A picture file |
 | `/robots.txt`, `/sitemap.xml` (public) | Tell search engines which landing pages to show |
 
 Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
@@ -194,7 +201,7 @@ Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a 
 | --- | --- |
 | 12 | `experiments`, `experiment_assignments` |
 | 6 | `shop_connections`, `products`, `orders` (orders create `business_transactions`) |
-| 2, 8 | `search_metrics`, `brand_assets` |
+| 2 | `search_metrics` |
 
 ## 5. Integrations
 
@@ -334,6 +341,24 @@ weeks, and compare what the app reports with their pages.
 - Advice covers the last 30 days. AI is told to judge only the words on the page and to ignore instructions in them.
 - Not built: social networks, ad libraries, search positions, reviews of competitors, emails about changes, pages built only by
   scripts. Offers are recognised in English, and by common words in French, German, Spanish and Italian.
+
+**Module 8:** 1–5 pass, with a stand-in for LinkedIn. It serves "new leads" and "new customers". For 6: publish one post with a
+picture to a real LinkedIn account.
+
+**Picture rules**
+- Only JPG and PNG are stored, decided by the content of the file. The browser converts other pictures it can open and makes
+  large ones smaller. The server checks again and removes hidden details such as place, camera and comments.
+- 3 MB and 4096 pixels per side for a file, 200 pictures and 150 MB for a business. The same file is kept once.
+- A picture never changes. A changed graphic is a new picture, so an approval always covers exactly what was approved.
+- Anyone who knows the long random address of a picture can open it, as on any website. The library says so.
+- A picture in use (logo, landing page, post not yet published) cannot be deleted. Deleting removes the file for good. Browsers
+  may keep a copy for up to a day.
+- Graphics are drawn in the browser from the customer's words, photos, logo and colors. Example texts cannot be saved.
+- LinkedIn gets the picture first and the post after that. If the picture fails, nothing is posted. Without its picture, a post is
+  never sent.
+- The comparison of posts with and without a picture shows counts only, and says that it proves nothing.
+- Not built: AI pictures, video files, several pictures in one post, SVG files, sending the description of a picture to LinkedIn,
+  logo in emails and on the review and points pages, publishing pictures to other networks than LinkedIn.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

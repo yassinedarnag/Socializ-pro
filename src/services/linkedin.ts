@@ -115,7 +115,48 @@ export type PublishResult =
   | { ok: true; externalPostId: string; url: string }
   | { ok: false; error: string };
 
-export async function publishLinkedInText(input: { accessToken: string; memberId: string; text: string }): Promise<PublishResult> {
+export interface LinkedInImage {
+  type: string;
+  data: Buffer;
+}
+
+/** Hands the picture to LinkedIn before the post itself. Returns null when that fails: nothing is visible yet, so trying again is safe. */
+async function uploadLinkedInImage(accessToken: string, owner: string, image: LinkedInImage): Promise<string | null> {
+  try {
+    const res = await fetch('https://api.linkedin.com/v2/assets?action=registerUpload', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', 'X-Restli-Protocol-Version': '2.0.0' },
+      body: JSON.stringify({
+        registerUploadRequest: {
+          recipes: ['urn:li:digitalmediaRecipe:feedshare-image'],
+          owner,
+          serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }],
+        },
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const { value } = (await res.json()) as { value?: { asset?: string; uploadMechanism?: Record<string, { uploadUrl?: string }> } };
+    const uploadUrl = new URL(value?.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest']?.uploadUrl ?? '');
+    // The access token goes along, so it is only ever sent to LinkedIn itself.
+    if (!res.ok || !value?.asset || uploadUrl.protocol !== 'https:' || !uploadUrl.hostname.endsWith('.linkedin.com')) throw new Error(`Register answered ${res.status}`);
+    const sent = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': image.type },
+      body: new Uint8Array(image.data),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!sent.ok) throw new Error(`Upload answered ${sent.status}`);
+    return value.asset;
+  } catch (err) {
+    console.error('LinkedIn picture upload failed', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+export async function publishToLinkedIn(input: { accessToken: string; memberId: string; text: string; image?: LinkedInImage }): Promise<PublishResult> {
+  const author = `urn:li:person:${input.memberId}`;
+  const asset = input.image ? await uploadLinkedInImage(input.accessToken, author, input.image) : null;
+  if (input.image && !asset) return { ok: false, error: 'LinkedIn did not accept the picture, so nothing was posted. Try again, or reconnect LinkedIn.' };
   let res: Response;
   try {
     res = await fetch('https://api.linkedin.com/v2/ugcPosts', {
@@ -126,10 +167,10 @@ export async function publishLinkedInText(input: { accessToken: string; memberId
         'X-Restli-Protocol-Version': '2.0.0',
       },
       body: JSON.stringify({
-        author: `urn:li:person:${input.memberId}`,
+        author,
         lifecycleState: 'PUBLISHED',
         specificContent: {
-          'com.linkedin.ugc.ShareContent': { shareCommentary: { text: input.text }, shareMediaCategory: 'NONE' },
+          'com.linkedin.ugc.ShareContent': { shareCommentary: { text: input.text }, ...(asset ? { shareMediaCategory: 'IMAGE', media: [{ status: 'READY', media: asset }] } : { shareMediaCategory: 'NONE' }) },
         },
         visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
       }),

@@ -55,7 +55,9 @@ import { scoreConversionCopy, type AdVariation, type RepurposedDraft, type UtmBu
 import { CalendarWorkspace } from './CalendarWorkspace.tsx';
 import { LeadsWorkspace } from './LeadsWorkspace.tsx';
 import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
-import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
+import { BrandLook } from './BrandLook.tsx';
+import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
+import { PicturePicker } from './PicturePicker.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
 type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
@@ -98,6 +100,8 @@ interface CustomerOverview {
     contentPillars: string[];
     preferredPlatforms: string[];
     primaryColor: string;
+    secondaryColor: string;
+    logoId: string | null;
     weeklyPostGoal: number;
     onboardingCompleted: boolean;
   };
@@ -113,6 +117,7 @@ interface CustomerOverview {
     approvedAt: string | null;
     publishedUrl: string | null;
     publishError: string | null;
+    imageId: string | null;
     createdAt: string;
   }>;
   leads: Array<{
@@ -167,7 +172,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'today', label: "Today's Growth", icon: LayoutDashboard },
   { id: 'brand', label: 'Brand Kit', icon: Palette },
   { id: 'studio', label: 'Post & Ad Studio', icon: PenTool },
-  { id: 'creative', label: 'Creative & Offer Lab', icon: Layers },
+  { id: 'creative', label: 'Brand & Creative Studio', icon: Layers },
   { id: 'calendar', label: 'Content Calendar', icon: Calendar },
   { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
   { id: 'seo', label: 'Search Engines', icon: Search },
@@ -199,7 +204,7 @@ const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission>> = {
 };
 
 /** Pages that are only forms: everything on them is switched off without permission. */
-const WRITE_ONLY_TABS: readonly CustomerTab[] = ['brand', 'studio', 'creative'];
+const WRITE_ONLY_TABS: readonly CustomerTab[] = ['brand', 'studio'];
 
 const fmtMoney = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(
@@ -258,6 +263,7 @@ export function CustomerPortal({
   const [postPlatform, setPostPlatform] = useState('Instagram');
   const [postFormat, setPostFormat] = useState('post');
   const [postTopic, setPostTopic] = useState('');
+  const [postImageId, setPostImageId] = useState<string | null>(null);
   const [postDate, setPostDate] = useState('');
 
   // 1-to-5 Repurposer state
@@ -421,8 +427,10 @@ export function CustomerPortal({
           topic: postTopic.trim(),
           scheduledFor: postDate || undefined,
           useAi: true,
+          imageId: postImageId,
         }),
       });
+      setPostImageId(null);
       setPostTopic('');
       setPostDate('');
       const sourceNote =
@@ -1029,6 +1037,15 @@ export function CustomerPortal({
                     </div>
                   </div>
 
+                  <BrandLook
+                    workspaceId={workspaceId}
+                    brandName={overview.brandKit.businessName || overview.workspace.name}
+                    look={{ logoId: overview.brandKit.logoId, primaryColor: overview.brandKit.primaryColor, secondaryColor: overview.brandKit.secondaryColor }}
+                    apiCall={apiCall}
+                    notify={notify}
+                    onSaved={loadOverview}
+                  />
+
                   <form onSubmit={handleSaveBrandKit} className={`${cardCls} space-y-4`}>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
@@ -1194,6 +1211,8 @@ export function CustomerPortal({
                           </div>
                         )}
                       </div>
+
+                      <PicturePicker workspaceId={workspaceId} label="Picture (optional)" value={postImageId} apiCall={apiCall} onChange={(p) => setPostImageId(p?.id ?? null)} />
 
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <span className="text-xs text-slate-500 dark:text-slate-400">
@@ -1379,18 +1398,19 @@ export function CustomerPortal({
                 );
               })()}
 
-              {/* TAB 3B: Creative & Offer Lab (1080x1080 PNG Carousel + Reel Storyboard) */}
+              {/* TAB 3B: Pictures, graphics and video scripts */}
               {tab === 'creative' && (
-                <CreativeOfferWorkspace
+                <CreativeStudioWorkspace
                   workspaceId={workspaceId}
+                  role={role}
+                  liveRefreshTick={liveRefreshTick}
                   brandName={overview.brandKit.businessName || overview.workspace.name}
-                  brandColor={overview.brandKit.primaryColor || '#f97316'}
-                  primaryOffer={overview.brandKit.primaryOffer}
-                  targetAudience={overview.brandKit.targetAudience}
+                  look={overview.brandKit}
                   apiCall={apiCall}
                   notify={notify}
                   onRefresh={loadOverview}
                   onCopy={copyCaption}
+                  onOpenSection={setTab}
                 />
               )}
 

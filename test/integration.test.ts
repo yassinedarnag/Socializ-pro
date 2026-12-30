@@ -54,6 +54,10 @@ const fake = http.createServer((req, res) => {
     }
     if (path.startsWith('/www.linkedin.com/oauth/v2/accessToken')) return send(200, { access_token: 'li-secret-token', expires_in: 5_184_000 });
     if (path.startsWith('/api.linkedin.com/v2/userinfo')) return send(200, { sub: 'member1', name: 'Test Member' });
+    if (path.startsWith('/api.linkedin.com/v2/assets?action=registerUpload')) {
+      return send(200, { value: { asset: 'urn:li:digitalmediaAsset:pic1', uploadMechanism: { 'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest': { uploadUrl: uploadUrlFromLinkedIn } } } });
+    }
+    if (path.startsWith('/api.linkedin.com/mediaUpload/')) return send(mediaStatus, {});
     if (path.startsWith('/api.linkedin.com/v2/ugcPosts')) {
       // Slow enough for a double click to overlap.
       return setTimeout(() => send(linkedInStatus, linkedInStatus === 201 ? { id: `urn:li:share:${calls.length}` } : { message: 'nope' }), 300);
@@ -75,6 +79,8 @@ const fake = http.createServer((req, res) => {
   });
 });
 const mailsTo = (address: string) => [...mailbox.values()].filter((m) => m.mail.to[0] === address);
+let mediaStatus = 201;
+let uploadUrlFromLinkedIn = 'https://api.linkedin.com/mediaUpload/pic1/0?ca=x';
 const linkedInPosts = () => calls.filter((c) => c.path.includes('/ugcPosts'));
 
 // ---- helpers ----
@@ -1556,6 +1562,140 @@ test('competitors: watch, notice changes, weekly visit, compare and remove', { s
   assert.equal((await api('DELETE', `${base}/pages/${home.id}`)).status, 409);
   assert.equal((await api('DELETE', `${base}/${id}`)).status, 200);
   assert.equal((await pool.query('SELECT 1 FROM competitor_snapshots WHERE workspace_id = $1', [u.ws])).rowCount, 0);
+});
+
+test('brand and creative studio: pictures in the brand, pages, posts and on LinkedIn', { skip }, async () => {
+  const u = await register('painter', { 'X-Forwarded-For': '10.7.0.1' });
+  const other = await stranger();
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, uid, email, role, status) VALUES ($3, $1, $2, $4, 'viewer', 'active')`, [u.ws, other.uid, `wm-${crypto.randomUUID()}`, `stranger-${run}@example.com`]);
+  const base = '/api/customer/pictures';
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const list = async () => (await api('GET', base)).body;
+  const chunk = (type: string, data: Buffer) => Buffer.concat([Buffer.from([0, 0, 0, data.length]), Buffer.from(type), data, Buffer.alloc(4)]);
+  const png = (mark: string, side = 40) => Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', Buffer.from([0, 0, 0, side, 0, 0, 0, side, 8, 2, 0, 0, 0])), chunk('tEXt', Buffer.from('GPS secret')), chunk('IDAT', Buffer.from(mark)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+  const small = png('small', 8);
+  const upload = (name: string, extra: object = {}, token = u.token) => api('POST', base, { name, data: png(name), small, ...extra }, token);
+  const media = async (path: string) => fetch(`${BASE}/media/${path}`);
+
+  // Uploading: only real pictures, once, by people who may.
+  assert.equal((await upload('x', {}, other.token)).status, 403);
+  for (const data of ['', Buffer.from('<svg onload="x"/>').toString('base64'), Buffer.from('<html>').toString('base64')]) assert.equal((await upload('x', { data })).status, 400);
+  assert.deepEqual((await list()).pictures, []);
+  const twice = await Promise.all([upload('Logo'), upload('Logo')]);
+  assert.deepEqual(twice.map((r) => r.status).sort(), [200, 201]);
+  const logo = twice[0].body.picture.id;
+  assert.equal(twice[1].body.picture.id, logo);
+  const design = { size: 'square', color: '#112233', background: '#ffffff', photoId: logo, showLogo: true, text: { headline: 'Roses' } };
+  const photo = (await upload('Roses', { alt: 'Red roses', design })).body.picture.id;
+  const spare = (await upload('Spare')).body.picture.id;
+  const lib = await list();
+  assert.deepEqual([lib.storage.count, lib.pictures.find((p: any) => p.id === photo).design.text.headline, JSON.stringify(lib).includes('"data"')], [3, 'Roses', false]);
+
+  // Visitors get the file without hidden details. Nobody can guess or change one from outside.
+  const file = await media(photo);
+  const bytes = Buffer.from(await file.arrayBuffer());
+  assert.deepEqual([file.status, file.headers.get('content-type'), file.headers.get('x-content-type-options'), bytes.includes('GPS'), bytes.includes('Roses')], [200, 'image/png', 'nosniff', false, true]);
+  assert.match(file.headers.get('content-security-policy')!, /sandbox/);
+  assert.equal((await media(`${photo}/small`)).status, 200);
+  for (const id of [`img-${'0'.repeat(32)}`, 'x', '..%2f..%2fetc%2fpasswd']) assert.equal((await media(id)).status, 404, id);
+  for (const [method, path, body] of [['PATCH', `${base}/${photo}`, { name: 'Mine' }], ['DELETE', `${base}/${photo}`, {}]] as const) {
+    assert.equal((await call(method, path, { token: other.token, body: { workspaceId: other.ws, ...body } })).status, 404);
+    assert.equal((await api(method, path, body, other.token)).status, 403);
+  }
+
+  // Brand look.
+  const look = { logoId: logo, primaryColor: '#225588', secondaryColor: '#101820' };
+  assert.equal((await api('PUT', '/api/customer/brand-look', { ...look, primaryColor: 'red' })).status, 400);
+  assert.equal((await api('PUT', '/api/customer/brand-look', look, other.token)).status, 403);
+  assert.equal((await call('PUT', '/api/customer/brand-look', { token: other.token, body: { workspaceId: other.ws, ...look } })).status, 404, "not someone else's logo");
+  assert.ok((await list()).suggestions.some((s: any) => s.key === 'creative:logo'));
+  assert.equal((await api('PUT', '/api/customer/brand-look', look)).status, 200);
+  assert.equal((await api('PUT', '/api/customer/brand-kit', { businessName: 'Rose Shop' })).body.brandKit.logoId, logo, 'the other form keeps the logo');
+
+  // A landing page: first without a picture, then with.
+  const content = { headline: 'Fresh roses', ctaLabel: 'Order' };
+  const page = (await api('POST', '/api/customer/pages', { name: 'Roses', content })).body.page;
+  assert.equal((await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 1 })).status, 200);
+  const advice = (await list()).suggestions.find((s: any) => s.key === 'creative:pages');
+  assert.match(advice.detail, /"Roses"/);
+  const action = await api('POST', '/api/customer/actions', { period: new Date().toISOString().slice(0, 7), findingKey: advice.key, status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule, action.body.action.goalMetric], [201, 'creative', 'new_leads']);
+  const put = (version: number, extra: object) => api('PUT', `/api/customer/pages/${page.id}`, { name: 'Roses', version, content: { ...content, ...extra } });
+  assert.equal((await put(1, { imageId: `img-${'1'.repeat(32)}` })).status, 404);
+  assert.equal((await put(1, { imageId: photo, imageAlt: 'Red roses' })).status, 200);
+  const visit = async () => { const r = await fetch(`${BASE}/p/${page.slug}`); return { html: await r.text(), csp: r.headers.get('content-security-policy')! }; };
+  assert.ok(!(await visit()).html.includes(photo), 'visitors see it after publishing');
+  assert.equal((await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 2 })).status, 200);
+  const live = await visit();
+  assert.ok(live.html.includes(`src="/media/${photo}" alt="Red roses"`) && live.html.includes(`src="/media/${logo}"`) && live.csp.includes("img-src 'self'"));
+  const preview = (await api('POST', '/api/customer/pages/preview', { content: { ...content, imageId: photo } })).body.html;
+  assert.ok(preview.includes(`/media/${photo}`));
+
+  // A post: the approval covers the picture.
+  assert.equal((await api('POST', '/api/customer/posts/quick-create', { platform: 'LinkedIn', caption: 'Hi', imageId: 'img-1' })).status, 404);
+  const post = (await api('POST', '/api/customer/posts/quick-create', { platform: 'LinkedIn', caption: 'Roses today', useAi: false, imageId: photo })).body.post;
+  const patch = (body: object) => api('PATCH', `/api/customer/posts/${post.id}`, body);
+  assert.ok((await patch({ status: 'scheduled' })).body.post.approvedAt);
+  const swapped = (await patch({ imageId: spare })).body.post;
+  assert.deepEqual([swapped.status, swapped.approvedAt], ['pending_review', null]);
+  const { token: board } = (await api('POST', '/api/customer/approval-link', {})).body;
+  const [shown] = (await call('GET', `/api/public/approval-board/${board}`)).body.posts;
+  assert.equal(shown.imageId, spare);
+  await patch({ imageId: photo, status: 'scheduled' });
+
+  // Pictures in use cannot be deleted.
+  for (const [id, where] of [[logo, /Logo/], [photo, /Landing page "Roses", LinkedIn post/]] as const) {
+    const refused = await api('DELETE', `${base}/${id}`, {});
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, where);
+  }
+
+  // LinkedIn: when the picture fails nothing is posted, and the token never goes to another website.
+  await connectLinkedIn(u);
+  const publish = () => api('POST', `/api/customer/posts/${post.id}/publish`, {});
+  const before = linkedInPosts().length;
+  mediaStatus = 500;
+  await publish();
+  mediaStatus = 201;
+  const goodUrl = uploadUrlFromLinkedIn;
+  uploadUrlFromLinkedIn = 'https://evil.test/linkedin.com';
+  await publish();
+  uploadUrlFromLinkedIn = goodUrl;
+  const failed = (await overview(u)).posts[0];
+  assert.deepEqual([failed.status, linkedInPosts().length], ['failed', before]);
+  assert.match(failed.publishError, /nothing was posted/);
+  await publish();
+  assert.equal((await overview(u)).posts[0].status, 'published');
+  const share = JSON.parse(linkedInPosts().at(-1)!.body).specificContent['com.linkedin.ugc.ShareContent'];
+  assert.deepEqual([share.shareMediaCategory, share.media], ['IMAGE', [{ status: 'READY', media: 'urn:li:digitalmediaAsset:pic1' }]]);
+  assert.ok(calls.filter((c) => c.path.includes('/mediaUpload/')).at(-1)!.body.includes('Roses'), 'the file itself was sent');
+
+  // Results: a visit from that post.
+  await pool.query(`INSERT INTO web_visits (id, workspace_id, kind, page_id, post_id, channel) VALUES ($1, $2, 'page', $3, $4, 'LinkedIn')`, [`vis-${crypto.randomBytes(12).toString('hex')}`, u.ws, page.id, post.id]);
+  assert.deepEqual((await list()).results.withPicture, { posts: 1, visits: 1, requests: 0 });
+
+  // Off the page, it can go for good. The published post still counts as one with a picture.
+  await put(2, {});
+  assert.equal((await api('DELETE', `${base}/${photo}`, {})).status, 409, 'the page online still shows it');
+  await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 3 });
+  assert.equal((await api('DELETE', `${base}/${photo}`, {})).status, 200);
+  assert.equal((await media(photo)).status, 404);
+  const { rows } = await pool.query('SELECT name, data, small, design FROM brand_assets WHERE id = $1', [photo]);
+  assert.deepEqual(rows[0], { name: '', data: null, small: null, design: null });
+  assert.equal((await list()).results.withPicture.posts, 1);
+
+  // Without AI, slides are a form to fill in. Limits hold, and nothing works without a plan.
+  const slides = (await api('POST', `${base}/slides`, { topic: 'Winter roses' })).body;
+  assert.deepEqual([slides.source, slides.slides.length, slides.slides[0].headline], ['template', 5, 'Winter roses']);
+  await pool.query(`UPDATE brand_assets SET bytes = 157286390 WHERE id = $1`, [spare]);
+  assert.match((await upload('Too much')).body.error, /storage is full/);
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
+  assert.equal((await upload('No plan')).status, 402);
+  assert.equal((await media(logo)).status, 200, 'own pictures stay readable');
+
+  // Deleting a business removes its files too.
+  await pool.query('DELETE FROM workspaces WHERE id = $1', [u.ws]);
+  assert.equal((await pool.query('SELECT 1 FROM brand_assets WHERE workspace_id = $1', [u.ws])).rowCount, 0);
 });
 
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {

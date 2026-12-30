@@ -16,7 +16,9 @@ import {
   computePostStatusSummary,
 } from '../../utils/customerWorkspaceEngine.ts';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
+import { pictureUrl } from '../../utils/pictures.ts';
 import { PageLinkPicker } from './PageLinkPicker.tsx';
+import { PicturePicker } from './PicturePicker.tsx';
 import { PostDiscussion } from './PostDiscussion.tsx';
 import { buildCsv } from '../../utils/importExport.ts';
 import { scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
@@ -33,6 +35,7 @@ export interface CustomerPost {
   approvedAt: string | null;
   publishedUrl: string | null;
   publishError: string | null;
+  imageId: string | null;
   createdAt: string;
 }
 
@@ -78,6 +81,7 @@ export function CalendarWorkspace({
   const [editHashtags, setEditHashtags] = useState('');
   const [editPlatform, setEditPlatform] = useState('Instagram');
   const [editDate, setEditDate] = useState('');
+  const [editImageId, setEditImageId] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState('draft');
 
   const summary = useMemo(() => computePostStatusSummary(posts), [posts]);
@@ -134,6 +138,7 @@ export function CalendarWorkspace({
     setEditPlatform(p.platform);
     setEditDate((p.scheduledFor || '').slice(0, 10));
     setEditStatus(p.status);
+    setEditImageId(p.imageId);
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -149,6 +154,7 @@ export function CalendarWorkspace({
           caption: editCaption.trim(),
           hashtags: editHashtags.trim(),
           scheduledFor: editDate,
+          imageId: editImageId,
           // "failed" and "publishing" are set by the publisher and cannot be sent back.
           ...(['failed', 'publishing'].includes(editStatus) ? {} : { status: editStatus }),
         }),
@@ -455,7 +461,10 @@ export function CalendarWorkspace({
                     <td className="py-3 px-4 font-mono text-xs tabular-nums whitespace-nowrap">{p.scheduledFor || '—'}</td>
                     <td className="py-3 px-4 whitespace-nowrap">{p.platform}</td>
                     <td className="py-3 px-4 max-w-md">
-                      <div className="line-clamp-2 text-slate-800 dark:text-slate-200">{p.caption}</div>
+                      <div className="flex items-start gap-2">
+                        {p.imageId && <img src={pictureUrl(p.imageId, true)} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded object-cover" />}
+                        <div className="line-clamp-2 text-slate-800 dark:text-slate-200">{p.caption}</div>
+                      </div>
                     </td>
                     <td className="py-3 px-4 text-xs">
                       <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>
@@ -577,6 +586,8 @@ export function CalendarWorkspace({
                 <input value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} className={inputCls} placeholder="#growth #marketing" />
               </div>
 
+              {mayWrite && <PicturePicker workspaceId={workspaceId} label="Picture" value={editImageId} apiCall={apiCall} onChange={(p) => setEditImageId(p?.id ?? null)} />}
+
               {!mayApprove && mayWrite && editing.approvedAt && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">This post is approved. If you change it, it goes back for review.</p>
               )}
@@ -590,6 +601,7 @@ export function CalendarWorkspace({
                 </div>
                 <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-300">{editCaption}</p>
                 {editHashtags && <p className="text-sky-600 dark:text-sky-400">{editHashtags}</p>}
+                {editImageId && <img src={pictureUrl(editImageId)} alt="Picture of this post" className="mt-2 w-full max-h-80 rounded-lg object-contain bg-slate-100 dark:bg-slate-900" />}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
@@ -607,6 +619,12 @@ export function CalendarWorkspace({
                     <Copy className="h-3.5 w-3.5" />
                     Copy
                   </button>
+                  {editImageId && (
+                    <a href={pictureUrl(editImageId)} download className={btnSecondaryCls}>
+                      <Download className="h-3.5 w-3.5" />
+                      Picture
+                    </a>
+                  )}
                   {mayWrite && (
                     <button type="submit" disabled={busy} className={btnPrimaryCls}>
                       {busy ? 'Saving…' : 'Save Changes'}

@@ -115,6 +115,7 @@ import {
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerCreativeRoutes, registerPublicPictureRoutes } from './src/routes/creativeRoutes.ts';
 import { registerCompetitorRoutes } from './src/routes/competitorRoutes.ts';
 import { startCompetitorWatch, stopCompetitorWatch } from './src/services/competitorService.ts';
 import { registerSeoRoutes } from './src/routes/seoRoutes.ts';
@@ -331,6 +332,7 @@ async function startServer() {
   registerPublicEmailRoutes(app, applyRateLimit);
   registerPublicLoyaltyRoutes(app, applyRateLimit);
   registerPublicReviewRoutes(app, applyRateLimit);
+  registerPublicPictureRoutes(app, applyRateLimit);
 
   // Protect all remaining /api/* routes with local session or Firebase Auth verification and rate limits
   app.use('/api', requireAuth, enforceProductAccess);
@@ -375,6 +377,7 @@ async function startServer() {
       '/api/customer/health/explain',
       '/api/customer/studio/storyboard',
       '/api/customer/competitors/:id/compare',
+      '/api/customer/pictures/slides',
     ],
     aiRouteLimiter,
   );
@@ -4196,6 +4199,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerShopRoutes(app, customerHelpers);
   registerSeoRoutes(app, customerHelpers);
   registerCompetitorRoutes(app, customerHelpers);
+  registerCreativeRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {

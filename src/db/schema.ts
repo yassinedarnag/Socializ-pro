@@ -1,4 +1,5 @@
 import type { EmailContent } from '../utils/emailContent.ts';
+import type { PictureDesign } from '../utils/pictures.ts';
 import type { PageChanges, PageText } from '../utils/competitors.ts';
 import type { SiteCheck } from '../utils/seo.ts';
 import type { OrderItem } from '../utils/orderFile.ts';
@@ -8,6 +9,7 @@ import type { PageContent } from '../utils/landingPage.ts';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean,
+  type AnyPgColumn,
   customType,
   doublePrecision,
   index,
@@ -363,6 +365,7 @@ export const posts = pgTable('posts', {
   externalPostId: text('external_post_id'),
   publishedUrl: text('published_url'),
   publishError: text('publish_error'),
+  imageId: text('image_id').references((): AnyPgColumn => brandAssets.id), // the approval covers this exact picture
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1135,6 +1138,8 @@ export const customerBrandKits = pgTable('customer_brand_kits', {
   contentPillars: jsonb('content_pillars').$type<string[]>().notNull().default([]),
   preferredPlatforms: jsonb('preferred_platforms').$type<string[]>().notNull().default(['Instagram', 'LinkedIn', 'TikTok']),
   primaryColor: text('primary_color').notNull().default('#f97316'),
+  secondaryColor: text('secondary_color').notNull().default('#0f172a'),
+  logoId: text('logo_id').references((): AnyPgColumn => brandAssets.id),
   weeklyPostGoal: integer('weekly_post_goal').notNull().default(5),
   onboardingCompleted: boolean('onboarding_completed').notNull().default(false),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -1673,4 +1678,32 @@ export const competitorSnapshots = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('competitor_snapshots_page').on(t.pageId, t.createdAt), index('competitor_snapshots_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
+// 73. Pictures of a brand: uploaded, or made in the studio. A file never changes; a new version is a new row.
+// After deleting, an empty row stays, so the record of published posts remains correct.
+export const brandAssets = pgTable(
+  'brand_assets',
+  {
+    id: text('id').primaryKey(), // long and random, because it is also the public address
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    alt: text('alt').notNull().default(''), // what it shows, for people who cannot see it
+    type: text('type').notNull(), // image/jpeg | image/png
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    bytes: integer('bytes').notNull(),
+    hash: text('hash').notNull(), // sha-256, so the same file is kept once
+    data: bytea('data'),
+    smallType: text('small_type').notNull(),
+    small: bytea('small'), // for lists
+    design: jsonb('design').$type<PictureDesign>(), // set when made in the studio, to open it again
+    deletedAt: timestamp('deleted_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('brand_assets_workspace').on(t.workspaceId, t.createdAt)],
 );

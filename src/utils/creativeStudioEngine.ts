@@ -1,67 +1,9 @@
-export interface CarouselSlide {
-  index: number;
-  badge: string;
-  headline: string;
-  body: string;
-  footer: string;
-}
-
 export interface VideoStoryboardScene {
   scene: number;
   durationSec: number;
   visual: string;
   voiceover: string;
   onScreenText: string;
-}
-
-export function buildDefaultCarouselSlides(input: {
-  topic: string;
-  businessName: string;
-  primaryOffer?: string;
-  audience?: string;
-}): CarouselSlide[] {
-  const brand = input.businessName.trim() || 'Your Brand';
-  const topic = input.topic.trim() || 'How to win more leads from social media';
-  const offer = input.primaryOffer?.trim() || 'Send us a message to get started';
-  const audience = input.audience?.trim() || 'growing teams';
-
-  return [
-    {
-      index: 1,
-      badge: 'SWIPE TO LEARN',
-      headline: topic,
-      body: `A practical breakdown built for ${audience}.`,
-      footer: `@${brand.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
-    },
-    {
-      index: 2,
-      badge: '01 / THE MISTAKE',
-      headline: 'Posting without a clear next step loses warm buyers',
-      body: 'Likes feel good, but every post needs one focused problem and one easy action.',
-      footer: 'Slide 2 of 5',
-    },
-    {
-      index: 3,
-      badge: '02 / THE SHIFT',
-      headline: 'Lead with outcomes, not feature lists',
-      body: `Show ${audience} the exact friction you remove and why acting this week matters.`,
-      footer: 'Slide 3 of 5',
-    },
-    {
-      index: 4,
-      badge: '03 / QUICK ACTION',
-      headline: 'Keep the proof visible and specific',
-      body: 'Share one real takeaway, process step, or behind-the-scenes fix your audience can apply today.',
-      footer: 'Slide 4 of 5',
-    },
-    {
-      index: 5,
-      badge: 'READY TO START?',
-      headline: offer,
-      body: `Follow ${brand} and save this checklist for your next campaign.`,
-      footer: `@${brand.toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
-    },
-  ];
 }
 
 export function buildFallbackStoryboard(input: {
