@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Check, Circle, Plus, RefreshCw, Send, Sparkles, Trash2 } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { Finding, Section } from '../../utils/businessIntelligence.ts';
-import { AUDIENCE_LABELS, AUDIENCES, checkEmail, findBlockers, REVIEW_BUTTON, type Audience, type EmailContent } from '../../utils/emailContent.ts';
+import { AUDIENCE_LABELS, audienceLabel, AUDIENCES, checkEmail, findBlockers, REVIEW_BUTTON, type Audience, type EmailContent } from '../../utils/emailContent.ts';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 import { SuggestionList } from './SuggestionList.tsx';
 
@@ -31,7 +31,8 @@ interface EmailData {
   pointsOn: boolean;
   settings: Settings | null;
   usage: { used: number; limit: number };
-  audiences: Record<Audience, number>;
+  audiences: Partial<Record<Audience, number>>;
+  products: Array<{ product: string; people: number }>;
   consentCounts: { subscribed: number; pending: number; ended: number };
   consents: Array<{ email: string; status: string; source: string; evidence: string; consentedAt: string | null }>;
   withoutConsent: Array<{ id: string; name: string; email: string }>;
@@ -168,7 +169,7 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
 
   if (editor) {
     const set = (patch: Partial<EmailContent>) => setEditor((cur) => cur && { ...cur, content: { ...cur.content, ...patch }, dirty: true });
-    const people = data.audiences[editor.audience];
+    const people = data.audiences[editor.audience] ?? data.products.find((p) => `bought:${p.product}` === editor.audience)?.people ?? 0;
     const blockers = [...findBlockers(editor.content), ...(data.settings ? [] : ['Fill in your sender details on the overview first.']), ...(people === 0 ? ['Nobody in this group has agreed to your emails yet.'] : [])];
     const save = async () => {
       const body = { name: editor.name, audience: editor.audience, content: editor.content, version: editor.version };
@@ -227,6 +228,12 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
                   {AUDIENCES.filter((a) => a !== 'reward' || data.pointsOn || editor.audience === 'reward').map((a) => (
                     <option key={a} value={a}>{`${AUDIENCE_LABELS[a]} (${data.audiences[a]})`}</option>
                   ))}
+                  {data.products.length > 0 && (
+                    <optgroup label="Bought in your online shop">
+                      {data.products.map((p) => <option key={p.product} value={`bought:${p.product}`}>{`${p.product} (${p.people})`}</option>)}
+                    </optgroup>
+                  )}
+                  {editor.audience.startsWith('bought:') && !data.products.some((p) => `bought:${p.product}` === editor.audience) && <option value={editor.audience}>{audienceLabel(editor.audience)} (0)</option>}
                 </select>
               </label>
               <label className={`block ${mutedCls}`}>
@@ -430,7 +437,7 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h3 className="font-display text-base font-semibold">{c.name}</h3>
-              <p className={mutedCls}>{statusText(c)} · {AUDIENCE_LABELS[c.audience]}</p>
+              <p className={mutedCls}>{statusText(c)} · {audienceLabel(c.audience)}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {c.status === 'draft' && <button type="button" onClick={() => open({ ...c, dirty: false })} className={secondaryBtnCls}>{mayWrite ? 'Edit' : 'View'}</button>}

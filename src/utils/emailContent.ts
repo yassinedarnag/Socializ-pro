@@ -15,9 +15,12 @@ export interface EmailContent {
 export const REVIEW_BUTTON = 'review';
 
 export const AUDIENCES = ['all', 'open', 'customers', 'quiet', 'reward', 'review'] as const;
-export type Audience = (typeof AUDIENCES)[number];
+type FixedAudience = (typeof AUDIENCES)[number];
+/** Buyers of one product, from imported orders. The product stands after the colon. */
+export type Audience = FixedAudience | `bought:${string}`;
+export const isAudience = (v: unknown): v is Audience => typeof v === 'string' && ((AUDIENCES as readonly string[]).includes(v) || /^bought:.{1,200}$/.test(v));
 export const QUIET_DAYS = 60;
-export const AUDIENCE_LABELS: Record<Audience, string> = {
+export const AUDIENCE_LABELS: Record<FixedAudience, string> = {
   all: 'Everyone who agreed',
   open: 'Leads that are still open',
   customers: 'Customers',
@@ -25,6 +28,8 @@ export const AUDIENCE_LABELS: Record<Audience, string> = {
   reward: 'Customers with enough points for a reward',
   review: 'Customers who were never asked for a review',
 };
+
+export const audienceLabel = (a: Audience) => (a.startsWith('bought:') ? `Customers who bought "${a.slice(7)}"` : AUDIENCE_LABELS[a as FixedAudience]);
 
 export interface AudienceContact {
   id: string;
@@ -35,6 +40,8 @@ export interface AudienceContact {
   lastSaleOn: string | null;
   points: number;
   askedForReview: boolean;
+  /** Lower-case names of what they bought in an online shop. */
+  bought: string[];
 }
 
 /** Who gets the email: one entry per address, even when the same person is in the inbox twice. */
@@ -47,14 +54,15 @@ export function pickAudience(contacts: AudienceContact[], audience: Audience, no
     const person = same.reduce((a, b) => (b.points > a.points ? b : a));
     const isCustomer = same.some((c) => c.stage === 'won');
     const lastSaleOn = same.map((c) => c.lastSaleOn).filter(Boolean).sort().at(-1) ?? null;
-    const fits = {
+    const groups: Record<FixedAudience, boolean> = {
       all: true,
       open: !isCustomer && same.some((c) => c.stage !== 'lost'),
       customers: isCustomer,
       quiet: isCustomer && lastSaleOn !== null && lastSaleOn < cutoff,
       reward: cheapestReward !== null && person.points >= cheapestReward,
       review: (isCustomer || lastSaleOn !== null) && !same.some((c) => c.askedForReview),
-    }[audience];
+    };
+    const fits = audience.startsWith('bought:') ? same.some((c) => c.bought.includes(audience.slice(7).toLowerCase())) : groups[audience as FixedAudience];
     if (fits) out.push({ ...person, email });
   }
   return out;

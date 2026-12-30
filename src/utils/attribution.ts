@@ -134,7 +134,7 @@ export function computeAttribution(
 
   for (const v of visitCounts) credit(v, 'visits', v.visits);
   for (const l of records.leads) {
-    if (l.createdAt < period.start || l.createdAt >= period.end) continue;
+    if (l.fromShop || l.createdAt < period.start || l.createdAt >= period.end) continue;
     // A new lead belongs to what brought them in, whichever model is chosen for sales.
     const first = byClient.get(l.id)?.[0];
     if (first) credit(first, 'leads', 1);

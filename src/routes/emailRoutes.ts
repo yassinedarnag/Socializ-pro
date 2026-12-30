@@ -5,7 +5,7 @@ import { db } from '../db/index.ts';
 import { emailCampaigns, emailSettings } from '../db/schema.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError, type RequestWithMeta } from '../middleware/security.ts';
-import { assertEnumValue, assertFiniteNumber, assertNonEmptyString, optionalString } from '../middleware/validate.ts';
+import { assertFiniteNumber, assertNonEmptyString, optionalString } from '../middleware/validate.ts';
 import { verifyEmailWebhook } from '../services/emailProvider.ts';
 import {
   approveCampaign,
@@ -27,7 +27,7 @@ import {
   unsubscribe,
 } from '../services/emailService.ts';
 import { listUndecided } from '../services/websiteService.ts';
-import { AUDIENCES, parseEmailContent, renderEmailChoicePage } from '../utils/emailContent.ts';
+import { isAudience, parseEmailContent, renderEmailChoicePage } from '../utils/emailContent.ts';
 import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
 
 /** Links in emails, and delivery reports. Neither needs signing in. */
@@ -103,11 +103,11 @@ export function registerPublicEmailRoutes(app: Express, applyRateLimit: (bucket:
 export function registerEmailRoutes(app: Express, helpers: RouteHelpers) {
   const readVersion = (value: unknown) => assertFiniteNumber(value, 'version', { min: 1, max: 1_000_000, integer: true });
   const changed = (workspaceId: string, entityId: string, summary: string) => broadcastWorkspaceEvent({ type: 'email_updated', workspaceId, entityId, summary });
-  const readCampaign = (body: Record<string, unknown>) => ({
-    name: assertNonEmptyString(body.name, 'Name', { maxLen: 60 }),
-    audience: assertEnumValue(body.audience, 'audience', AUDIENCES, 'all'),
-    content: parseEmailContent(body.content),
-  });
+  const readCampaign = (body: Record<string, unknown>) => {
+    const audience = body.audience || 'all';
+    if (!isAudience(audience)) throw new HttpError(400, 'Choose who gets the email.');
+    return { name: assertNonEmptyString(body.name, 'Name', { maxLen: 60 }), audience, content: parseEmailContent(body.content) };
+  };
   const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 
   app.get(

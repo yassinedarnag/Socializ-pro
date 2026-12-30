@@ -24,6 +24,7 @@ import {
   type EmailContent,
 } from '../utils/emailContent.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
+import { loadBoughtProducts } from './shopService.ts';
 import { ensureReviewToken, listAskedClients, markAsked } from './reviewService.ts';
 import { getActiveProgram, getBalances, syncLoyalty } from './loyaltyService.ts';
 import { newId, recordActivity } from './businessIntelligenceService.ts';
@@ -193,7 +194,8 @@ async function loadContacts(tx: Pick<typeof db, 'select'>, workspaceId: string) 
     .groupBy(businessTransactions.clientId);
   const balances = await getBalances(tx, workspaceId);
   const asked = await listAskedClients(tx, workspaceId);
-  return rows.map(({ contactName, ...r }) => ({ ...r, name: contactName || r.name, points: balances.get(r.id) ?? 0, askedForReview: asked.has(r.id), lastSaleOn: sales.find((s) => s.clientId === r.id)?.last ?? null }));
+  const bought = await loadBoughtProducts(tx, workspaceId);
+  return rows.map(({ contactName, ...r }) => ({ ...r, name: contactName || r.name, points: balances.get(r.id) ?? 0, askedForReview: asked.has(r.id), bought: [...(bought.get(r.id)?.keys() ?? [])], lastSaleOn: sales.find((s) => s.clientId === r.id)?.last ?? null }));
 }
 
 export async function getEmailUsage(tx: Pick<typeof db, 'select'>, workspaceId: string, now = new Date()) {
@@ -208,6 +210,13 @@ export async function getEmailUsage(tx: Pick<typeof db, 'select'>, workspaceId: 
 }
 
 /** Everything that decides whether a campaign may go out. Checked at approval and again at the moment of sending. */
+/** The products most often bought by people who agreed to emails. */
+function countBuyers(contacts: Awaited<ReturnType<typeof loadContacts>>) {
+  const byProduct = new Map<string, Set<string>>();
+  for (const c of contacts) for (const p of c.bought) byProduct.set(p, (byProduct.get(p) ?? new Set()).add(c.email));
+  return [...byProduct].map(([product, people]) => ({ product, people: people.size })).sort((a, b) => b.people - a.people || a.product.localeCompare(b.product)).slice(0, 50);
+}
+
 async function checkSendable(tx: Pick<typeof db, 'select'>, campaign: Campaign, testMode: boolean) {
   const { workspaceId } = campaign;
   const stop = (reason: string) => ({ reason, people: [] });
@@ -399,6 +408,7 @@ export async function getEmailOverview(workspaceId: string) {
     settings: sender.settings && { senderName: sender.settings.senderName, replyTo: sender.settings.replyTo, postalAddress: sender.settings.postalAddress },
     usage,
     audiences: Object.fromEntries(AUDIENCES.map((a) => [a, pickAudience(contacts, a, now, program?.rewards[0].points ?? null).length])) as Record<Audience, number>,
+    products: countBuyers(contacts),
     consentCounts: { subscribed: consents.filter((c) => c.status === 'subscribed').length, pending: consents.filter((c) => c.status === 'pending').length, ended: consents.filter((c) => !['subscribed', 'pending'].includes(c.status)).length },
     consents: consents.slice(0, 200),
     withoutConsent,

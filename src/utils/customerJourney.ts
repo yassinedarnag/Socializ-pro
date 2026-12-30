@@ -29,7 +29,7 @@ export function median(values: number[]): number | null {
 
 /** Follows the leads that arrived in one month. A lead that skipped a step counts as having passed it. */
 export function computeJourneyMap(records: { leads: LeadRow[]; stageEvents: StageEventRow[]; transactions: TransactionRow[] }, period: ReportingPeriod): JourneyMap {
-  const cohort = records.leads.filter((l) => l.createdAt >= period.start && l.createdAt < period.end);
+  const cohort = records.leads.filter((l) => !l.fromShop && l.createdAt >= period.start && l.createdAt < period.end);
   const days: number[][] = STEPS.map(() => []);
   const counts = STEPS.map(() => 0);
   const buyers = new Set(records.transactions.filter((t) => t.kind === 'sale' && t.clientId).map((t) => t.clientId));

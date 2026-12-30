@@ -393,7 +393,8 @@ export async function getCustomerPortalOverview(workspaceId: string) {
     brandKit,
     posts: postRows.slice(0, 60),
     socialAccounts: socialRows,
-    leads: leadRows.slice(0, 60),
+    // Open leads first: thousands of imported buyers must not push them out of the inbox.
+    leads: [...leadRows.filter((l) => l.pipelineStage !== 'won'), ...leadRows.filter((l) => l.pipelineStage === 'won')].slice(0, 60),
     campaigns: metricRows,
     roi,
     checklist,

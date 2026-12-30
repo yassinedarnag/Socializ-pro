@@ -85,6 +85,8 @@ export interface LeadRow {
   pipelineStage: string;
   monthlyValueUsd: number;
   createdAt: Date;
+  /** Added by an order import. Such buyers are customers, but were never leads. */
+  fromShop?: boolean;
 }
 export interface StageEventRow {
   entityId: string;
@@ -119,13 +121,14 @@ function countsFor(records: BusinessRecords, period: ReportingPeriod): Record<Go
   const won = new Set(
     records.stageEvents.filter((e) => e.to === 'won' && within(e.occurredAt, period) && stillWon.has(e.entityId)).map((e) => e.entityId),
   );
-  // Before the first recorded stage change we cannot tell "none won" from "not recorded".
-  const firstEvent = Math.min(...records.stageEvents.map((e) => e.occurredAt.getTime()));
+  // Before the first recorded stage change we cannot tell "none won" from "not recorded". Imported orders say nothing about leads.
+  const buyers = new Set(records.leads.filter((l) => l.fromShop).map((l) => l.id));
+  const firstEvent = records.stageEvents.reduce((min, e) => (buyers.has(e.entityId) ? min : Math.min(min, e.occurredAt.getTime())), Infinity);
   const spendRows = records.campaigns.filter((c) => c.periodYm === period.ym);
   return {
     revenue: tx.length > 0 ? round2(tx.reduce((sum, t) => sum + signed(t), 0)) : null,
-    new_customers: firstEvent < period.end.getTime() ? won.size : null,
-    new_leads: records.leads.filter((l) => within(l.createdAt, period)).length,
+    new_customers: won.size > 0 || firstEvent < period.end.getTime() ? won.size : null,
+    new_leads: records.leads.filter((l) => !l.fromShop && within(l.createdAt, period)).length,
     posts_published: records.posts.filter((p) => within(p.publishedAt, period)).length,
     spend: spendRows.length > 0 ? round2(spendRows.reduce((sum, c) => sum + c.adSpendUsd, 0)) : null,
   };
@@ -150,7 +153,7 @@ export function computeMetrics(records: BusinessRecords, period: ReportingPeriod
 
   const metrics: Metric[] = [
     make('revenue', 'usd', 'Sales you recorded, minus refunds', 'No sales recorded for this month'),
-    make('new_customers', 'count', 'Leads moved to Won during the month', 'No lead has been moved to Won since tracking began'),
+    make('new_customers', 'count', 'Leads moved to Won, and first imported orders of new buyers', 'No lead has been moved to Won since tracking began'),
     make('new_leads', 'count', 'Leads inbox'),
     make('posts_published', 'count', 'Content calendar'),
     {
@@ -255,7 +258,7 @@ export function computeContributions(records: BusinessRecords, period: Reporting
     out.set(source, row);
     return row;
   };
-  for (const l of records.leads) if (within(l.createdAt, period)) get(l.leadSource || 'Unknown').leads += 1;
+  for (const l of records.leads) if (!l.fromShop && within(l.createdAt, period)) get(l.leadSource || 'Unknown').leads += 1;
   for (const t of records.transactions) {
     if (!t.occurredOn.startsWith(period.ym)) continue;
     const row = get((t.clientId && sourceOf.get(t.clientId)) || 'Not linked to a lead');
@@ -265,7 +268,7 @@ export function computeContributions(records: BusinessRecords, period: Reporting
 }
 
 /** Pages a suggestion can lead to. */
-export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review' | 'pages' | 'journey' | 'email' | 'loyalty' | 'reviews';
+export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review' | 'pages' | 'journey' | 'email' | 'loyalty' | 'reviews' | 'shop';
 
 export interface Finding {
   key: string;

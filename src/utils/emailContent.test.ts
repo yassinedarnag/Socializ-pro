@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import { formatSender, getEmailMode, verifyEmailWebhook } from '../services/emailProvider.ts';
-import { findBlockers, parseEmailContent, pickAudience, renderCampaignEmail, shouldStopSending } from './emailContent.ts';
+import { findBlockers, isAudience, parseEmailContent, pickAudience, renderCampaignEmail, shouldStopSending } from './emailContent.ts';
 
 const content = parseEmailContent({ subject: 'Hello\r\nBcc: x@example.com', body: 'Hi {name},\n\n<b>News</b> {points}', ctaLabel: 'Read "more"', pageId: 'page-1' });
 
@@ -25,7 +25,7 @@ test('an email with missing parts or links in the text cannot be sent', () => {
 });
 
 test('audiences count each address once and use only recorded sales', () => {
-  const c = (id: string, email: string, stage: string, lastSaleOn: string | null = null) => ({ id, name: id, email, stage, lastSaleOn, points: id === '2' || id === '6' ? 100 : 0, askedForReview: id === '6' });
+  const c = (id: string, email: string, stage: string, lastSaleOn: string | null = null) => ({ id, name: id, email, stage, lastSaleOn, points: id === '2' || id === '6' ? 100 : 0, askedForReview: id === '6', bought: id === '1' || id === '5' ? ['rye bread'] : [] });
   const people = [c('1', 'A@x.io', 'new_lead'), c('2', 'a@x.io', 'won', '2026-01-01'), c('3', 'b@x.io', 'lost'), c('4', 'c@x.io', 'proposal'), c('5', 'd@x.io', 'won'), c('6', 'e@x.io', 'won', '2026-06-20')];
   const pick = (a: Parameters<typeof pickAudience>[1]) => pickAudience(people, a, new Date('2026-07-01T00:00:00Z'), 100).map((p) => p.email);
   assert.deepEqual(pick('all'), ['a@x.io', 'b@x.io', 'c@x.io', 'd@x.io', 'e@x.io']);
@@ -34,6 +34,8 @@ test('audiences count each address once and use only recorded sales', () => {
   assert.deepEqual(pick('reward'), ['a@x.io', 'e@x.io']);
   assert.deepEqual(pickAudience(people, 'reward', new Date()), [], 'no program, no rewards');
   assert.deepEqual(pick('review'), ['a@x.io', 'd@x.io'], 'customers only, and nobody twice');
+  assert.deepEqual(pick('bought:Rye bread'), ['a@x.io', 'd@x.io']);
+  assert.deepEqual([isAudience('bought:x'), isAudience('bought:'), isAudience('nobody')], [true, false, false]);
   assert.deepEqual(pick('quiet'), ['a@x.io'], 'no recorded sale is unknown, not quiet');
 });
 

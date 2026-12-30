@@ -1,4 +1,5 @@
 import type { EmailContent } from '../utils/emailContent.ts';
+import type { OrderItem } from '../utils/orderFile.ts';
 import type { ReviewLink } from '../utils/reviews.ts';
 import type { Reward } from '../utils/loyalty.ts';
 import type { PageContent } from '../utils/landingPage.ts';
@@ -159,6 +160,7 @@ export const clients = pgTable('clients', {
   nextAction: text('next_action').notNull().default(''),
   onboardingStep: integer('onboarding_step').notNull().default(8),
   notes: text('notes').notNull().default(''),
+  fromShop: boolean('from_shop').notNull().default(false), // added by an order import: a customer, but never a lead
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -1204,7 +1206,7 @@ export const businessTransactions = pgTable(
     amountUsd: doublePrecision('amount_usd').notNull(), // always positive
     occurredOn: text('occurred_on').notNull(), // YYYY-MM-DD
     description: text('description').notNull().default(''),
-    source: text('source').notNull().default('manual'), // manual | won_lead
+    source: text('source').notNull().default('manual'), // manual | won_lead | shop
     sourceRef: text('source_ref'), // id in the source, so one event is never counted twice
     voidedAt: timestamp('voided_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -1546,4 +1548,57 @@ export const customerReviews = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('customer_reviews_workspace').on(t.workspaceId, t.reviewedOn)],
+);
+
+// 67. Order files a customer imported. People this import added or moved to Won are kept, so it can be undone.
+export const shopImports = pgTable(
+  'shop_imports',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    shop: text('shop').notNull(),
+    fileName: text('file_name').notNull().default(''),
+    ordersAdded: integer('orders_added').notNull().default(0),
+    ordersKnown: integer('orders_known').notNull().default(0),
+    salesLinked: integer('sales_linked').notNull().default(0),
+    refundsAdded: integer('refunds_added').notNull().default(0),
+    people: jsonb('people').$type<Array<{ id: string; from: string | null }>>().notNull().default([]), // from = null: added by this import
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    undoneAt: timestamp('undone_at'),
+  },
+  (t) => [index('shop_imports_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+// 68. Orders of an online shop. The money is in business_transactions; this adds the number and the products.
+export const shopOrders = pgTable(
+  'shop_orders',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    importId: text('import_id')
+      .references(() => shopImports.id, { onDelete: 'cascade' })
+      .notNull(),
+    shop: text('shop').notNull(),
+    number: text('number').notNull(),
+    orderedOn: text('ordered_on').notNull(), // YYYY-MM-DD
+    totalUsd: doublePrecision('total_usd').notNull(),
+    refundedUsd: doublePrecision('refunded_usd').notNull().default(0),
+    items: jsonb('items').$type<OrderItem[]>().notNull(),
+    clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    transactionId: text('transaction_id')
+      .references(() => businessTransactions.id, { onDelete: 'cascade' })
+      .notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('shop_orders_number').on(t.workspaceId, t.shop, t.number),
+    index('shop_orders_day').on(t.workspaceId, t.orderedOn),
+    index('shop_orders_import').on(t.importId),
+    index('shop_orders_client').on(t.clientId),
+    index('shop_orders_transaction').on(t.transactionId),
+  ],
 );

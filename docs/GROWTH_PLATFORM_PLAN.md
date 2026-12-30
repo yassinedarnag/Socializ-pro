@@ -27,7 +27,7 @@ Status words used here:
 | 12 | Experimentation | Not started | – |
 | 2 | SEO & Organic Growth | Not started | – |
 | 4 | Reputation & Reviews | **Complete for your own review form (AI wording not tested live)** | Private review links, requests by link or email, public form, answers, reviews on landing pages, ratings. Google and Facebook reviews are entered by hand |
-| 6 | E-commerce Growth | Not started | – |
+| 6 | E-commerce Growth | **Complete for order files (AI wording not tested live).** Direct shop connection not started | Import of order files (CSV) with check, undo and refunds; products, bought together, advice, emails to buyers of a product |
 
 ## 1. Architecture assessment
 
@@ -105,7 +105,7 @@ Business intelligence layer (done)
 | 3 (done) | 14, 15 | Real team access before more modules multiply the permission work | Stripe test; email sender (optional) |
 | 4 (done) | 1, 9, 10 | Visits make attribution and journeys real | – |
 | 5 (email built, 7 and 4 done) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
-| 6 | 6 | Imports real orders | A Shopify app or shop API keys |
+| 6 (order files done) | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
 | 8 | 12, 11, 17 | Pointless without traffic and months of history | – |
 
@@ -127,6 +127,9 @@ record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change i
 
 **Added in step 5 (reviews):** `review_settings` (public links), `review_requests` (one private link per customer),
 `customer_reviews`.
+
+**Added in step 6:** `shop_imports`, `shop_orders` (with their products), and `clients.from_shop`. The money of each order is
+in `business_transactions` with the source `shop`.
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -163,6 +166,9 @@ record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change i
 | `PUT /reviews/links`, `POST /reviews/requests` | Public review sites; the private link of one customer |
 | `POST /reviews`, `DELETE /reviews/:id` | Enter or remove a review from another site |
 | `POST /reviews/:id/draft-reply`, `PUT /reviews/:id/reply`, `/shown` | Suggest and save an answer; show on landing pages |
+| `GET /shop`, `POST /shop/explain` | Orders, products and advice of a month; the same in plain words |
+| `POST /shop/check`, `POST /shop/imports` | What an import would do; import up to 500 orders at a time |
+| `POST /shop/imports/:id/undo` | Take an import back |
 
 Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
 `GET` and `POST /e/confirm/:token` and `/e/stop/:id` (agree and unsubscribe), `POST /api/webhooks/email` (delivery reports).
@@ -267,6 +273,23 @@ to what was used.
 - Without reviews the average is "unknown", never 0.
 - Not built: reading or answering Google and Facebook reviews inside the app (needs approved access to the Google Business
   Profile API and a Meta app), automatic requests after a sale, a second review by the same person.
+
+**Module 6:** 1–5 pass for order files. It serves "revenue" and "new customers". For 6: try one real export of each shop
+system you support. The tests use files written in Shopify's layout, not a file from a live shop.
+
+**Online shop rules**
+- The file is read in the browser. Only the fields named on the screen are sent, so addresses and phone numbers stay there.
+- An order counts once per shop and order number, however often a file is imported. A later file can only add new orders and
+  higher refunds. A different total is reported and not changed.
+- An order with the day and amount of a sale entered by hand is connected to it and counted once, unless the customer says no.
+- Unpaid, partly paid, cancelled and free orders are left out, and so are other currencies. Each reason is shown with its count.
+- An order counts with its full total, which can include tax and shipping. Refunds count on the day of the order, because order
+  files have no refund date.
+- Buyers become customers on the day of their first known order. They never count as new leads, in no report. An open lead who
+  orders moves to Won. Nobody gets marketing emails because of an import.
+- Undo removes the orders, their sales, and people the import added who did nothing else since.
+- Advice is measured up to the newest order, because a file can be old.
+- Not built: a direct connection to Shopify, WooCommerce or others; stock; abandoned carts; other currencies; Excel files.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

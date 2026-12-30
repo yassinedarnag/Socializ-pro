@@ -10,6 +10,7 @@ import {
   clients,
   customerCampaignMetrics,
   customerReviews,
+  shopOrders,
   emailMessages,
   healthLimits,
   posts,
@@ -94,14 +95,14 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
 
 /** Where the numbers come from, and what is not connected. */
 async function listDataSources(workspaceId: string) {
-  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits | typeof emailMessages | typeof customerReviews) => {
+  const last = async (table: typeof businessTransactions | typeof clients | typeof customerCampaignMetrics | typeof posts | typeof webVisits | typeof emailMessages | typeof customerReviews | typeof shopOrders) => {
     const [row] = await db
       .select({ n: sql<number>`count(*)::int`, at: sql<string | null>`max(${table.createdAt})` })
       .from(table)
       .where(and(eq(table.workspaceId, workspaceId), table === emailMessages ? isNotNull(emailMessages.sentAt) : undefined));
     return row;
   };
-  const [tx, leads, campaigns, content, visits, emails, reviews, linkedin] = await Promise.all([
+  const [tx, leads, campaigns, content, visits, emails, reviews, orders, linkedin] = await Promise.all([
     last(businessTransactions),
     last(clients),
     last(customerCampaignMetrics),
@@ -109,6 +110,7 @@ async function listDataSources(workspaceId: string) {
     last(webVisits),
     last(emailMessages),
     last(customerReviews),
+    last(shopOrders),
     db
       .select({ expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
@@ -125,7 +127,7 @@ async function listDataSources(workspaceId: string) {
   const missing = (key: string, label: string, how: string) => ({ key, label, status: 'not_connected' as const, records: 0, lastRecordOn: null, how });
   const linkedinLive = linkedin[0] && linkedin[0].expiresAt > new Date();
   return [
-    own('sales', 'Sales and refunds', tx, 'You enter them, or win a lead. Also used for Loyalty'),
+    own('sales', 'Sales and refunds', tx, 'You enter them, win a lead, or import orders. Also used for Loyalty'),
     own('leads', 'Leads', leads, 'Public form, or entered by you'),
     own('campaigns', 'Campaign spend', campaigns, 'You enter it'),
     own('content', 'Posts', content, 'Content calendar'),
@@ -138,7 +140,8 @@ async function listDataSources(workspaceId: string) {
     missing('google_reviews', 'Google and Facebook reviews', 'No integration yet. Enter those reviews by hand'),
     missing('website', 'Your own website', 'No integration yet. Link it to a landing page to see those visits'),
     missing('ads', 'Ad platforms (Meta, Google)', 'No integration yet'),
-    missing('shop', 'Online shop', 'No integration yet'),
+    own('shop', 'Online shop orders', orders, 'Imported from a file'),
+    missing('shop_live', 'Direct shop connection (Shopify and others)', 'No integration yet. Import an order file'),
   ];
 }
 

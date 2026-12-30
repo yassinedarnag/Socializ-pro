@@ -62,6 +62,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Cancel from "Manage card, invoices or cancel". Plan & Usage shows the end date, and new posts are blocked after it.
 - [ ] Publish a landing page, open it on your phone, send the form, and find yourself in Leads Inbox and Sources & Journeys.
 - [ ] Loyalty: record a sale for a customer, set up a points program, open their points card on a phone, and give a reward.
+- [ ] Online shop: export orders from your real shop as CSV, import them, compare one month with the shop's own report, then undo.
 - [ ] Reviews: copy a review link, send a review from a phone, answer it, and show it on a landing page.
 - [ ] Tick the email box on your landing page, confirm, send yourself an email, and unsubscribe. Check it is not in spam.
 - [ ] Invite a second person as editor and open the link in another browser. They can write, but not approve.

@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   Palette,
   Gift,
+  ShoppingCart,
   Star,
   Mail,
   PanelsTopLeft,
@@ -38,6 +39,7 @@ import { roleCan, type CustomerPermission, type CustomerRole } from '../../confi
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
+import { ShopWorkspace } from './ShopWorkspace.tsx';
 import { ReviewsWorkspace } from './ReviewsWorkspace.tsx';
 import { LoyaltyWorkspace } from './LoyaltyWorkspace.tsx';
 import { LandingPagesWorkspace } from './LandingPagesWorkspace.tsx';
@@ -52,7 +54,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'loyalty' | 'reviews' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -166,6 +168,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
   { id: 'email', label: 'Email Marketing', icon: Mail },
   { id: 'leads', label: 'Leads Inbox', icon: Users },
+  { id: 'shop', label: 'Online Shop', icon: ShoppingCart },
   { id: 'loyalty', label: 'Loyalty', icon: Gift },
   { id: 'reviews', label: 'Reviews', icon: Star },
   { id: 'journey', label: 'Sources & Journeys', icon: Route },
@@ -1451,6 +1454,8 @@ export function CustomerPortal({
               {tab === 'loyalty' && <LoyaltyWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenSection={setTab} />}
 
               {tab === 'reviews' && <ReviewsWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenSection={setTab} />}
+
+              {tab === 'shop' && <ShopWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
 
               {tab === 'journey' && (
                 <JourneyWorkspace workspaceId={workspaceId} role={role} leads={overview.leads} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />

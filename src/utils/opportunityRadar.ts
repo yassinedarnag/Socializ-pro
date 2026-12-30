@@ -61,8 +61,10 @@ export function findOpportunities(records: BusinessRecords, now: Date, leadWaitD
 
   const today = now.toISOString().slice(0, 10);
   const moved = lastMovedAt(records);
+  const salesOf = new Map<string, TransactionRow[]>();
+  for (const t of records.transactions) if (t.clientId) salesOf.set(t.clientId, [...(salesOf.get(t.clientId) ?? []), t]);
   for (const lead of records.leads) {
-    const sales = records.transactions.filter((t) => t.clientId === lead.id);
+    const sales = salesOf.get(lead.id) ?? [];
     const total = round2(sales.reduce((sum, t) => sum + signed(t), 0));
     if (lead.pipelineStage === 'won' && total > 0) {
       const last = sales.filter((t) => t.kind === 'sale').map((t) => t.occurredOn).sort().at(-1)!;
@@ -99,7 +101,7 @@ export function findOpportunities(records: BusinessRecords, now: Date, leadWaitD
   // Best lead source: needs two sources with enough finished deals, and a clear gap.
   const sources = new Map<string, { won: number; closed: number }>();
   for (const l of records.leads) {
-    if (!['won', 'lost'].includes(l.pipelineStage) || daysBetween(l.createdAt, now) > SOURCE_WINDOW_DAYS) continue;
+    if (l.fromShop || !['won', 'lost'].includes(l.pipelineStage) || daysBetween(l.createdAt, now) > SOURCE_WINDOW_DAYS) continue;
     const s = sources.get(l.leadSource) ?? { won: 0, closed: 0 };
     s.closed += 1;
     if (l.pipelineStage === 'won') s.won += 1;

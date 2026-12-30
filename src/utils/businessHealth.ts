@@ -96,9 +96,9 @@ export function computeHealthChecks(
   }
   {
     const base = { key: 'lead_flow', label: 'New leads', goalMetric: 'new_leads' as const, section: 'leads' as const, rule: `Last 30 days against the 30 days before. ${TREND_RULE}` };
-    const count = (test: (day: string) => boolean) => records.leads.filter((l) => test(iso(l.createdAt))).length;
+    const count = (test: (day: string) => boolean) => records.leads.filter((l) => !l.fromShop && test(iso(l.createdAt))).length;
     const [recent, earlier] = [count(inRecent), count(inEarlier)];
-    if (earlier < 5 || !records.leads.some((l) => iso(l.createdAt) <= earlierFrom)) {
+    if (earlier < 5 || !records.leads.some((l) => !l.fromShop && iso(l.createdAt) <= earlierFrom)) {
       checks.push({ ...base, status: 'unknown', evidence: 'Needs 60 days of history and at least 5 leads in the earlier 30 days.' });
     } else {
       const t = trend(recent, earlier);

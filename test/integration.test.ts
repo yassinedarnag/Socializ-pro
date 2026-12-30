@@ -89,8 +89,9 @@ const stranger = () => (strangerAccount ??= register('stranger'));
 
 let earlyAccount: Awaited<ReturnType<typeof register>>;
 
-async function register(name: string) {
+async function register(name: string, headers?: Record<string, string>) {
   const r = await call('POST', '/api/auth/register', {
+    headers,
     body: { email: `${name}-${run}@example.com`, username: `${name}-${run}`, displayName: name, businessName: `${name} Shop`, password: 'correct horse 9' },
   });
   assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -1226,6 +1227,134 @@ test('reviews: ask, public form, answer, landing page, email and deletion', { sk
   await pool.query(`UPDATE workspace_subscriptions SET status = 'canceled' WHERE workspace_id = $1`, [u.ws]);
   assert.deepEqual([(await open(cross)).status, (await ask('cross')).status], [404, 402]);
   await pool.query('UPDATE workspace_subscriptions SET status = $2 WHERE workspace_id = $1', [u.ws, plan.status]);
+});
+
+test('online shop: import orders, no double counting, refunds, products, email by product, undo', { skip }, async () => {
+  const u = await register('shopper', { 'X-Forwarded-For': '10.4.0.1' }); // its own account: the tests together would reach the request limit
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}${path.includes('?') ? '&' : '?'}workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const mail = (n: string) => `${n}-shop-${run}@example.com`;
+  const client = async (n: string) => (await pool.query('SELECT id, name, pipeline_stage, created_at::text AS at FROM clients WHERE workspace_id = $1 AND email = $2', [u.ws, mail(n)])).rows;
+  // Far from the dates of the other tests in this workspace.
+  const ym = '2025-03';
+  const metric = async (key: string, month = ym) => (await api('GET', `/api/customer/intelligence?period=${month}`)).body.metrics.find((m: any) => m.key === key).value;
+  const shop = async () => (await api('GET', `/api/customer/shop?month=${ym}`)).body;
+  const order = (number: string, orderedOn: string, totalUsd: number, buyer: string | null, products: string[] = [], refundedUsd = 0) => ({ number, orderedOn, totalUsd, refundedUsd, buyer: buyer && { email: mail(buyer), name: `${buyer} Buyer` }, items: products.map((product) => ({ product, quantity: 1, priceUsd: 10 })) });
+  const importId = () => `imp-${crypto.randomUUID()}`;
+  const send = (orders: object[], over: object = {}, token = u.token) => api('POST', '/api/customer/shop/imports', { importId: importId(), shop: 'Bakery', fileName: 'march.csv', last: true, addBuyers: true, linkEntered: true, orders, ...over }, token);
+
+  assert.deepEqual([(await shop()).totalOrders, (await shop()).month.revenueUsd, await metric('revenue')], [0, null, null]);
+  // An open lead who later orders, and a sale somebody typed in.
+  await api('POST', '/api/customer/leads', { name: 'Olaf Open', email: mail('olaf'), leadSource: 'Shop' });
+  await pool.query(`UPDATE clients SET created_at = '2025-02-01' WHERE email = $1`, [mail('olaf')]);
+  const typed = (await api('POST', '/api/customer/transactions', { amountUsd: 40, occurredOn: '2025-03-04', kind: 'sale' })).body.transaction.id;
+  const leadsBefore = await metric('new_leads');
+
+  const orders = [
+    order('1', '2025-03-02', 20, 'mia', ['Rye bread', 'Butter']),
+    order('2', '2025-03-03', 30, 'olaf', ['Rye bread', 'Butter'], 10),
+    order('3', '2025-03-04', 40, 'nils', ['Rye bread', 'Butter', 'Jam']),
+    order('4', '2025-03-20', 25, 'mia', ['rye bread']),
+    order('5', '2025-03-21', 5, null, ['Jam']),
+  ];
+  // Who may do it, and what is refused.
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, uid, email, role, status) VALUES ($3, $1, $2, $4, 'editor', 'active')`, [u.ws, other.uid, `wm-${crypto.randomUUID()}`, `stranger-${run}@example.com`]);
+  assert.equal((await send(orders, {}, other.token)).status, 403);
+  assert.equal((await send([{ ...orders[0], totalUsd: -1 }])).status, 400);
+  assert.equal((await send(orders, { importId: 'x' })).status, 400);
+  assert.equal((await send(Array.from({ length: 501 }, (_, i) => order(String(i), '2025-03-01', 1, null)))).status, 400);
+
+  // The check changes nothing and tells what will happen.
+  const check = async (list: object[]) => (await api('POST', '/api/customer/shop/check', { shop: 'Bakery', orders: list })).body;
+  assert.deepEqual(await check(orders), { fresh: 5, known: 0, newRefunds: 0, changedTotals: 0, alreadyEntered: 1 });
+  assert.equal((await client('mia')).length, 0);
+
+  // Two parts of one file, and the same part sent twice at the same moment.
+  const id = importId();
+  const same = await Promise.all([1, 2].map(() => send(orders.slice(0, 3), { importId: id, last: false })));
+  assert.deepEqual(same.map((r) => r.status), [201, 201]);
+  const done = await send(orders.slice(3), { importId: id });
+  assert.deepEqual(done.body, { ordersAdded: 5, ordersKnown: 3, salesLinked: 1, refundsAdded: 1, buyersAdded: 2 });
+  assert.equal((await send(orders, { importId: id, shop: 'Else' })).status, 404);
+  assert.equal((await call('POST', `/api/customer/shop/imports/${id}/undo`, { token: other.token, body: { workspaceId: other.ws } })).status, 404);
+
+  // 20 + (30 - 10) + 40 typed by hand and counted once + 25 + 5.
+  assert.equal(await metric('revenue'), 110);
+  assert.deepEqual([await metric('new_customers'), await metric('new_leads')], [3, leadsBefore], 'buyers are customers, not leads');
+  const [mia] = await client('mia');
+  assert.deepEqual([mia.name, mia.pipeline_stage, mia.at.slice(0, 10)], ['mia Buyer', 'won', '2025-03-02']);
+  const [olaf] = await client('olaf');
+  assert.deepEqual([olaf.name, olaf.pipeline_stage], ['Olaf Open', 'won']);
+  const view = await shop();
+  assert.deepEqual([view.month.orders, view.month.revenueUsd, view.month.averageOrderUsd, view.month.returningOrders, view.month.ordersWithoutBuyer], [5, 110, 24, 1, 1]);
+  assert.deepEqual(view.month.products[0], { product: 'Rye bread', orders: 4, units: 4, salesUsd: 40, previousUnits: 0 });
+  assert.deepEqual(view.pairs[0], { a: 'Butter', b: 'Rye bread', together: 3, withA: 3 });
+  const story = (await api('GET', `/api/customer/leads/${mia.id}/journey`)).body.timeline;
+  assert.ok(story.some((t: any) => t.detail === 'Order 4 (Bakery)'));
+  assert.ok((await api('POST', '/api/customer/shop/explain', { month: ym })).body.text.includes('5 orders in 2025-03'));
+
+  // Advice becomes an action under a goal.
+  assert.ok(['shop:stale', 'shop:pair:butter+rye bread'].every((k) => view.suggestions.some((f: any) => f.key === k)));
+  const action = await api('POST', '/api/customer/actions', { period: new Date().toISOString().slice(0, 7), findingKey: 'shop:pair:butter+rye bread', status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule, action.body.action.goalMetric], [201, 'shop', 'revenue']);
+
+  // The same file later: only the new refund counts. A removed sale does not come back.
+  const later = orders.map((o) => (o.number === '1' ? { ...o, refundedUsd: 20 } : o.number === '4' ? { ...o, totalUsd: 26 } : o));
+  assert.deepEqual(await check(later), { fresh: 0, known: 5, newRefunds: 1, changedTotals: 1, alreadyEntered: 0 });
+  await send(later);
+  await send(later);
+  assert.equal(await metric('revenue'), 90);
+  const five = (await pool.query(`SELECT transaction_id AS id FROM shop_orders WHERE workspace_id = $1 AND number = '5'`, [u.ws])).rows[0].id;
+  await api('DELETE', `/api/customer/transactions/${five}`);
+  await send(later);
+  assert.deepEqual([await metric('revenue'), (await shop()).month.orders], [85, 4]);
+
+  // An older file moves the first order of a buyer back.
+  const old = importId();
+  await send([order('0', '2025-02-10', 12, 'mia', ['Jam'])], { importId: old, fileName: 'february.csv' });
+  assert.equal((await client('mia'))[0].at.slice(0, 10), '2025-02-10');
+  assert.deepEqual([await metric('new_customers', '2025-02'), await metric('new_customers')], [1, 2]);
+
+  await api('PUT', '/api/customer/email/settings', { senderName: 'Bakery', replyTo: mail('shop'), postalAddress: '1 Main Street, Springfield' });
+  // An email to buyers of one product, only where they agreed. Mia got her money back for order 1, not for order 4.
+  for (const n of ['mia', 'nils']) assert.equal((await api('POST', '/api/customer/email/contacts', { clientId: (await client(n))[0].id, evidence: 'Asked for it in our shop' })).status, 201);
+  const products = (await api('GET', '/api/customer/email')).body.products;
+  assert.deepEqual([products.find((p: any) => p.product === 'rye bread').people, products.find((p: any) => p.product === 'butter').people], [2, 1]);
+  const content = { subject: 'New butter', preheader: '', body: 'Hi {name}, we have new butter.', ctaLabel: '', pageId: null };
+  assert.equal((await api('POST', '/api/customer/email/campaigns', { name: 'B', audience: 'bought:', content })).status, 400);
+  const { campaign } = (await api('POST', '/api/customer/email/campaigns', { name: 'Butter', audience: 'bought:butter', content })).body;
+  assert.equal((await api('POST', `/api/customer/email/campaigns/${campaign.id}/send`, { version: 1 })).status, 200);
+  await until('the butter email', async () => mailsTo(mail('nils'))[0]);
+  assert.deepEqual([mailsTo(mail('mia')).length, mailsTo(mail('olaf')).length], [0, 0]);
+
+  // Undo: the numbers go back, the typed sale stays, and so do people who did something else.
+  assert.equal((await api('POST', `/api/customer/shop/imports/${old}/undo`, {})).status, 200);
+  assert.equal((await client('mia'))[0].at.slice(0, 10), '2025-03-02');
+  await send([order('9', '2025-03-25', 7, 'pia')], { fileName: 'extra.csv' });
+  const undone = await Promise.all([1, 2].map(() => api('POST', `/api/customer/shop/imports/${id}/undo`, {})));
+  assert.deepEqual(undone.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(await metric('revenue'), 47, 'the typed sale and the other import');
+  assert.equal((await pool.query('SELECT voided_at FROM business_transactions WHERE id = $1', [typed])).rows[0].voided_at, null);
+  assert.deepEqual([(await client('olaf'))[0].pipeline_stage, (await client('nils')).length, (await client('pia')).length], ['new_lead', 1, 1]);
+  assert.equal((await send(orders, { importId: id })).status, 409);
+
+  // A large file in parts, in reasonable time. Undo removes all of its people.
+  const big = importId();
+  const many = Array.from({ length: 3000 }, (_, i) => order(`B${i}`, `2025-01-${String((i % 28) + 1).padStart(2, '0')}`, 10, `b${i % 2000}`, ['Roll']));
+  const started = Date.now();
+  for (let i = 0; i < many.length; i += 500) assert.equal((await send(many.slice(i, i + 500), { importId: big, last: i === 2500 })).status, 201);
+  assert.equal(await metric('revenue', '2025-01'), 30_000);
+  assert.ok(Date.now() - started < 20_000, `took ${Date.now() - started} ms`);
+  const inbox = (await api('GET', '/api/customer/overview')).body.leads;
+  assert.ok(inbox.some((l: any) => l.email === mail('olaf')), 'buyers do not push open leads out');
+  const gone = (await api('POST', `/api/customer/shop/imports/${big}/undo`, {})).body;
+  assert.deepEqual([gone.ordersRemoved, gone.peopleRemoved], [3000, 2000]);
+
+  // Without a plan nothing new is imported, but undoing still works.
+  const { status } = (await pool.query('SELECT status FROM workspace_subscriptions WHERE workspace_id = $1', [u.ws])).rows[0];
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'canceled' WHERE workspace_id = $1`, [u.ws]);
+  assert.equal((await send([order('10', '2025-03-25', 7, null)])).status, 402);
+  await pool.query('UPDATE workspace_subscriptions SET status = $2 WHERE workspace_id = $1', [u.ws, status]);
 });
 
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
