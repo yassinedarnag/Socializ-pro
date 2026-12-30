@@ -114,6 +114,8 @@ import {
   registerSaasRoutes,
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
+import { registerGrowthRoutes } from './src/routes/growthRoutes.ts';
+import type { RouteHelpers } from './src/routes/workspaceGuards.ts';
 import { startPostPublisher, stopPostPublisher } from './src/services/postPublisher.ts';
 import { ensureDefaultSaasPlans } from './src/services/saasPlatformService.ts';
 
@@ -348,6 +350,7 @@ async function startServer() {
       '/api/customer/ad-variations',
       '/api/customer/leads/:id/ai-followup',
       '/api/customer/roi/ai-coach',
+      '/api/customer/reviews/generate',
       '/api/customer/studio/storyboard',
       '/api/customer/competitors/analyze',
     ],
@@ -4133,7 +4136,7 @@ Return ONLY raw JSON with no markdown fences.`,
   });
 
   // SaaS Owner Console + Separate Customer Growth Studio APIs
-  registerSaasRoutes(app, {
+  const customerHelpers: RouteHelpers = {
     verifyWorkspaceAccess: async (req, workspaceId) => {
       if (!req.user?.uid) return false;
       const ws = await verifyWorkspaceAccess(workspaceId, req.user.uid);
@@ -4150,7 +4153,9 @@ Return ONLY raw JSON with no markdown fences.`,
         details,
       );
     },
-  });
+  };
+  registerSaasRoutes(app, customerHelpers);
+  registerGrowthRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {

@@ -69,6 +69,10 @@ async function call(method: string, path: string, opts: { token?: string; body?:
   return { status: res.status, body: (await res.json().catch(() => ({}))) as any };
 }
 
+// Sign-up is rate limited per address, so tests share one "someone else" account.
+let strangerAccount: ReturnType<typeof register> | undefined;
+const stranger = () => (strangerAccount ??= register('stranger'));
+
 async function register(name: string) {
   const r = await call('POST', '/api/auth/register', {
     body: { email: `${name}-${run}@example.com`, username: `${name}-${run}`, displayName: name, businessName: `${name} Shop`, password: 'correct horse 9' },
@@ -195,7 +199,7 @@ test('an owner can still be created after customers sign up, but only with the t
 
 test('customers are kept out of company tools and other workspaces', { skip }, async () => {
   const a = await register('ann');
-  const b = await register('bob');
+  const b = await stranger();
   for (const path of ['/api/ai-providers', '/api/mcp-servers', '/api/analytics/nl2sql', '/api/campaigns']) {
     assert.equal((await call('POST', path, { token: a.token, body: { workspaceId: a.ws } })).status, 403, path);
   }
@@ -268,7 +272,7 @@ test('sign up, pay, generate, approve, publish', { skip }, async () => {
 
   // Connect LinkedIn.
   const state = await connectLinkedIn(u);
-  const other = await register('mallory');
+  const other = await stranger();
   assert.equal((await call('POST', '/api/customer/linkedin/complete', { token: other.token, body: { workspaceId: other.ws, code: 'c', state } })).status, 400);
   const { rows: conn } = await pool.query(`SELECT access_token_enc FROM social_connections WHERE workspace_id = $1`, [u.ws]);
   assert.equal(conn[0].access_token_enc.includes('li-secret-token'), false);
@@ -343,4 +347,93 @@ test('the scheduler publishes approved, due LinkedIn posts and nothing else', { 
   assert.match(failed.body.error, /Reconnect LinkedIn/);
   linkedInStatus = 201;
   assert.equal((await publish()).status, 200);
+});
+
+test('business review: goal, real sales, action and written review', { skip }, async () => {
+  const u = await register('review');
+  const outsider = await stranger();
+  const ym = new Date().toISOString().slice(0, 7);
+  const day = new Date().toISOString().slice(0, 10);
+  const lastMonth = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5)) - 2, 1)).toISOString().slice(0, 7);
+  const as = (who: { token: string }) => (method: string, path: string, body?: object) =>
+    call(method, body ? path : `${path}${path.includes('?') ? '&' : '?'}workspaceId=${u.ws}`, { token: who.token, body: body && { workspaceId: u.ws, ...body } });
+  const mine = as(u);
+  const view = async () => (await mine('GET', `/api/customer/intelligence?period=${ym}`)).body;
+  const metric = (v: any, key: string) => v.metrics.find((m: any) => m.key === key);
+
+  // Empty: unknown stays unknown, and there is nothing to review.
+  const start = await view();
+  assert.equal(metric(start, 'revenue').value, null);
+  assert.deepEqual([start.goals, start.transactions, start.findings, start.review], [[], [], [], null]);
+  assert.equal((await mine('POST', '/api/customer/reviews/generate', { period: ym })).status, 409);
+
+  // Goal.
+  assert.equal((await mine('PUT', '/api/customer/goals', { metric: 'revenue', period: ym, targetValue: 500 })).status, 200);
+  assert.equal((await mine('PUT', '/api/customer/goals', { metric: 'revenue', period: ym, targetValue: 1000 })).status, 200);
+  assert.equal((await mine('PUT', '/api/customer/goals', { metric: 'revenue', period: lastMonth, targetValue: 1 })).status, 409);
+  assert.equal((await mine('PUT', '/api/customer/goals', { metric: 'vibes', period: ym, targetValue: 1 })).status, 400);
+
+  // A won lead becomes one customer and one sale, however often the button is pressed.
+  const lead = (await mine('POST', '/api/customer/leads', { name: 'Dana', leadSource: 'LinkedIn', monthlyValueUsd: 9999 })).body.lead;
+  const convert = () => mine('POST', `/api/customer/leads/${lead.id}/convert-to-revenue`, { revenueUsd: 600 });
+  assert.deepEqual((await Promise.all([convert(), convert()])).map((r) => r.status).sort(), [200, 409]);
+
+  // More sales, a refund, and bad input.
+  const add = (body: object) => mine('POST', '/api/customer/transactions', { amountUsd: 100, occurredOn: day, ...body });
+  assert.equal((await add({ amountUsd: 450.5, clientId: lead.id })).status, 201);
+  assert.equal((await add({ kind: 'refund', amountUsd: 50.5 })).status, 201);
+  const mistake = await add({ amountUsd: 777 });
+  assert.equal((await add({ occurredOn: '2090-01-01' })).status, 400);
+  assert.equal((await add({ amountUsd: -5 })).status, 400);
+  const foreignLead = (await call('POST', '/api/customer/leads', { token: outsider.token, body: { workspaceId: outsider.ws, name: 'Foreign' } })).body.lead;
+  assert.equal((await add({ clientId: foreignLead.id })).status, 404, 'cannot link another workspace\'s customer');
+  assert.equal((await mine('DELETE', `/api/customer/transactions/${mistake.body.transaction.id}`)).status, 200);
+  assert.ok((await pool.query('SELECT voided_at FROM business_transactions WHERE id = $1', [mistake.body.transaction.id])).rows[0].voided_at);
+
+  const result = await view();
+  assert.equal(metric(result, 'revenue').value, 1000);
+  assert.equal(metric(result, 'new_customers').value, 1);
+  assert.equal(result.goals.length, 1);
+  assert.deepEqual([result.goals[0].status, result.goals[0].pct], ['reached', 100]);
+  assert.deepEqual(result.contributions[0], { source: 'LinkedIn', leads: 1, revenueUsd: 1050.5 });
+  assert.equal(result.dataSources.find((s: any) => s.key === 'website').status, 'not_connected');
+
+  // A post marked as published by hand counts in the month.
+  const post = await createPost(u);
+  assert.equal((await mine('POST', '/api/customer/actions', { period: ym, findingKey: 'made-up' })).status, 409);
+  const action = await mine('POST', '/api/customer/actions', { period: ym, findingKey: 'waiting-drafts' });
+  assert.deepEqual([action.status, action.body.action.goalMetric], [201, 'posts_published']);
+  await mine('PATCH', `/api/customer/posts/${post.id}`, { status: 'published' });
+  assert.equal(metric(await view(), 'posts_published').value, 1);
+  assert.equal((await mine('PATCH', `/api/customer/actions/${action.body.action.id}`, { status: 'done' })).body.action.status, 'done');
+
+  // Review: saved, honest about its source, and unchanged by later sales until rewritten.
+  const written = await mine('POST', '/api/customer/reviews/generate', { period: ym });
+  assert.equal(written.status, 200, JSON.stringify(written.body));
+  assert.equal(written.body.review.summarySource, 'rules');
+  assert.equal(written.body.review.isFinal, false);
+  assert.match(written.body.review.summary, /Revenue: \$1000/);
+  await add({ amountUsd: 1 });
+  assert.match((await view()).review.summary, /Revenue: \$1000\b/);
+  await mine('POST', '/api/customer/reviews/generate', { period: ym });
+  assert.match((await view()).review.summary, /Revenue: \$1001/);
+
+  // Audit history, and no access for anyone else.
+  const { rows: audit } = await pool.query(`SELECT action FROM audit_logs WHERE workspace_id = $1`, [u.ws]);
+  for (const a of ['customer.goal_set', 'customer.sale_recorded', 'customer.transaction_voided', 'customer.action_done', 'customer.review_generated']) {
+    assert.ok(audit.some((r) => r.action === a), a);
+  }
+  const theirs = as(outsider);
+  for (const [method, path, body] of [
+    ['GET', `/api/customer/intelligence?period=${ym}`, undefined],
+    ['PUT', '/api/customer/goals', { metric: 'revenue', period: ym, targetValue: 1 }],
+    ['POST', '/api/customer/transactions', { amountUsd: 1, occurredOn: day }],
+    ['DELETE', `/api/customer/goals/${result.goals[0].id}`, undefined],
+    ['POST', '/api/customer/reviews/generate', { period: ym }],
+  ] as const) {
+    assert.equal((await theirs(method, path, body)).status, 403, path);
+  }
+  // Naming your own workspace does not help with someone else's record.
+  const cross = await call('DELETE', `/api/customer/goals/${result.goals[0].id}?workspaceId=${outsider.ws}`, { token: outsider.token });
+  assert.equal(cross.status, 404);
 });

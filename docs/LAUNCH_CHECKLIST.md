@@ -6,8 +6,8 @@ Podcasts, 3D generation, the AI council, model training and HR are switched off 
 
 ## 1. Update the database
 
-Back up first, then run `npm run db:push`. It adds columns to `workspaces`, `approvals`, `posts` and
-`workspace_subscriptions`, and a new `social_connections` table. It should not ask to drop anything. If it does, stop.
+Back up first, then run `npm run db:migrate`. It only adds columns and tables. For a new, empty database, run
+`npm run db:push` first and then `npm run db:migrate`.
 
 ## 2. Create the owner account
 

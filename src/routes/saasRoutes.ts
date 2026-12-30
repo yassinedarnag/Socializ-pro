@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
+  businessTransactions,
   clients,
   customerBrandKits,
   customerCampaignMetrics,
@@ -35,7 +36,7 @@ import {
   recordWorkspaceUsageDelta,
   scanWebsiteForBrandKit,
 } from '../services/saasPlatformService.ts';
-import { computeMarketingRoi, evaluateEntitlement, validatePublicWebsiteUrl } from '../utils/saasGrowthEngine.ts';
+import { computeMarketingRoi, validatePublicWebsiteUrl } from '../utils/saasGrowthEngine.ts';
 import {
   buildDefaultAdVariations,
   buildUtmAttributionLinks,
@@ -53,8 +54,10 @@ import {
 } from '../utils/creativeStudioEngine.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { isPlatformStaffRole } from '../config/features.ts';
-import type { RequestWithMeta } from '../middleware/security.ts';
+import { HttpError, type RequestWithMeta } from '../middleware/security.ts';
 import { buildLinkedInAuthUrl, encryptToken, exchangeLinkedInCode, isValidState } from '../services/linkedin.ts';
+import { newId, recordActivity } from '../services/businessIntelligenceService.ts';
+import { createWorkspaceGuards, sendError, type RouteHelpers } from './workspaceGuards.ts';
 import { publishPost } from '../services/postPublisher.ts';
 import {
   createBillingPortalUrl,
@@ -300,10 +303,7 @@ export function registerPublicApprovalBoardRoutes(
 
 export function registerSaasRoutes(
   app: Express,
-  helpers: {
-    verifyWorkspaceAccess: (req: AuthReq, workspaceId: string) => Promise<boolean>;
-    writeAudit: (workspaceId: string, req: AuthReq, action: string, entityType: string, entityId: string, details: string) => Promise<void>;
-  },
+  helpers: RouteHelpers,
 ) {
   const requireOwner = (req: AuthReq, res: Response): boolean => {
     if (!isPlatformOwner(req)) {
@@ -313,35 +313,7 @@ export function registerSaasRoutes(
     return true;
   };
 
-  const requireWs = async (req: AuthReq, res: Response, workspaceId: string): Promise<boolean> => {
-    if (!workspaceId) {
-      res.status(400).json({ error: 'workspaceId is required.' });
-      return false;
-    }
-    const ok = await helpers.verifyWorkspaceAccess(req, workspaceId);
-    if (!ok) {
-      res.status(403).json({ error: 'Forbidden: workspace access denied.' });
-      return false;
-    }
-    return true;
-  };
-
-  /** Workspace access plus a live trial or paid plan. Used by everything that costs money to run. */
-  const requirePaidWs = async (req: AuthReq, res: Response, workspaceId: string): Promise<boolean> => {
-    if (!(await requireWs(req, res, workspaceId))) return false;
-    const entitlement = evaluateEntitlement(await ensureWorkspaceSubscription(workspaceId));
-    if (!entitlement.ok) {
-      res.status(402).json({ error: entitlement.reason, code: 'PLAN_REQUIRED' });
-      return false;
-    }
-    return true;
-  };
-
-  const sendError = (res: Response, err: unknown, fallback: string) => {
-    const status = (err as { statusCode?: number }).statusCode;
-    if (!status) console.error(fallback, err);
-    return res.status(status ?? 500).json({ error: status && err instanceof Error ? err.message : fallback });
-  };
+  const { requireWs, requirePaidWs } = createWorkspaceGuards(helpers);
 
   // =========================================================
   // OWNER SAAS CONSOLE ROUTES (strictly owner/admin only)
@@ -955,6 +927,9 @@ export function registerSaasRoutes(
         patch.publishError = null;
       } else if (patch.status !== undefined) {
         patch.approvedAt = null;
+        // "Published by me": remember when, so reports can count it in the right month.
+        if (patch.status === 'published' && existing.status !== 'published') patch.publishedAt = new Date();
+        if (patch.status !== 'published') patch.publishedAt = null;
       } else if (contentChanged && existing.approvedAt) {
         patch.approvedAt = null;
         patch.status = 'pending_review';
@@ -1054,11 +1029,15 @@ export function registerSaasRoutes(
         return res.status(400).json({ error: 'No fields provided to update.' });
       }
 
-      const [updated] = await db
-        .update(clients)
-        .set(patch)
-        .where(and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId)))
-        .returning();
+      const updated = await db.transaction(async (tx) => {
+        const byId = and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId));
+        const [before] = await tx.select({ stage: clients.pipelineStage }).from(clients).where(byId).for('update');
+        const [row] = await tx.update(clients).set(patch).where(byId).returning();
+        if (row && row.pipelineStage !== before.stage) {
+          await recordActivity(tx, { workspaceId, type: 'lead.stage_changed', entityType: 'client', entityId: row.id, properties: { from: before.stage, to: row.pipelineStage } });
+        }
+        return row;
+      });
       if (!updated) return res.status(404).json({ error: 'Lead not found.' });
       broadcastWorkspaceEvent({
         type: 'lead_updated',
@@ -1165,39 +1144,54 @@ export function registerSaasRoutes(
       const campaignName =
         optionalString(b.campaignName, 'campaignName', { maxLen: 120 }) ?? '';
 
-      const [lead] = await db
-        .select()
-        .from(clients)
-        .where(and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId)))
-        .limit(1);
-      if (!lead) return res.status(404).json({ error: 'Lead not found.' });
-
-      const [updatedLead] = await db
-        .update(clients)
-        .set({
-          pipelineStage: 'won',
-          status: 'active',
-          monthlyValueUsd: revenueUsd,
-        })
-        .where(and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId)))
-        .returning();
-
-      const [metric] = await db
-        .insert(customerCampaignMetrics)
-        .values({
-          id: `cmp-${crypto.randomUUID().slice(0, 10)}`,
-          workspaceId,
-          platform: lead.leadSource || 'Direct',
-          campaignName: campaignName || `Won deal: ${lead.name}`.slice(0, 120),
-          periodYm: currentPeriodYm(),
-          adSpendUsd: 0,
-          impressions: 0,
-          clicks: 0,
-          leads: 1,
-          conversions: 1,
-          revenueUsd,
-        })
-        .returning();
+      const byId = and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId));
+      const { lead, updatedLead, metric } = await db.transaction(async (tx) => {
+        const [lead] = await tx.select().from(clients).where(byId).for('update');
+        if (!lead) throw new HttpError(404, 'Lead not found.');
+        // One won lead is one sale. The unique source also stops a double click counting twice.
+        const [sale] = await tx
+          .insert(businessTransactions)
+          .values({
+            id: newId('txn'),
+            workspaceId,
+            clientId: lead.id,
+            amountUsd: revenueUsd,
+            occurredOn: new Date().toISOString().slice(0, 10),
+            description: `Won: ${lead.name}`.slice(0, 200),
+            source: 'won_lead',
+            sourceRef: lead.id,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (!sale) {
+          throw new HttpError(409, 'The first sale for this lead is already recorded. Add further sales in Business Review.');
+        }
+        const [updatedLead] = await tx
+          .update(clients)
+          .set({ pipelineStage: 'won', status: 'active', monthlyValueUsd: revenueUsd })
+          .where(byId)
+          .returning();
+        if (lead.pipelineStage !== 'won') {
+          await recordActivity(tx, { workspaceId, type: 'lead.stage_changed', entityType: 'client', entityId: lead.id, properties: { from: lead.pipelineStage, to: 'won' } });
+        }
+        const [metric] = await tx
+          .insert(customerCampaignMetrics)
+          .values({
+            id: `cmp-${crypto.randomUUID().slice(0, 10)}`,
+            workspaceId,
+            platform: lead.leadSource || 'Direct',
+            campaignName: campaignName || `Won deal: ${lead.name}`.slice(0, 120),
+            periodYm: currentPeriodYm(),
+            adSpendUsd: 0,
+            impressions: 0,
+            clicks: 0,
+            leads: 1,
+            conversions: 1,
+            revenueUsd,
+          })
+          .returning();
+        return { lead, updatedLead, metric };
+      });
 
       await helpers.writeAudit(workspaceId, req, 'customer.lead_converted', 'client', lead.id, `Converted lead "${lead.name}" to $${revenueUsd} attributed revenue on ${lead.leadSource || 'Direct'}.`);
       broadcastWorkspaceEvent({

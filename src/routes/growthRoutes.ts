@@ -1,0 +1,170 @@
+import type { Express, Response } from 'express';
+import { and, eq, isNull } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import { businessActions, businessGoals, businessTransactions } from '../db/schema.ts';
+import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
+import type { AuthRequest } from '../middleware/auth.ts';
+import { HttpError } from '../middleware/security.ts';
+import { assertEnumValue, assertFiniteNumber, assertNonEmptyString, optionalString } from '../middleware/validate.ts';
+import {
+  assertClientInWorkspace,
+  computeBusinessFacts,
+  generateBusinessReview,
+  getBusinessIntelligence,
+  newId,
+  recordActivity,
+  requirePeriod,
+} from '../services/businessIntelligenceService.ts';
+import { GOAL_METRICS, isValidPastDate } from '../utils/businessIntelligence.ts';
+import { createWorkspaceGuards, sendError, type RouteHelpers } from './workspaceGuards.ts';
+
+/** Business intelligence layer and the Monthly Business Review module. */
+export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
+  const { requireWs, requirePaidWs } = createWorkspaceGuards(helpers);
+
+  /** Checks access, runs the handler and turns errors into clean responses. */
+  const handle =
+    (guard: typeof requireWs, fn: (req: AuthRequest, res: Response, workspaceId: string) => Promise<unknown>) =>
+    async (req: AuthRequest, res: Response) => {
+      const workspaceId = String(req.body?.workspaceId || req.query.workspaceId || '').trim();
+      try {
+        if (await guard(req, res, workspaceId)) await fn(req, res, workspaceId);
+      } catch (err) {
+        sendError(res, err, 'Something went wrong. Please try again.');
+      }
+    };
+
+  app.get(
+    '/api/customer/intelligence',
+    handle(requireWs, async (req, res, workspaceId) => {
+      res.json(await getBusinessIntelligence(workspaceId, requirePeriod(String(req.query.period || ''))));
+    }),
+  );
+
+  app.put(
+    '/api/customer/goals',
+    handle(requireWs, async (req, res, workspaceId) => {
+      const metric = assertEnumValue(req.body.metric, 'metric', GOAL_METRICS);
+      const period = requirePeriod(String(req.body.period || ''));
+      if (period.isClosed) throw new HttpError(409, 'This month is over, so its goals can no longer change.');
+      const targetValue = assertFiniteNumber(req.body.targetValue, 'Goal', { min: 1, max: 1_000_000_000, integer: metric !== 'revenue' });
+      const [goal] = await db
+        .insert(businessGoals)
+        .values({ id: newId('goal'), workspaceId, metric, periodYm: period.ym, targetValue })
+        .onConflictDoUpdate({
+          target: [businessGoals.workspaceId, businessGoals.metric, businessGoals.periodYm],
+          set: { targetValue, updatedAt: new Date() },
+        })
+        .returning();
+      await helpers.writeAudit(workspaceId, req, 'customer.goal_set', 'business_goal', goal.id, `Goal for ${metric} in ${period.ym}: ${targetValue}.`);
+      res.json({ goal });
+    }),
+  );
+
+  app.delete(
+    '/api/customer/goals/:id',
+    handle(requireWs, async (req, res, workspaceId) => {
+      const byId = and(eq(businessGoals.id, String(req.params.id)), eq(businessGoals.workspaceId, workspaceId));
+      const [goal] = await db.select().from(businessGoals).where(byId).limit(1);
+      if (!goal) throw new HttpError(404, 'Goal not found.');
+      if (requirePeriod(goal.periodYm).isClosed) throw new HttpError(409, 'This month is over, so its goals can no longer change.');
+      await db.delete(businessGoals).where(byId);
+      await helpers.writeAudit(workspaceId, req, 'customer.goal_removed', 'business_goal', goal.id, `Removed the ${goal.metric} goal for ${goal.periodYm}.`);
+      res.json({ ok: true });
+    }),
+  );
+
+  app.post(
+    '/api/customer/transactions',
+    handle(requireWs, async (req, res, workspaceId) => {
+      const occurredOn = String(req.body.occurredOn || '');
+      if (!isValidPastDate(occurredOn)) throw new HttpError(400, 'Choose a valid date that is not in the future.');
+      const kind = assertEnumValue(req.body.kind, 'kind', ['sale', 'refund'], 'sale');
+      const amountUsd = Math.round(assertFiniteNumber(req.body.amountUsd, 'Amount', { min: 0.01, max: 50_000_000 }) * 100) / 100;
+      const description = optionalString(req.body.description, 'description', { maxLen: 200 }) ?? '';
+      const clientId = optionalString(req.body.clientId, 'clientId', { maxLen: 80 }) ?? null;
+      if (clientId) await assertClientInWorkspace(workspaceId, clientId);
+
+      const transaction = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(businessTransactions)
+          .values({ id: newId('txn'), workspaceId, clientId, kind, amountUsd, occurredOn, description })
+          .returning();
+        await recordActivity(tx, { workspaceId, type: `transaction.${kind}`, entityType: 'transaction', entityId: row.id, properties: { amountUsd, occurredOn } });
+        return row;
+      });
+      await helpers.writeAudit(workspaceId, req, `customer.${kind}_recorded`, 'transaction', transaction.id, `Recorded a ${kind} of $${amountUsd} on ${occurredOn}.`);
+      broadcastWorkspaceEvent({ type: 'transaction_recorded', workspaceId, entityId: transaction.id, summary: `Recorded a ${kind} of $${amountUsd}.` });
+      res.status(201).json({ transaction });
+    }),
+  );
+
+  // Kept in the database as voided, so the history stays complete.
+  app.delete(
+    '/api/customer/transactions/:id',
+    handle(requireWs, async (req, res, workspaceId) => {
+      const [row] = await db
+        .update(businessTransactions)
+        .set({ voidedAt: new Date() })
+        .where(and(eq(businessTransactions.id, String(req.params.id)), eq(businessTransactions.workspaceId, workspaceId), isNull(businessTransactions.voidedAt)))
+        .returning();
+      if (!row) throw new HttpError(404, 'Sale not found.');
+      await helpers.writeAudit(workspaceId, req, 'customer.transaction_voided', 'transaction', row.id, `Removed a ${row.kind} of $${row.amountUsd} from ${row.occurredOn}.`);
+      res.json({ ok: true });
+    }),
+  );
+
+  // The title and goal come from the server's own finding, not from the browser.
+  app.post(
+    '/api/customer/actions',
+    handle(requireWs, async (req, res, workspaceId) => {
+      const period = requirePeriod(String(req.body.period || ''));
+      const findingKey = assertNonEmptyString(req.body.findingKey, 'findingKey', { maxLen: 200 });
+      const finding = (await computeBusinessFacts(workspaceId, period)).findings.find((f) => f.key === findingKey);
+      if (!finding) throw new HttpError(409, 'This suggestion no longer applies. Refresh the page.');
+      const [action] = await db
+        .insert(businessActions)
+        .values({
+          id: newId('act'),
+          workspaceId,
+          sourceModule: 'business_review',
+          findingKey,
+          goalMetric: finding.goalMetric,
+          periodYm: period.ym,
+          title: finding.title,
+          detail: finding.detail,
+        })
+        .onConflictDoUpdate({
+          target: [businessActions.workspaceId, businessActions.periodYm, businessActions.findingKey],
+          set: { status: 'open', completedAt: null, title: finding.title, detail: finding.detail },
+        })
+        .returning();
+      await helpers.writeAudit(workspaceId, req, 'customer.action_added', 'business_action', action.id, `Added action: ${action.title}`);
+      res.status(201).json({ action });
+    }),
+  );
+
+  app.patch(
+    '/api/customer/actions/:id',
+    handle(requireWs, async (req, res, workspaceId) => {
+      const status = assertEnumValue(req.body.status, 'status', ['open', 'done', 'dismissed']);
+      const [action] = await db
+        .update(businessActions)
+        .set({ status, completedAt: status === 'done' ? new Date() : null })
+        .where(and(eq(businessActions.id, String(req.params.id)), eq(businessActions.workspaceId, workspaceId)))
+        .returning();
+      if (!action) throw new HttpError(404, 'Action not found.');
+      await helpers.writeAudit(workspaceId, req, `customer.action_${status}`, 'business_action', action.id, `Marked "${action.title}" as ${status}.`);
+      res.json({ action });
+    }),
+  );
+
+  app.post(
+    '/api/customer/reviews/generate',
+    handle(requirePaidWs, async (req, res, workspaceId) => {
+      const review = await generateBusinessReview(workspaceId, requirePeriod(String(req.body.period || '')));
+      await helpers.writeAudit(workspaceId, req, 'customer.review_generated', 'business_review', review.id, `Wrote the business review for ${review.periodYm} (${review.summarySource}).`);
+      res.json({ review });
+    }),
+  );
+}

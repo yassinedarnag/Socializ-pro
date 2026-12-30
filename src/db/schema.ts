@@ -1,13 +1,16 @@
+import { sql } from 'drizzle-orm';
 import {
   boolean,
   customType,
   doublePrecision,
+  index,
   integer,
   jsonb,
   pgTable,
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
 const pgVector = customType<{ data: number[] | null; driverData: string | null }>({
@@ -1150,3 +1153,104 @@ export const socialConnections = pgTable('social_connections', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// ---------------------------------------------------------------------------
+// Business intelligence layer: shared by every customer growth module.
+// ---------------------------------------------------------------------------
+
+// 47. A measurable monthly objective. `metric` is a key of GOAL_METRICS.
+export const businessGoals = pgTable(
+  'business_goals',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    metric: text('metric').notNull(), // revenue | new_customers | new_leads | posts_published
+    periodYm: text('period_ym').notNull(),
+    targetValue: doublePrecision('target_value').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('business_goals_unique').on(t.workspaceId, t.metric, t.periodYm)],
+);
+
+// 48. Money actually received or refunded. The only source of "actual revenue".
+export const businessTransactions = pgTable(
+  'business_transactions',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
+    kind: text('kind').notNull().default('sale'), // sale | refund
+    amountUsd: doublePrecision('amount_usd').notNull(), // always positive
+    occurredOn: text('occurred_on').notNull(), // YYYY-MM-DD
+    description: text('description').notNull().default(''),
+    source: text('source').notNull().default('manual'), // manual | won_lead
+    sourceRef: text('source_ref'), // id in the source, so one event is never counted twice
+    voidedAt: timestamp('voided_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('business_transactions_period').on(t.workspaceId, t.occurredOn),
+    uniqueIndex('business_transactions_source').on(t.workspaceId, t.source, t.sourceRef).where(sql`voided_at IS NULL`),
+  ],
+);
+
+// 49. Append-only business events with the time they happened.
+export const activityEvents = pgTable(
+  'activity_events',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    type: text('type').notNull(), // lead.created | lead.stage_changed | post.published | ...
+    entityType: text('entity_type').notNull(),
+    entityId: text('entity_id').notNull(),
+    properties: jsonb('properties').$type<Record<string, string | number>>().notNull().default({}),
+    occurredAt: timestamp('occurred_at').defaultNow().notNull(),
+  },
+  (t) => [index('activity_events_lookup').on(t.workspaceId, t.type, t.occurredAt)],
+);
+
+// 50. A decision a customer took from a module, tied to the goal metric it should move.
+export const businessActions = pgTable(
+  'business_actions',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    sourceModule: text('source_module').notNull(),
+    findingKey: text('finding_key').notNull(),
+    goalMetric: text('goal_metric').notNull(),
+    periodYm: text('period_ym').notNull(),
+    title: text('title').notNull(),
+    detail: text('detail').notNull().default(''),
+    status: text('status').notNull().default('open'), // open | done | dismissed
+    completedAt: timestamp('completed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('business_actions_unique').on(t.workspaceId, t.periodYm, t.findingKey)],
+);
+
+// 51. Saved monthly business review: the facts as they stood when it was written.
+export const businessReviews = pgTable(
+  'business_reviews',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    periodYm: text('period_ym').notNull(),
+    isFinal: boolean('is_final').notNull().default(false), // false while the month is still running
+    snapshot: jsonb('snapshot').notNull(),
+    summary: text('summary').notNull(),
+    summarySource: text('summary_source').notNull(), // ai | rules
+    generatedAt: timestamp('generated_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('business_reviews_unique').on(t.workspaceId, t.periodYm)],
+);

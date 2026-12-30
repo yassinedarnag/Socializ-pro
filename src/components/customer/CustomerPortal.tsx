@@ -4,6 +4,7 @@ import {
   Palette,
   PenTool,
   Calendar,
+  ClipboardList,
   Users,
   TrendingUp,
   CreditCard,
@@ -27,6 +28,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
+import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
 import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
 import { scoreConversionCopy, type AdVariation, type RepurposedDraft, type UtmBuildResult } from '../../utils/marketingGrowthKit.ts';
@@ -36,7 +38,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'leads' | 'roi' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'leads' | 'roi' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -147,6 +149,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'calendar', label: 'Content Calendar', icon: Calendar },
   { id: 'leads', label: 'Leads Inbox', icon: Users },
   { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
+  { id: 'review', label: 'Business Review', icon: ClipboardList },
   { id: 'team', label: 'Team & Approvals', icon: ShieldCheck },
   { id: 'billing', label: 'Plan & Usage', icon: CreditCard },
 ];
@@ -1382,6 +1385,18 @@ export function CustomerPortal({
                   notify={notify}
                   onRefresh={loadOverview}
                   onCopy={copyCaption}
+                />
+              )}
+
+              {/* Business Review: goals, actual results, actions, monthly summary */}
+              {tab === 'review' && (
+                <BusinessReviewWorkspace
+                  workspaceId={workspaceId}
+                  leads={overview.leads}
+                  liveRefreshTick={liveRefreshTick}
+                  apiCall={apiCall}
+                  notify={notify}
+                  onOpenSection={setTab}
                 />
               )}
 

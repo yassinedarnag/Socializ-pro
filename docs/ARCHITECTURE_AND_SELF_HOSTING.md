@@ -19,7 +19,7 @@ Never place secrets or API key inputs in browser UI code.
 
 ## Database Schema & Migrations
 1. Edit `src/db/schema.ts`.
-2. Push changes using `npm run db:push` and read the statements it shows (or AI Studio's `UpdateSchema` action).
+2. Add the matching SQL as the next file in `migrations/` and run `npm run db:migrate`. Use `npm run db:push` only to create a new, empty database.
 3. Verify tables via `information_schema.columns WHERE table_schema = 'public'`.
 
 ## Tests
