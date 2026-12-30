@@ -115,6 +115,7 @@ import {
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerLoyaltyRoutes, registerPublicLoyaltyRoutes } from './src/routes/loyaltyRoutes.ts';
 import { registerEmailRoutes, registerPublicEmailRoutes } from './src/routes/emailRoutes.ts';
 import { startEmailSender, stopEmailSender } from './src/services/emailService.ts';
 import { registerPublicPageRoutes, registerWebsiteRoutes } from './src/routes/websiteRoutes.ts';
@@ -323,6 +324,7 @@ async function startServer() {
   // Customers' public landing pages (/p/...) and their visit counter
   registerPublicPageRoutes(app, applyRateLimit);
   registerPublicEmailRoutes(app, applyRateLimit);
+  registerPublicLoyaltyRoutes(app, applyRateLimit);
 
   // Protect all remaining /api/* routes with local session or Firebase Auth verification and rate limits
   app.use('/api', requireAuth, enforceProductAccess);
@@ -4183,6 +4185,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerAccountRoutes(app, customerHelpers);
   registerWebsiteRoutes(app, customerHelpers);
   registerEmailRoutes(app, customerHelpers);
+  registerLoyaltyRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {

@@ -23,7 +23,7 @@ Status words used here:
 | 5 | Competitor Intelligence | Partial | One-off page analysis. Nothing is saved or tracked |
 | 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
 | 17 | What-If Simulator | Not started | – |
-| 7 | Loyalty & Retention | Not started | – |
+| 7 | Loyalty & Retention | **Complete (AI wording not tested live)** | Who comes back and who is late, from recorded sales. Points program, rewards, private points cards, emails to people with a reward waiting |
 | 12 | Experimentation | Not started | – |
 | 2 | SEO & Organic Growth | Not started | – |
 | 4 | Reputation & Reviews | Not started | – |
@@ -87,7 +87,7 @@ Business intelligence layer (done)
 ├── 15 Subscription & Usage (done, except live Stripe)
 ├── 14 Collaboration (sign-in and roles, done) ── shared permissions for everything else
 ├── Contact consent and send queue (done for email)
-│   └── 3 Email (built) / SMS / WhatsApp ── 7 Loyalty ── 4 Review requests
+│   └── 3 Email (built) / SMS / WhatsApp ── 7 Loyalty (done) ── 4 Review requests
 ├── Visit tracking (done)
 │   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping (done) ── 12 Experiments
 ├── 2 SEO (site checks, then Search Console)
@@ -104,7 +104,7 @@ Business intelligence layer (done)
 | 2 (done) | 13, 16 | Existing data only, no outside accounts | – |
 | 3 (done) | 14, 15 | Real team access before more modules multiply the permission work | Stripe test; email sender (optional) |
 | 4 (done) | 1, 9, 10 | Visits make attribution and journeys real | – |
-| 5 (email built) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
+| 5 (email built, 7 done) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
 | 6 | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
 | 8 | 12, 11, 17 | Pointless without traffic and months of history | – |
@@ -122,6 +122,8 @@ usage row per workspace and month.
 
 **Added in step 5 (email):** `contact_consents`, `email_settings`, `email_campaigns`, `email_messages` (queue and delivery
 record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change it in the owner console).
+
+**Added in step 5 (loyalty):** `loyalty_programs`, `loyalty_entries` (points ledger), `loyalty_cards` (private links).
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -150,6 +152,10 @@ record), and `saas_plans.max_emails_per_month` (1,000 / 5,000 / 25,000; change i
 | `POST /email/campaigns`, `PUT`, `DELETE /email/campaigns/:id` | Write, change and delete drafts |
 | `POST /email/campaigns/:id/send`, `/stop` | Approve now or for later; stop |
 | `GET /email/campaigns/:id/messages`, `GET /email/messages/:id` | Who it went to; look at one email |
+| `GET /loyalty`, `POST /loyalty/explain` | Retention, program and customers; the same in plain words |
+| `PUT /loyalty/program` | Set up, change or turn off the points program |
+| `GET /loyalty/members/:id` | Points history of one customer |
+| `POST /loyalty/members/:id/redeem`, `/adjust`, `/card` | Give a reward; correct points; get or renew the card link |
 
 Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
 `GET` and `POST /e/confirm/:token` and `/e/stop/:id` (agree and unsubscribe), `POST /api/webhooks/email` (delivery reports).
@@ -161,7 +167,7 @@ Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a 
 | Modules | New records |
 | --- | --- |
 | 12 | `experiments`, `experiment_assignments` |
-| 4, 7 | `reviews`, `loyalty_accounts` |
+| 4 | `reviews` |
 | 6 | `shop_connections`, `products`, `orders` (orders create `business_transactions`) |
 | 2, 5, 8 | `site_audits`, `search_metrics`, `competitors`, `competitor_snapshots`, `brand_assets` |
 
@@ -226,6 +232,19 @@ Point 6 is open: send one real email.
 **Module 14:** 1–5 pass, and it uses no outside service. It serves the "posts published" goal: comments and approvals move
 posts to publishing. **Module 15:** 1–5 pass, tested with a fake Stripe server. It shows the month's results and goals next
 to what was used.
+
+**Module 7:** 1–6 pass, except AI wording with a real key. It serves "revenue".
+
+**Loyalty rules**
+- Everything comes from recorded sales with a customer chosen. Sales without a customer are counted and shown as unknown.
+- "Late" means away for more than twice the person's usual time (at least 7 days). Below 3 purchases it means over 60 days.
+  After more than a year, and four times their usual time, they count as gone and are no longer suggested.
+- A balance is the sum of ledger lines. Lines are never changed. Each sale counts once, at the rate valid when it was counted.
+- A refund takes back at most the points earned from sales. A removed sale is undone, so a balance can fall below zero if the
+  points were already used. The card then shows 0.
+- While the program is off, nobody earns or uses points, and cards do not open. Sales recorded meanwhile count once it is on again.
+- Reward cost is the customer's own estimate and is labelled so. "Bought again after a reward" is not shown as proof.
+- Not built: automatic win-back emails (a person approves every email), expiry of points, levels, more than one currency.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

@@ -1017,6 +1017,104 @@ test('email marketing: consent, approval, sending, reports, unsubscribe and resu
   assert.equal((await page(stopPath, 'POST')).status, 200);
 });
 
+test('loyalty: points from sales, refunds, rewards, card, retention and email', { skip }, async () => {
+  const u = earlyAccount;
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  const rid = () => crypto.randomUUID();
+  const email = `lena-${run}@example.com`;
+  await api('POST', '/api/customer/leads', { name: 'Lena', email, leadSource: 'Shop' });
+  const lena = (await pool.query('SELECT id FROM clients WHERE email = $1', [email])).rows[0].id;
+  const sell = async (amountUsd: number, ago: number, kind = 'sale') => (await api('POST', '/api/customer/transactions', { amountUsd, occurredOn: day(ago), clientId: lena, kind })).body.transaction.id;
+  const state = async () => (await api('GET', '/api/customer/loyalty')).body;
+  const points = async () => (await state()).members.find((m: any) => m.id === lena).points;
+
+  // Retention works without a program: three purchases a week apart, then silence.
+  for (const ago of [54, 47, 40]) await sell(100, ago);
+  const before = await state();
+  const row = before.members.find((m: any) => m.id === lena);
+  assert.deepEqual([before.program, row.points, row.rhythm.usualGapDays, row.rhythm.status], [null, 0, 7, 'late']);
+  const month = new Date().toISOString().slice(0, 7);
+  assert.ok(before.suggestions.some((f: any) => f.key === 'loyalty:late' && f.detail.includes('Lena')));
+  const action = await api('POST', '/api/customer/actions', { period: month, findingKey: 'loyalty:late', status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule, action.body.action.goalMetric], [201, 'loyalty', 'revenue']);
+  assert.equal((await api('POST', `/api/customer/loyalty/members/${lena}/adjust`, { points: 5, note: 'x', requestId: rid() })).status, 409, 'no program yet');
+
+  // Only sales from the start date count, once each, however many people look at the same time.
+  const coffee = { id: 'rwd-coffee', name: 'Coffee <b>', points: 100, costUsd: 2 };
+  const rules = { pointsPerUsd: 1, startedOn: day(48), rewards: [coffee, { id: 'rwd-cake', name: 'Cake', points: 400, costUsd: null }] };
+  await pool.query(`UPDATE workspace_members SET role = 'editor' WHERE workspace_id = $1 AND uid = $2`, [u.ws, other.uid]);
+  assert.equal((await api('PUT', '/api/customer/loyalty/program', rules, other.token)).status, 403);
+  assert.equal((await api('PUT', '/api/customer/loyalty/program', { ...rules, rewards: [] })).status, 400);
+  assert.equal((await api('PUT', '/api/customer/loyalty/program', rules)).status, 200);
+  await Promise.all(Array.from({ length: 5 }, () => state()));
+  assert.equal(await points(), 200);
+
+  // A new rate leaves old points alone. A refund and a removed sale take points back.
+  await api('PUT', '/api/customer/loyalty/program', { ...rules, pointsPerUsd: 2 });
+  const extra = await sell(50, 0);
+  assert.equal(await points(), 300);
+  await sell(10, 0, 'refund');
+  assert.equal(await points(), 280);
+  await api('DELETE', `/api/customer/transactions/${extra}`);
+  assert.deepEqual([await points(), await points()], [180, 180]);
+
+  // Rewards: a double click gives one, and nobody spends points they do not have.
+  const redeem = (body: object, token = u.token) => api('POST', `/api/customer/loyalty/members/${lena}/redeem`, { rewardId: coffee.id, points: 100, requestId: rid(), ...body }, token);
+  assert.equal((await redeem({}, other.token)).status, 403);
+  assert.equal((await call('POST', `/api/customer/loyalty/members/${lena}/redeem`, { token: other.token, body: { workspaceId: other.ws, rewardId: coffee.id, points: 100, requestId: rid() } })).status, 404);
+  assert.equal((await redeem({ points: 90 })).status, 409, 'the price on screen was out of date');
+  const once = rid();
+  assert.deepEqual((await Promise.all([redeem({ requestId: once }), redeem({ requestId: once })])).map((r) => r.status).sort(), [200, 201]);
+  assert.equal(await points(), 80);
+  assert.match((await redeem({})).body.error, /80 of 100/);
+  const adjust = (n: number) => api('POST', `/api/customer/loyalty/members/${lena}/adjust`, { points: n, note: 'Birthday', requestId: rid() });
+  assert.deepEqual([(await adjust(-81)).status, (await adjust(0)).status, (await adjust(70)).status], [409, 400, 201]);
+  const race = await Promise.all([redeem({}), redeem({})]);
+  assert.deepEqual(race.map((r) => r.status).sort(), [201, 409], 'two people giving the last points');
+  assert.equal(await points(), 50);
+  await adjust(100);
+  const now = await state();
+  assert.deepEqual([now.rewards.givenThisMonth, now.rewards.costThisMonthUsd, now.rewards.boughtAgain, now.canClaim], [2, 4, 0, 1]);
+  assert.deepEqual((await api('GET', `/api/customer/loyalty/members/${lena}`)).body.entries.map((e: any) => e.kind).sort(), ['adjust', 'adjust', 'earn', 'earn', 'earn', 'redeem', 'redeem', 'refund', 'void']);
+  const story = (await api('GET', `/api/customer/leads/${lena}/journey`)).body.timeline.map((t: any) => t.title);
+  assert.equal(story.filter((t: string) => t === 'Got the reward "Coffee <b>"').length, 2);
+  const explained = (await api('POST', '/api/customer/loyalty/explain', {})).body;
+  assert.ok(explained.source === 'rules' && explained.text.includes('Lena'));
+
+  // The card: private, typed text stays text, a new link ends the old one.
+  const card = async (renew = false) => (await api('POST', `/api/customer/loyalty/members/${lena}/card`, { renew })).body.path;
+  const first = await card();
+  assert.equal(await card(), first);
+  const open = (path: string) => fetch(`${BASE}${path}`, { headers: { 'X-Forwarded-For': '10.2.0.1' } });
+  const html = await (await open(first)).text();
+  assert.ok(html.includes('Hi Lena') && html.includes('>150<') && html.includes('Coffee &#60;b&#62;') && !html.includes(email));
+  const second = await card(true);
+  assert.deepEqual([(await open(first)).status, (await open(second)).status], [404, 200]);
+
+  // An email to people with a reward waiting shows each person their own points.
+  assert.equal((await api('POST', '/api/customer/email/contacts', { clientId: lena, evidence: 'Asked for it in our shop' })).status, 201);
+  const content = { subject: 'You have {points} points', preheader: '', body: 'Hi {name}, your {points} points are waiting.', ctaLabel: '', pageId: null };
+  const { campaign } = (await api('POST', '/api/customer/email/campaigns', { name: 'Points', audience: 'reward', content })).body;
+  await api('PUT', '/api/customer/loyalty/program', { ...rules, enabled: false });
+  assert.deepEqual([(await open(second)).status, (await redeem({})).status], [404, 409]);
+  assert.match((await api('POST', `/api/customer/email/campaigns/${campaign.id}/send`, { version: 1 })).body.error, /points program is off/);
+  await api('PUT', '/api/customer/loyalty/program', rules);
+  assert.equal(await points(), 150);
+  assert.equal((await api('POST', `/api/customer/email/campaigns/${campaign.id}/send`, { version: 1 })).status, 200);
+  const got = await until('the points email', async () => mailsTo(email)[0]);
+  assert.deepEqual([got.mail.subject, mailbox.size > 0], ['You have 150 points', true]);
+  assert.ok(got.mail.text.startsWith('Hi Lena, your 150 points'));
+
+  // Coming back later than the reward counts as "bought again"; deleting the lead removes points and card.
+  await pool.query(`UPDATE loyalty_entries SET created_at = now() - interval '45 days' WHERE client_id = $1 AND kind = 'redeem'`, [lena]);
+  assert.equal((await state()).rewards.boughtAgain, 1);
+  await api('DELETE', `/api/customer/leads/${lena}`);
+  assert.equal((await open(second)).status, 404);
+  assert.equal((await pool.query('SELECT 1 FROM loyalty_entries WHERE client_id = $1', [lena])).rowCount, 0);
+});
+
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
   const u = earlyAccount;
   const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });

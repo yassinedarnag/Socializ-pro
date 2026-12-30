@@ -1,8 +1,9 @@
 import type { EmailContent } from '../utils/emailContent.ts';
+import type { Reward } from '../utils/loyalty.ts';
 import type { PageContent } from '../utils/landingPage.ts';
 import { sql } from 'drizzle-orm';
 import {
-  boolean,
+  bigint, boolean,
   customType,
   doublePrecision,
   index,
@@ -1442,3 +1443,53 @@ export const emailMessages = pgTable(
     index('email_messages_workspace').on(t.workspaceId, t.createdAt),
   ],
 );
+
+// 61. A customer's points program. Rewards are copied into the ledger when given, so later changes never alter the past.
+export const loyaltyPrograms = pgTable('loyalty_programs', {
+  workspaceId: text('workspace_id')
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  enabled: boolean('enabled').notNull().default(true),
+  pointsPerUsd: doublePrecision('points_per_usd').notNull(),
+  startedOn: text('started_on').notNull(), // YYYY-MM-DD; earlier sales earn nothing
+  rewards: jsonb('rewards').$type<Reward[]>().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 62. Append-only points ledger. A balance is the sum of its lines.
+export const loyaltyEntries = pgTable(
+  'loyalty_entries',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    clientId: text('client_id')
+      .references(() => clients.id, { onDelete: 'cascade' })
+      .notNull(),
+    kind: text('kind').notNull(), // earn | refund | void | redeem | adjust
+    points: bigint('points', { mode: 'number' }).notNull(), // signed
+    transactionId: text('transaction_id').references(() => businessTransactions.id, { onDelete: 'cascade' }),
+    label: text('label').notNull().default(''), // name of the reward, or the reason for a correction
+    costUsd: doublePrecision('cost_usd'), // of a reward, as the customer estimated it
+    requestId: text('request_id'), // one per click, so a double click counts once
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [
+    index('loyalty_entries_client').on(t.workspaceId, t.clientId),
+    uniqueIndex('loyalty_entries_transaction').on(t.transactionId, t.kind),
+    uniqueIndex('loyalty_entries_request').on(t.workspaceId, t.requestId),
+  ],
+);
+
+// 63. Private link where someone sees their own points.
+export const loyaltyCards = pgTable('loyalty_cards', {
+  clientId: text('client_id')
+    .primaryKey()
+    .references(() => clients.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  token: text('token').notNull().unique(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

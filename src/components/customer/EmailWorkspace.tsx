@@ -28,6 +28,7 @@ interface Settings {
 interface EmailData {
   mode: 'live' | 'test' | 'off';
   businessName: string;
+  pointsOn: boolean;
   settings: Settings | null;
   usage: { used: number; limit: number };
   audiences: Record<Audience, number>;
@@ -223,7 +224,7 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
               <label className={`block ${mutedCls}`}>
                 Who gets it
                 <select value={editor.audience} onChange={(e) => setEditor({ ...editor, audience: e.target.value as Audience, dirty: true })} className={`${inputCls} mt-1`}>
-                  {AUDIENCES.map((a) => (
+                  {AUDIENCES.filter((a) => a !== 'reward' || data.pointsOn || editor.audience === 'reward').map((a) => (
                     <option key={a} value={a}>{`${AUDIENCE_LABELS[a]} (${data.audiences[a]})`}</option>
                   ))}
                 </select>
@@ -237,7 +238,7 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
                 <input maxLength={150} value={editor.content.preheader} onChange={(e) => set({ preheader: e.target.value })} className={`${inputCls} mt-1`} />
               </label>
               <label className={`block ${mutedCls}`}>
-                Message. {'{name}'} becomes the first name.
+                Message. {'{name}'} becomes the first name{data.pointsOn && <>, and {'{points}'} the points they have</>}.
                 <textarea rows={10} maxLength={5000} value={editor.content.body} onChange={(e) => set({ body: e.target.value })} className={`${inputCls} mt-1`} />
               </label>
               <label className={`block ${mutedCls}`}>
@@ -294,6 +295,7 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
             </section>
             <section className={`${cardCls} space-y-2`}>
               <h2 className="font-display text-base font-semibold">Preview</h2>
+              <p className={mutedCls}>The name{data.pointsOn && ' and points'} in this preview {data.pointsOn ? 'are examples' : 'is an example'}.</p>
               {previewError && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{previewError}</p>}
               {preview ? (
                 <>

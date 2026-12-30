@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Palette,
+  Gift,
   Mail,
   PanelsTopLeft,
   Route,
@@ -36,6 +37,7 @@ import { roleCan, type CustomerPermission, type CustomerRole } from '../../confi
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
+import { LoyaltyWorkspace } from './LoyaltyWorkspace.tsx';
 import { LandingPagesWorkspace } from './LandingPagesWorkspace.tsx';
 import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
 import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
@@ -48,7 +50,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { CreativeOfferWorkspace } from './CreativeOfferWorkspace.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'loyalty' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -162,6 +164,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
   { id: 'email', label: 'Email Marketing', icon: Mail },
   { id: 'leads', label: 'Leads Inbox', icon: Users },
+  { id: 'loyalty', label: 'Loyalty', icon: Gift },
   { id: 'journey', label: 'Sources & Journeys', icon: Route },
   { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
   { id: 'health', label: 'Health & Opportunities', icon: HeartPulse },
@@ -1441,6 +1444,8 @@ export function CustomerPortal({
               )}
 
               {tab === 'email' && <EmailWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
+
+              {tab === 'loyalty' && <LoyaltyWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenSection={setTab} />}
 
               {tab === 'journey' && (
                 <JourneyWorkspace workspaceId={workspaceId} role={role} leads={overview.leads} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />

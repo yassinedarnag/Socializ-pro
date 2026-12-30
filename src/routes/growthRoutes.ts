@@ -16,6 +16,7 @@ import {
 } from '../services/businessIntelligenceService.ts';
 import { explainHealth, getBusinessHealth, getRadar } from '../services/businessHealthService.ts';
 import { getEmailFindings, isEmailFinding } from '../services/emailService.ts';
+import { getLoyaltyFindings, isLoyaltyFinding } from '../services/loyaltyService.ts';
 import { getWebsiteFindings, isWebsiteFinding } from '../services/websiteService.ts';
 import { GOAL_METRICS, isValidPastDate } from '../utils/businessIntelligence.ts';
 import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
@@ -111,13 +112,13 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
       const status = assertEnumValue(req.body.status, 'status', ['open', 'dismissed'], 'open');
       const completedAt = status === 'open' ? null : new Date();
       const fromRadar = findingKey.startsWith('radar:');
-      const fromModule = isWebsiteFinding(findingKey) || isEmailFinding(findingKey);
+      const loadFindings = isWebsiteFinding(findingKey) ? getWebsiteFindings : isEmailFinding(findingKey) ? getEmailFindings : isLoyaltyFinding(findingKey) ? getLoyaltyFindings : null;
       let finding: { goalMetric: string; title: string; detail: string; clientId: string | null } | undefined;
       if (fromRadar) {
         const o = (await getRadar(workspaceId)).opportunities.find((x) => x.key === findingKey);
         if (o) finding = { ...o, detail: o.evidence };
-      } else if (fromModule) {
-        const f = (await (isEmailFinding(findingKey) ? getEmailFindings : getWebsiteFindings)(workspaceId)).find((x) => x.key === findingKey);
+      } else if (loadFindings) {
+        const f = (await loadFindings(workspaceId)).find((x) => x.key === findingKey);
         if (f) finding = { ...f, clientId: null };
       } else {
         const f = (await computeBusinessFacts(workspaceId, period)).findings.find((x) => x.key === findingKey);
@@ -129,7 +130,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
         .values({
           id: newId('act'),
           workspaceId,
-          sourceModule: fromRadar ? 'opportunity_radar' : fromModule ? findingKey.split(':')[0] : 'business_review',
+          sourceModule: fromRadar ? 'opportunity_radar' : loadFindings ? findingKey.split(':')[0] : 'business_review',
           findingKey,
           goalMetric: finding.goalMetric,
           periodYm: period.ym,

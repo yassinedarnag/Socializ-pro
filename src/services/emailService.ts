@@ -18,10 +18,12 @@ import {
   renderCampaignEmail,
   renderConfirmEmail,
   shouldStopSending,
+  usesPoints,
   type Audience,
   type EmailContent,
 } from '../utils/emailContent.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
+import { getActiveProgram, getBalances, syncLoyalty } from './loyaltyService.ts';
 import { newId, recordActivity } from './businessIntelligenceService.ts';
 import { getEmailMode, sendEmail } from './emailProvider.ts';
 import { ensureWorkspaceSubscription, getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
@@ -187,7 +189,8 @@ async function loadContacts(tx: Pick<typeof db, 'select'>, workspaceId: string) 
     .from(businessTransactions)
     .where(and(eq(businessTransactions.workspaceId, workspaceId), eq(businessTransactions.kind, 'sale'), isNotNull(businessTransactions.clientId), sql`${businessTransactions.voidedAt} IS NULL`))
     .groupBy(businessTransactions.clientId);
-  return rows.map(({ contactName, ...r }) => ({ ...r, name: contactName || r.name, lastSaleOn: sales.find((s) => s.clientId === r.id)?.last ?? null }));
+  const balances = await getBalances(tx, workspaceId);
+  return rows.map(({ contactName, ...r }) => ({ ...r, name: contactName || r.name, points: balances.get(r.id) ?? 0, lastSaleOn: sales.find((s) => s.clientId === r.id)?.last ?? null }));
 }
 
 export async function getEmailUsage(tx: Pick<typeof db, 'select'>, workspaceId: string, now = new Date()) {
@@ -216,7 +219,9 @@ async function checkSendable(tx: Pick<typeof db, 'select'>, campaign: Campaign, 
     const [page] = await tx.select({ id: landingPages.id }).from(landingPages).where(and(eq(landingPages.id, campaign.content.pageId), eq(landingPages.workspaceId, workspaceId), isNotNull(landingPages.live)));
     if (!page) return stop('The landing page behind the button is not online.');
   }
-  const people = pickAudience(await loadContacts(tx, workspaceId), campaign.audience as Audience, new Date());
+  const program = await getActiveProgram(tx, workspaceId);
+  if (!program && (campaign.audience === 'reward' || usesPoints(campaign.content))) return stop('This email is about points, but your points program is off.');
+  const people = pickAudience(await loadContacts(tx, workspaceId), campaign.audience as Audience, new Date(), program?.rewards[0].points ?? null);
   if (people.length === 0) return stop('Nobody in this group has agreed to your emails yet.');
   const usage = await getEmailUsage(tx, workspaceId);
   if (!testMode && usage.used + people.length > usage.limit) {
@@ -260,6 +265,7 @@ export async function approveCampaign(workspaceId: string, id: string, version: 
   const mode = getEmailMode();
   if (mode === 'off') throw new HttpError(503, 'Email sending is not set up on this server yet. Your draft is saved.');
   const campaign = await findCampaign(workspaceId, id);
+  await syncLoyalty(workspaceId);
   const { reason } = await checkSendable(db, campaign, mode === 'test');
   if (reason) throw new HttpError(409, reason);
   const [row] = await db
@@ -330,13 +336,14 @@ async function loadSender(workspaceId: string) {
 }
 
 /** What people see. Links do nothing in here, so looking at an email never confirms or unsubscribes anyone. */
-export async function previewEmail(workspaceId: string, content: EmailContent, recipientName: string) {
+export async function previewEmail(workspaceId: string, content: EmailContent, recipientName: string, points: number) {
   const sender = await loadSender(workspaceId);
   return renderCampaignEmail(content, {
     businessName: sender.businessName,
     color: sender.color,
     postalAddress: sender.settings?.postalAddress ?? 'Your postal address appears here',
     recipientName,
+    points,
     ctaUrl: content.pageId ? '#' : null,
     unsubscribeUrl: '#',
   });
@@ -345,11 +352,13 @@ export async function previewEmail(workspaceId: string, content: EmailContent, r
 export async function previewMessage(workspaceId: string, messageId: string) {
   const [m] = await db.select().from(emailMessages).where(and(eq(emailMessages.id, messageId), eq(emailMessages.workspaceId, workspaceId)));
   if (!m) throw new HttpError(404, 'Email not found.');
-  if (m.campaignId) return previewEmail(workspaceId, (await findCampaign(workspaceId, m.campaignId)).content, m.name);
+  if (m.campaignId) return previewEmail(workspaceId, (await findCampaign(workspaceId, m.campaignId)).content, m.name, m.clientId ? ((await getBalances(db, workspaceId, m.clientId)).get(m.clientId) ?? 0) : 0);
   return renderConfirmEmail({ ...(await loadSender(workspaceId)), confirmUrl: '#' });
 }
 
 export async function getEmailOverview(workspaceId: string) {
+  await syncLoyalty(workspaceId);
+  const program = await getActiveProgram(db, workspaceId);
   const [sender, usage, contacts, consents, campaigns, stats, visits, pages, withoutConsent, confirmations] = await Promise.all([
     loadSender(workspaceId),
     getEmailUsage(db, workspaceId),
@@ -383,9 +392,10 @@ export async function getEmailOverview(workspaceId: string) {
   return {
     mode: getEmailMode(),
     businessName: sender.businessName,
+    pointsOn: program !== null,
     settings: sender.settings && { senderName: sender.settings.senderName, replyTo: sender.settings.replyTo, postalAddress: sender.settings.postalAddress },
     usage,
-    audiences: Object.fromEntries(AUDIENCES.map((a) => [a, pickAudience(contacts, a, now).length])) as Record<Audience, number>,
+    audiences: Object.fromEntries(AUDIENCES.map((a) => [a, pickAudience(contacts, a, now, program?.rewards[0].points ?? null).length])) as Record<Audience, number>,
     consentCounts: { subscribed: consents.filter((c) => c.status === 'subscribed').length, pending: consents.filter((c) => c.status === 'pending').length, ended: consents.filter((c) => !['subscribed', 'pending'].includes(c.status)).length },
     consents: consents.slice(0, 200),
     withoutConsent,
@@ -442,6 +452,7 @@ async function startDueCampaigns(now: Date): Promise<void> {
   if (mode === 'off') return;
   const due = await db.select().from(emailCampaigns).where(and(eq(emailCampaigns.status, 'scheduled'), lte(emailCampaigns.sendAt, now)));
   for (const { id, workspaceId } of due) {
+    await syncLoyalty(workspaceId); // so points in the email include the latest sales
     const reason = await db.transaction(async (tx) => {
       // One at a time per workspace, so two campaigns cannot both use the last of the allowance.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`email:${workspaceId}`}))`);
@@ -507,6 +518,7 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
       color: sender.color,
       postalAddress: sender.settings.postalAddress,
       recipientName: m.name,
+      points: m.clientId && usesPoints(campaign.content) ? ((await getBalances(db, m.workspaceId, m.clientId)).get(m.clientId) ?? 0) : 0,
       ctaUrl: page ? `${appUrl}/p/${page.slug}?${new URLSearchParams({ utm_source: 'email', utm_medium: 'email', utm_campaign: campaign.linkKey })}` : null,
       unsubscribeUrl,
     });

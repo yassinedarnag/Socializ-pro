@@ -123,7 +123,7 @@ async function listDataSources(workspaceId: string) {
   const missing = (key: string, label: string, how: string) => ({ key, label, status: 'not_connected' as const, records: 0, lastRecordOn: null, how });
   const linkedinLive = linkedin[0] && linkedin[0].expiresAt > new Date();
   return [
-    own('sales', 'Sales and refunds', tx, 'You enter them, or win a lead'),
+    own('sales', 'Sales and refunds', tx, 'You enter them, or win a lead. Also used for Loyalty'),
     own('leads', 'Leads', leads, 'Public form, or entered by you'),
     own('campaigns', 'Campaign spend', campaigns, 'You enter it'),
     own('content', 'Posts', content, 'Content calendar'),

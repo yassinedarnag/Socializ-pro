@@ -167,7 +167,7 @@ export function registerEmailRoutes(app: Express, helpers: RouteHelpers) {
   app.post(
     '/api/customer/email/preview',
     workspaceRoute('view', async (req, res, workspaceId) => {
-      res.json(await previewEmail(workspaceId, parseEmailContent(req.body.content), 'Anna Example'));
+      res.json(await previewEmail(workspaceId, parseEmailContent(req.body.content), 'Anna Example', 120));
     }),
   );
 

@@ -61,6 +61,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Connect LinkedIn, approve the post from the approval link, publish it, open it on LinkedIn, then delete it there.
 - [ ] Cancel from "Manage card, invoices or cancel". Plan & Usage shows the end date, and new posts are blocked after it.
 - [ ] Publish a landing page, open it on your phone, send the form, and find yourself in Leads Inbox and Sources & Journeys.
+- [ ] Loyalty: record a sale for a customer, set up a points program, open their points card on a phone, and give a reward.
 - [ ] Tick the email box on your landing page, confirm, send yourself an email, and unsubscribe. Check it is not in spam.
 - [ ] Invite a second person as editor and open the link in another browser. They can write, but not approve.
 - [ ] Switch Stripe to live keys, make one real payment with your own card, and refund it.

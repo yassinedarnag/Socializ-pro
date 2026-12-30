@@ -12,7 +12,7 @@ export interface EmailContent {
   pageId: string | null;
 }
 
-export const AUDIENCES = ['all', 'open', 'customers', 'quiet'] as const;
+export const AUDIENCES = ['all', 'open', 'customers', 'quiet', 'reward'] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export const QUIET_DAYS = 60;
 export const AUDIENCE_LABELS: Record<Audience, string> = {
@@ -20,6 +20,7 @@ export const AUDIENCE_LABELS: Record<Audience, string> = {
   open: 'Leads that are still open',
   customers: 'Customers',
   quiet: `Customers whose last recorded sale was over ${QUIET_DAYS} days ago`,
+  reward: 'Customers with enough points for a reward',
 };
 
 export interface AudienceContact {
@@ -29,15 +30,17 @@ export interface AudienceContact {
   stage: string;
   /** Date of the last recorded sale (YYYY-MM-DD). */
   lastSaleOn: string | null;
+  points: number;
 }
 
 /** Who gets the email: one entry per address, even when the same person is in the inbox twice. */
-export function pickAudience(contacts: AudienceContact[], audience: Audience, now: Date): AudienceContact[] {
+export function pickAudience(contacts: AudienceContact[], audience: Audience, now: Date, cheapestReward: number | null = null): AudienceContact[] {
   const cutoff = new Date(now.getTime() - QUIET_DAYS * 86_400_000).toISOString().slice(0, 10);
   const byEmail = new Map<string, AudienceContact[]>();
   for (const c of contacts) byEmail.set(c.email.toLowerCase(), [...(byEmail.get(c.email.toLowerCase()) ?? []), c]);
   const out: AudienceContact[] = [];
   for (const [email, same] of byEmail) {
+    const person = same.reduce((a, b) => (b.points > a.points ? b : a));
     const isCustomer = same.some((c) => c.stage === 'won');
     const lastSaleOn = same.map((c) => c.lastSaleOn).filter(Boolean).sort().at(-1) ?? null;
     const fits = {
@@ -45,8 +48,9 @@ export function pickAudience(contacts: AudienceContact[], audience: Audience, no
       open: !isCustomer && same.some((c) => c.stage !== 'lost'),
       customers: isCustomer,
       quiet: isCustomer && lastSaleOn !== null && lastSaleOn < cutoff,
+      reward: cheapestReward !== null && person.points >= cheapestReward,
     }[audience];
-    if (fits) out.push({ ...same[0], email });
+    if (fits) out.push({ ...person, email });
   }
   return out;
 }
@@ -105,13 +109,16 @@ export function checkEmail(c: EmailContent): Array<{ key: string; ok: boolean; l
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-const fill = (s: string, name: string) => s.replace(/\{name\}/gi, () => name.trim().split(/\s+/)[0] || 'there');
+const fill = (s: string, f: { recipientName: string; points: number }) =>
+  s.replace(/\{name\}/gi, () => f.recipientName.trim().split(/\s+/)[0] || 'there').replace(/\{points\}/gi, () => Math.max(0, f.points).toLocaleString('en-US'));
+export const usesPoints = (c: EmailContent) => /\{points\}/i.test(`${c.subject} ${c.preheader} ${c.body}`);
 
 export interface EmailFrame {
   businessName: string;
   color: string;
   postalAddress: string;
   recipientName: string;
+  points: number;
   ctaUrl: string | null;
   unsubscribeUrl: string;
 }
@@ -131,15 +138,15 @@ ${opts.button ? `<p style="margin:24px 0 8px;"><a href="${esc(opts.button.url)}"
 }
 
 export function renderCampaignEmail(c: EmailContent, f: EmailFrame): { subject: string; html: string; text: string } {
-  const body = fill(c.body, f.recipientName);
+  const body = fill(c.body, f);
   const button = f.ctaUrl && c.ctaLabel ? { label: c.ctaLabel, url: f.ctaUrl } : null;
   const why = `You get this because you agreed to emails from ${f.businessName}.`;
   return {
-    subject: fill(c.subject, f.recipientName),
+    subject: fill(c.subject, f),
     html: layout({
       title: c.subject,
       color: f.color,
-      preheader: c.preheader,
+      preheader: fill(c.preheader, f),
       paragraphs: body.split(/\n{2,}/),
       button,
       footer: `${esc(why)} <a href="${esc(f.unsubscribeUrl)}" style="color:#475569;">Unsubscribe</a><br>${esc(f.postalAddress).replace(/\n/g, '<br>')}`,

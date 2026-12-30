@@ -111,6 +111,7 @@ export function buildTimeline(input: {
   for (const e of input.events) {
     if (e.type === 'lead.stage_changed') push(e.at, `Moved to ${STAGE_NAMES[String(e.properties.to)] ?? e.properties.to}`, `From ${STAGE_NAMES[String(e.properties.from)] ?? e.properties.from}`);
     if (e.type === 'lead.returned') push(e.at, 'Wrote again', String(e.properties.message ?? ''));
+    if (e.type === 'loyalty.redeemed') push(e.at, `Got the reward "${e.properties.reward}"`, `For ${e.properties.points} points`);
     if (e.type === 'email.subscribed') push(e.at, 'Agreed to marketing emails');
     if (e.type === 'email.unsubscribed') push(e.at, 'Stopped marketing emails');
   }
