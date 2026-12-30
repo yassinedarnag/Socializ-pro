@@ -24,7 +24,7 @@ Status words used here:
 | 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
 | 17 | What-If Simulator | Not started | – |
 | 7 | Loyalty & Retention | **Complete (AI wording not tested live)** | Who comes back and who is late, from recorded sales. Points program, rewards, private points cards, emails to people with a reward waiting |
-| 12 | Experimentation | Not started | – |
+| 12 | Experimentation | **Complete for landing pages (AI wording not tested live)** | Two versions of a page at the same time, visits needed fixed before the start, one result, version B for everyone. No tests of posts or emails |
 | 2 | SEO & Organic Growth | **Complete without Google data (AI wording not tested live).** Search Console not started | Search settings per landing page, sitemap, visits from search, check of the customer's own website, advice |
 | 4 | Reputation & Reviews | **Complete for your own review form (AI wording not tested live)** | Private review links, requests by link or email, public form, answers, reviews on landing pages, ratings. Google and Facebook reviews are entered by hand |
 | 6 | E-commerce Growth | **Complete for order files (AI wording not tested live).** Direct shop connection not started | Import of order files (CSV) with check, undo and refunds; products, bought together, advice, emails to buyers of a product |
@@ -89,7 +89,7 @@ Business intelligence layer (done)
 ├── Contact consent and send queue (done for email)
 │   └── 3 Email (built) / SMS / WhatsApp ── 7 Loyalty (done) ── 4 Review requests (done)
 ├── Visit tracking (done)
-│   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping (done) ── 12 Experiments
+│   └── 1 Website Studio ── 9 Attribution ── 10 Journey Mapping ── 12 Experiments (done)
 ├── 2 SEO (done, except Search Console)
 ├── 5 Competitors (done for public web pages)
 ├── 6 E-commerce (shop connection) ── feeds real sales into the layer
@@ -107,7 +107,7 @@ Business intelligence layer (done)
 | 5 (email built, 7 and 4 done) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
 | 6 (order files done) | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
-| 8 | 12, 11, 17 | Pointless without traffic and months of history | – |
+| 8 (12 done) | 12, 11, 17 | Pointless without traffic and months of history | – |
 
 ## 4. Database and API
 
@@ -139,6 +139,8 @@ Creative & Offer Lab was replaced.
 
 **Added in step 9 (Brand & Creative Studio):** `brand_assets` (the files are in the database, so one backup holds everything),
 `posts.image_id`, `customer_brand_kits.logo_id` and `secondary_color`. The picture of a landing page is part of its content.
+
+**Added in step 10 (Experiments):** `page_experiments`, and `web_visits.experiment_id` and `page_version` (which version a visit saw).
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -187,6 +189,9 @@ Creative & Offer Lab was replaced.
 | `GET /pictures`, `POST /pictures`, `PATCH`, `DELETE /pictures/:id` | Library with use, results and advice; add, rename, delete |
 | `POST /pictures/slides` | Texts for a series of graphics. Saves nothing |
 | `PUT /brand-look` | Logo and colors |
+| `GET /experiments`, `POST /experiments`, `PUT`, `DELETE /experiments/:id` | Tests with counts, plan and advice; write version B; delete |
+| `POST /experiments/:id/suggest` | Another text for one part of the page. Saves nothing |
+| `POST /experiments/:id/start`, `/stop`, `/apply` | Start; end without a result; make version B the page |
 | `/media/:id`, `/media/:id/small` (public) | A picture file |
 | `/robots.txt`, `/sitemap.xml` (public) | Tell search engines which landing pages to show |
 
@@ -199,7 +204,6 @@ Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a 
 
 | Modules | New records |
 | --- | --- |
-| 12 | `experiments`, `experiment_assignments` |
 | 6 | `shop_connections`, `products`, `orders` (orders create `business_transactions`) |
 | 2 | `search_metrics` |
 
@@ -359,6 +363,22 @@ picture to a real LinkedIn account.
 - The comparison of posts with and without a picture shows counts only, and says that it proves nothing.
 - Not built: AI pictures, video files, several pictures in one post, SVG files, sending the description of a picture to LinkedIn,
   logo in emails and on the review and points pages, publishing pictures to other networks than LinkedIn.
+
+**Module 12:** 1–5 pass, with generated visits. It serves "new leads". For 6: run one test on a real page to its end.
+
+**Test rules**
+- The visits needed are fixed at the start, from the usual results of the page (or an assumed 5%, which is said) and the smallest
+  improvement to find. Standard calculation: 5% false alarms, 80% chance to find a real difference of that size.
+- There is one result, from the visits up to the moment when both versions had enough and a full week had passed. When someone
+  looks makes no difference. After 90 days a test ends without a winner.
+- Possible results: A, B, no clear difference, uneven split, too few visits. An uneven split gives no result.
+- The version comes from a one-way calculation with the network address and browser of the visitor. Nothing of it is stored and no
+  cookie is set. Someone who changes network or device can see both versions.
+- `TRUST_PROXY_HOPS` must be right. Otherwise all visitors seem to have one address, and the split becomes uneven.
+- Starting a test needs the permission to publish. While it runs, the page cannot be published again. Taking it offline ends the test.
+- Search texts, consent text and privacy link are always those of the page.
+- A visit is a page view. People who come back count again, which makes results a little less certain than calculated.
+- Not built: tests of posts, emails, prices or more than two versions.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

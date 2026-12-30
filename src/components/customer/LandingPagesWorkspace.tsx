@@ -18,6 +18,7 @@ interface Page {
   version: number;
   liveVersion: number | null;
   isLive: boolean;
+  isTesting: boolean;
   visits: number;
   requests: number;
 }
@@ -154,7 +155,7 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
     const body = { name: editor!.name, content: editor!.content };
     const saved = editor!.page ? await send(`/api/customer/pages/${editor!.page.id}`, 'PUT', { ...body, version: editor!.page.version }) : await send('/api/customer/pages', 'POST', body);
     // Visit counts are not part of a saved page, so keep the ones on screen.
-    const page: Page = { ...saved.page, isLive: saved.page.live !== null, visits: editor!.page?.visits ?? 0, requests: editor!.page?.requests ?? 0 };
+    const page: Page = { ...saved.page, isLive: saved.page.live !== null, isTesting: editor!.page?.isTesting ?? false, visits: editor!.page?.visits ?? 0, requests: editor!.page?.requests ?? 0 };
     setEditor((cur) => cur && { ...cur, page, dirty: false });
     return page;
   };
@@ -173,7 +174,7 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
       await load();
     });
   const unpublish = (p: Page) => {
-    if (!window.confirm(`Take "${p.name}" offline? Its links stop working.`)) return;
+    if (!window.confirm(`Take "${p.name}" offline? Its links stop working.${p.isTesting ? ' The running test ends without a result.' : ''}`)) return;
     void run(async () => {
       await send(`/api/customer/pages/${p.id}/unpublish`, 'POST');
       notify('The page is offline.', 'success');
@@ -181,7 +182,7 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
     });
   };
   const remove = (p: Page) => {
-    if (!window.confirm(`Delete "${p.name}"? Its links stop working. Leads and results stay.`)) return;
+    if (!window.confirm(`Delete "${p.name}"? Its links stop working. Leads and visits stay.${p.isTesting ? ' The running test is deleted.' : ''}`)) return;
     void run(async () => {
       await send(`/api/customer/pages/${p.id}`, 'DELETE');
       notify('Page deleted.', 'success');
@@ -236,7 +237,9 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
                 {editor.dirty ? 'Save draft' : 'Saved'}
               </button>
             )}
-            {mayPublish ? (
+            {editor.page?.isTesting ? (
+              <span className={mutedCls}>A test is running. You can save a draft, and publish after the test.</span>
+            ) : mayPublish ? (
               <button type="button" disabled={busy || (!editor.dirty && editor.page?.liveVersion === editor.page?.version)} onClick={() => void publish()} className={primaryBtnCls}>
                 {editor.page?.isLive ? 'Publish changes' : 'Publish'}
               </button>
@@ -395,7 +398,7 @@ export function LandingPagesWorkspace({ workspaceId, role, liveRefreshTick, apiC
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="font-display text-base font-semibold">{p.name}</h2>
-              <p className={mutedCls}>{!p.isLive ? 'Not online' : p.liveVersion === p.version ? 'Online' : 'Online, with changes that are not published yet'}</p>
+              <p className={mutedCls}>{p.isTesting && 'Test running. '}{!p.isLive ? 'Not online' : p.liveVersion === p.version ? 'Online' : 'Online, with changes that are not published yet'}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => open(p, p.name, p.draft, false)} className={secondaryBtnCls}>

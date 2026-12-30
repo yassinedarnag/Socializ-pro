@@ -13,6 +13,7 @@ import {
   PenTool,
   Calendar,
   ClipboardList,
+  FlaskConical,
   HeartPulse,
   Users,
   TrendingUp,
@@ -57,10 +58,11 @@ import { LeadsWorkspace } from './LeadsWorkspace.tsx';
 import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { BrandLook } from './BrandLook.tsx';
 import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
+import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
 import { PicturePicker } from './PicturePicker.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -175,6 +177,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'creative', label: 'Brand & Creative Studio', icon: Layers },
   { id: 'calendar', label: 'Content Calendar', icon: Calendar },
   { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
+  { id: 'experiments', label: 'Page Tests', icon: FlaskConical },
   { id: 'seo', label: 'Search Engines', icon: Search },
   { id: 'competitors', label: 'Competitors', icon: Binoculars },
   { id: 'email', label: 'Email Marketing', icon: Mail },
@@ -1463,6 +1466,7 @@ export function CustomerPortal({
               )}
 
               {/* TAB 6: Campaigns & ROI Profit Center */}
+              {tab === 'experiments' && <PageTestsWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
               {tab === 'pages' && (
                 <LandingPagesWorkspace
                   workspaceId={workspaceId}

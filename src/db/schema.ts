@@ -6,6 +6,7 @@ import type { OrderItem } from '../utils/orderFile.ts';
 import type { ReviewLink } from '../utils/reviews.ts';
 import type { Reward } from '../utils/loyalty.ts';
 import type { PageContent } from '../utils/landingPage.ts';
+import type { TestResult, Version } from '../utils/experiments.ts';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean,
@@ -1363,9 +1364,12 @@ export const webVisits = pgTable(
     medium: text('medium').notNull().default(''),
     campaign: text('campaign').notNull().default(''),
     submittedAt: timestamp('submitted_at'),
+    /** Set while a test was running: which version of the page was shown (a | b). */
+    experimentId: text('experiment_id').references((): AnyPgColumn => pageExperiments.id, { onDelete: 'set null' }),
+    pageVersion: text('page_version').$type<Version>(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
-  (t) => [index('web_visits_period').on(t.workspaceId, t.createdAt), index('web_visits_client').on(t.clientId)],
+  (t) => [index('web_visits_experiment').on(t.experimentId, t.pageVersion, t.createdAt), index('web_visits_period').on(t.workspaceId, t.createdAt), index('web_visits_client').on(t.clientId)],
 );
 
 // 57. Who agreed to marketing emails, per address. The row stays after someone opts out, so they
@@ -1706,4 +1710,33 @@ export const brandAssets = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('brand_assets_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+// 74. Tests of a landing page: version A (as online) and version B, shown to visitors at the same time.
+export const pageExperiments = pgTable(
+  'page_experiments',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    pageId: text('page_id')
+      .references(() => landingPages.id, { onDelete: 'cascade' })
+      .notNull(),
+    idea: text('idea').notNull().default(''), // why version B could work better, in the customer's words
+    status: text('status').$type<'draft' | 'running' | 'finished' | 'stopped'>().notNull().default('draft'),
+    version: integer('version').notNull().default(1), // goes up with every save
+    baseVersion: integer('base_version').notNull(), // published version of the page that is version A
+    control: jsonb('control').$type<PageContent>().notNull(),
+    variant: jsonb('variant').$type<PageContent>().notNull(),
+    lift: integer('lift').notNull().default(50), // smallest improvement to find, in percent
+    baseRate: doublePrecision('base_rate'), // fixed at the start, like visits_needed
+    visitsNeeded: integer('visits_needed'), // per version
+    startedAt: timestamp('started_at'),
+    endedAt: timestamp('ended_at'),
+    result: jsonb('result').$type<TestResult>(),
+    appliedAt: timestamp('applied_at'), // version B became the page
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('page_experiments_workspace').on(t.workspaceId, t.createdAt), uniqueIndex('page_experiments_one_open').on(t.pageId).where(sql`status in ('draft', 'running')`)],
 );

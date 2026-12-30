@@ -23,6 +23,7 @@ import {
   resolvePost,
 } from '../services/websiteService.ts';
 import { listSearchPages, publicPageUrl } from '../services/seoService.ts';
+import { assertNoRunningTest, findRunningTest, stopTests, versionForVisitor, versionOfVisit, visitIdFor } from '../services/experimentService.ts';
 import { getPageImages, requirePicture } from '../services/creativeService.ts';
 import { getPublicReviews } from '../services/reviewService.ts';
 import { ATTRIBUTION_MODELS, parseVisitSource } from '../utils/attribution.ts';
@@ -36,7 +37,17 @@ const BOT_RE = /bot|crawl|spider|slurp|facebookexternalhit|preview/i;
 /** Pages visitors open without signing in. Plain HTML: fast, readable by search engines, works without scripts. */
 export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: string, max: number) => RequestHandler) {
   const send = async (res: Response, status: number, page: LivePage, slug: string, view: Partial<PageView>) => {
-    const [reviews, images] = await Promise.all([page.content.showReviews ? getPublicReviews(page.workspaceId) : null, getPageImages(page.workspaceId, page.content.imageId)]);
+    const { req } = res;
+    const test = await findRunningTest(page.id);
+    let { content } = page;
+    let visitId = view.visitId || newVisitId();
+    if (test) {
+      // After a mistake in the form, people get the version they were filling in. ?nocount=1&version=b is for the owner.
+      const version = view.visitId ? versionOfVisit(test.id, view.visitId) : req.query.nocount === '1' ? (req.query.version === 'b' ? 'b' : 'a') : versionForVisitor(test.id, req.ip ?? '', req.get('user-agent') ?? '');
+      content = version === 'b' ? test.variant : test.control;
+      visitId = view.visitId || visitIdFor(test.id, version);
+    }
+    const [reviews, images] = await Promise.all([content.showReviews ? getPublicReviews(page.workspaceId) : null, getPageImages(page.workspaceId, content.imageId)]);
     const nonce = crypto.randomBytes(16).toString('base64');
     res
       .status(status)
@@ -46,7 +57,11 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
         'X-Frame-Options': 'DENY',
         'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
       })
-      .send(renderLandingPage(page.content, { slug, url: publicPageUrl(slug), businessName: page.businessName, color: page.color, nonce, visitId: newVisitId(), query: '', countVisit: false, sent: false, reviews, ...images, ...view }));
+      .send(renderLandingPage(content, { slug, url: publicPageUrl(slug), businessName: page.businessName, color: page.color, nonce, query: '', countVisit: false, sent: false, reviews, ...images, ...view, visitId }));
+  };
+  const shownVersion = async (pageId: string, visitId: string) => {
+    const test = await findRunningTest(pageId);
+    return test && { experimentId: test.id, pageVersion: versionOfVisit(test.id, visitId) };
   };
   const notFound = (res: Response) => res.status(404).type('text/plain').send('This page is not available.');
   const route = (fn: (req: Request, res: Response, page: LivePage, slug: string) => Promise<unknown>) => async (req: Request, res: Response) => {
@@ -81,7 +96,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
       const input = sanitizeLeadCaptureInput(body);
       if (input.ok === false) {
         const values = { name: text('name'), email: text('email'), phone: text('phone'), message: text('message'), news: text('news') };
-        return send(res, 400, page, slug, { error: input.error, values, query: text('query'), visitId: text('visitId') || newVisitId() });
+        return send(res, 400, page, slug, { error: input.error, values, query: text('query'), visitId: text('visitId') });
       }
       if (!input.isBotTrap) {
         const from = parseVisitSource(text('query'), text('referrer'), req.hostname);
@@ -90,7 +105,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
         await captureFormLead(
           page.workspaceId,
           { name, email, phone, message },
-          { kind: 'page', pageId: page.id, visitId: text('visitId'), campaign: from.campaign, channel: post?.platform ?? from.channel, medium: post ? 'social' : from.medium, postId: post?.id },
+          { kind: 'page', pageId: page.id, visitId: text('visitId'), campaign: from.campaign, channel: post?.platform ?? from.channel, medium: post ? 'social' : from.medium, postId: post?.id, shown: await shownVersion(page.id, text('visitId')) },
           page.content.askNews && body.news === 'yes' ? newsConsentText(page.businessName) : undefined,
         );
       }
@@ -130,6 +145,7 @@ export function registerPublicPageRoutes(app: Express, applyRateLimit: (bucket: 
           channel: post?.platform ?? from.channel,
           medium: post ? 'social' : from.medium,
           campaign: from.campaign,
+          ...(await shownVersion(page.id, String(b.visitId || ''))),
         });
       }
       return res.status(204).end();
@@ -241,6 +257,7 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
           .where(and(byId(workspaceId, req.params.id), eq(landingPages.version, version)))
           .returning();
         if (!row) throw stale();
+        await assertNoRunningTest(tx, row.id);
         await recordActivity(tx, { workspaceId, type: 'page.published', entityType: 'landing_page', entityId: row.id, properties: { version } });
         return row;
       });
@@ -254,7 +271,10 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
     '/api/customer/pages/:id/unpublish',
     workspaceRoute('approve', async (req, res, workspaceId) => {
       const { name, id } = await findPage(workspaceId, req.params.id);
-      await db.update(landingPages).set({ live: null, liveVersion: null, publishedAt: null }).where(byId(workspaceId, id));
+      await db.transaction(async (tx) => {
+        await tx.update(landingPages).set({ live: null, liveVersion: null, publishedAt: null }).where(byId(workspaceId, id));
+        await stopTests(tx, { pageId: id }, workspaceId);
+      });
       await helpers.writeAudit(workspaceId, req, 'customer.page_unpublished', 'landing_page', id, `Took the landing page "${name}" offline.`);
       changed(workspaceId, id, `Offline: ${name}`);
       res.json({ ok: true });

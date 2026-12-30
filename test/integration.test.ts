@@ -1698,6 +1698,142 @@ test('brand and creative studio: pictures in the brand, pages, posts and on Link
   assert.equal((await pool.query('SELECT 1 FROM brand_assets WHERE workspace_id = $1', [u.ws])).rowCount, 0);
 });
 
+test('page tests: two versions, a fair split, one result and version B for everyone', { skip }, async () => {
+  const u = await register('tester', { 'X-Forwarded-For': '10.8.0.1' });
+  const other = await stranger();
+  const base = '/api/customer/experiments';
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const list = async () => (await api('GET', base)).body;
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, uid, email, role, status) VALUES ($3, $1, $2, $4, 'editor', 'active')`, [u.ws, other.uid, `wm-${crypto.randomUUID()}`, `editor-${run}@example.com`]);
+
+  const content = { headline: 'Garden care', ctaLabel: 'Contact us', seoTitle: 'Gardens', askNews: true };
+  const page = (await api('POST', '/api/customer/pages', { name: 'Garden', content })).body.page;
+  assert.equal((await api('POST', base, { pageId: page.id })).status, 409, 'not online yet');
+  await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 1 });
+  assert.equal((await call('POST', base, { token: other.token, body: { workspaceId: other.ws, pageId: page.id } })).status, 404, "not someone else's page");
+
+  // Two clicks at the same moment give one test.
+  const made = await Promise.all([api('POST', base, { pageId: page.id }), api('POST', base, { pageId: page.id })]);
+  assert.deepEqual(made.map((r) => r.status).sort(), [201, 409]);
+  const id = made.find((r) => r.status === 201)!.body.id;
+  const save = (version: number, extra: object, token = u.token) => api('PUT', `${base}/${id}`, { version, lift: 100, idea: 'Results first', content: { ...content, ...extra } }, token);
+  const start = (version: number, token = u.token) => api('POST', `${base}/${id}/start`, { version }, token);
+  assert.match((await start(1)).body.error, /Both versions are the same/);
+  assert.equal((await save(1, {}, other.token)).status, 200, 'editors write');
+  assert.equal((await save(1, {})).status, 409, 'an old copy does not overwrite');
+  assert.equal((await save(2, { headline: 'A garden you enjoy', seoTitle: 'Changed', askNews: false })).status, 200);
+  assert.equal((await api('PUT', `${base}/${id}`, { version: 3, lift: 7, content })).status, 400);
+  assert.deepEqual((await list()).tests[0].changes, ['Headline'], 'search texts and consent stay as on the page');
+  assert.deepEqual((await api('POST', `${base}/${id}/suggest`, { part: 'headline' })).body, { text: null });
+  assert.equal((await api('POST', `${base}/${id}/suggest`, { part: 'toString' })).status, 400);
+  assert.equal((await start(3, other.token)).status, 403, 'editors do not put it online');
+  for (const [method, path, body] of [['PUT', '', { version: 3, lift: 50, content }], ['POST', '/start', { version: 3 }], ['DELETE', '', {}]] as const) {
+    assert.equal((await call(method, `${base}/${id}${path}`, { token: other.token, body: { workspaceId: other.ws, ...body } })).status, 404);
+  }
+
+  // Published again in between: version B must be checked first.
+  await api('PUT', `/api/customer/pages/${page.id}`, { name: 'Garden', version: 1, content: { ...content, details: 'New' } });
+  await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 2 });
+  assert.match((await start(3)).body.error, /page changed/);
+  assert.equal((await save(3, { headline: 'A garden you enjoy', details: 'New' })).status, 200);
+  assert.equal((await start(4)).status, 200);
+  assert.equal((await start(4)).status, 409);
+  assert.equal((await api('DELETE', `${base}/${id}`, {})).status, 409);
+
+  // While it runs, version A cannot change. Drafts can be saved.
+  const put = (version: number, details: string) => api('PUT', `/api/customer/pages/${page.id}`, { name: 'Garden', version, content: { ...content, details } });
+  assert.equal((await put(2, 'Draft')).status, 200);
+  assert.match((await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 3 })).body.error, /test is running/);
+
+  // Visitors: the same one always gets the same version, others about half each.
+  const visit = async (ip: string, path = '') => {
+    const res = await fetch(`${BASE}/p/${page.slug}${path}`, { headers: { 'X-Forwarded-For': ip, 'User-Agent': 'Firefox' } });
+    const html = await res.text();
+    assert.equal(res.headers.get('set-cookie'), null);
+    return { version: html.includes('<h1>A garden you enjoy') ? 'b' : 'a', visitId: /name="visitId" value="([^"]+)"/.exec(html)![1] };
+  };
+  const seen = await Promise.all(Array.from({ length: 60 }, (_, i) => visit(`10.8.1.${i + 1}`)));
+  const bs = seen.filter((v) => v.version === 'b').length;
+  assert.ok(bs > 12 && bs < 48, `${bs} of 60`);
+  for (let i = 0; i < 5; i++) assert.equal((await visit(`10.8.1.${i + 1}`)).version, seen[i].version);
+  assert.equal((await visit('10.8.1.1', '?nocount=1&version=b')).version, 'b');
+  assert.equal((await visit('10.8.1.1', '?nocount=1')).version, 'a');
+
+  // The counter and the form agree with what was shown, even from another network address.
+  const one = { a: seen.find((v) => v.version === 'a')!, b: seen.find((v) => v.version === 'b')! };
+  for (const v of [one.a, one.b]) {
+    const res = await fetch(`${BASE}/api/public/visits`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.8.2.1' }, body: JSON.stringify({ slug: page.slug, visitId: v.visitId }) });
+    assert.equal(res.status, 204);
+  }
+  const form = (visitId: string, email: string) => fetch(`${BASE}/p/${page.slug}`, { method: 'POST', redirect: 'manual', headers: { 'X-Forwarded-For': '10.8.2.2' }, body: new URLSearchParams({ name: 'Vera Visitor', email, visitId }) });
+  const mistake = await form(one.b.visitId, 'wrong');
+  assert.equal(mistake.status, 400);
+  assert.ok((await mistake.text()).includes('<h1>A garden you enjoy'), 'a mistake in the form does not change the version');
+  assert.equal((await form(one.b.visitId, `vera-${run}@example.com`)).status, 303);
+  let [now] = (await list()).tests;
+  assert.deepEqual([now.counts, now.result, now.status], [{ a: { visits: 1, requests: 0 }, b: { visits: 1, requests: 1 } }, null, 'running']);
+
+  // Enough visits on the first day: still no result before a full week.
+  const n = now.visitsNeeded;
+  const fill = (testId: string, version: string, visits: number, requests: number, age: string) =>
+    pool.query(
+      `INSERT INTO web_visits (id, workspace_id, kind, page_id, channel, experiment_id, page_version, created_at, submitted_at)
+       SELECT 'vis-' || md5(random()::text || i), $1, 'page', $2, 'Direct', $3, $4, now() - $7::interval, CASE WHEN i <= $6 THEN now() END FROM generate_series(1, $5::int) i`,
+      [u.ws, page.id, testId, version, visits, requests, age],
+    );
+  await fill(id, 'a', n, Math.round(n * 0.04), '6 days');
+  await fill(id, 'b', n, Math.round(n * 0.12), '6 days');
+  assert.equal((await list()).tests[0].status, 'running');
+  await pool.query(`UPDATE page_experiments SET started_at = now() - interval '7 days 2 hours' WHERE id = $1`, [id]);
+  // Later visits do not count, whatever they say.
+  const results = await Promise.all([list(), list(), list()]);
+  [now] = results[0].tests;
+  assert.deepEqual([now.status, now.result.outcome, now.result.b], ['finished', 'b', { visits: n, requests: Math.round(n * 0.12) }]);
+  assert.equal((await pool.query(`SELECT 1 FROM activity_events WHERE entity_id = $1 AND type = 'experiment.finished'`, [id])).rowCount, 1, 'finished once');
+  assert.equal((await visit(`10.8.1.${seen.findIndex((v) => v.version === 'b') + 1}`)).version, 'a', 'everyone sees version A again');
+
+  // From result to action to page.
+  const advice = (await list()).suggestions.find((s: any) => s.key === `experiment:use:${id}`);
+  const action = await api('POST', '/api/customer/actions', { period: new Date().toISOString().slice(0, 7), findingKey: advice.key, status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule], [201, 'experiment']);
+  assert.equal((await api('POST', `${base}/${id}/apply`, {}, other.token)).status, 403);
+  assert.match((await api('POST', `${base}/${id}/apply`, {})).body.error, /not published/);
+  assert.equal((await api('POST', `${base}/${id}/apply`, { replaceDraft: true })).status, 200);
+  assert.equal((await api('POST', `${base}/${id}/apply`, { replaceDraft: true })).status, 409);
+  assert.equal((await visit('10.8.1.1')).version, 'b');
+  const saved = (await api('GET', '/api/customer/pages')).body.pages[0];
+  assert.deepEqual([saved.draft.headline, saved.draft.seoTitle, saved.draft.askNews, saved.version === saved.liveVersion], ['A garden you enjoy', 'Gardens', true, true]);
+
+  // A second test: taking the page offline ends it, and a very slow one ends without a winner.
+  const again = async () => {
+    const next = (await api('POST', base, { pageId: page.id })).body.id;
+    await api('PUT', `${base}/${next}`, { version: 1, lift: 50, content: { ...saved.draft, ctaLabel: 'Plan my garden' } });
+    assert.equal((await api('POST', `${base}/${next}/start`, { version: 2 })).status, 200);
+    return next;
+  };
+  const slow = await again();
+  await fill(slow, 'a', 40, 1, '3 days');
+  await fill(slow, 'b', 40, 20, '3 days');
+  await pool.query(`UPDATE page_experiments SET started_at = now() - interval '91 days' WHERE id = $1`, [slow]);
+  [now] = (await list()).tests;
+  assert.deepEqual([now.status, now.result.outcome], ['finished', 'too_few']);
+  const stopped = await again();
+  assert.equal((await api('POST', `/api/customer/pages/${page.id}/unpublish`, {})).status, 200);
+  [now] = (await list()).tests;
+  assert.deepEqual([now.id, now.status, now.result], [stopped, 'stopped', null]);
+
+  // Deleting a test keeps the visits. Without a plan nothing new starts.
+  assert.equal((await api('DELETE', `${base}/${id}`, {}, other.token)).status, 403);
+  const visits = async () => (await pool.query('SELECT count(*)::int AS n FROM web_visits WHERE workspace_id = $1', [u.ws])).rows[0].n;
+  const before = await visits();
+  assert.equal((await api('DELETE', `${base}/${id}`, {})).status, 200);
+  assert.equal(await visits(), before);
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
+  assert.equal((await api('POST', base, { pageId: page.id })).status, 402);
+  await pool.query('DELETE FROM workspaces WHERE id = $1', [u.ws]);
+  assert.equal((await pool.query('SELECT 1 FROM page_experiments WHERE workspace_id = $1', [u.ws])).rowCount, 0);
+});
+
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
   const u = earlyAccount;
   const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });

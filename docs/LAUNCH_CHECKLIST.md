@@ -64,6 +64,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Loyalty: record a sale for a customer, set up a points program, open their points card on a phone, and give a reward.
 - [ ] Search engines: choose "Yes" on a landing page, publish it, and find it in `APP_URL/sitemap.xml`. Check your own website once.
       Add `APP_URL` to Google Search Console and submit the sitemap there.
+- [ ] Page tests: check `TRUST_PROXY_HOPS`, start a test, and open the page from a few phones and computers. Both versions must appear.
 - [ ] Pictures: publish one post with a picture to a real LinkedIn account, and check that database backups still have enough room.
 - [ ] Competitors: watch two real competitors for two weeks, and compare the reported changes with their pages.
 - [ ] Online shop: export orders from your real shop as CSV, import them, compare one month with the shop's own report, then undo.

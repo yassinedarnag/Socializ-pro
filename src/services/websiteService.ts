@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { activityEvents, businessActions, businessTransactions, clients, customerBrandKits, emailCampaigns, emailMessages, landingPages, posts, webVisits, workspaces } from '../db/schema.ts';
+import { activityEvents, businessActions, businessTransactions, clients, customerBrandKits, emailCampaigns, emailMessages, landingPages, pageExperiments, posts, webVisits, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
@@ -9,6 +9,7 @@ import { computeAttribution, type Attribution, type AttributionModel, type Touch
 import { usesOnlyKnownNumbers, type Finding, type ReportingPeriod } from '../utils/businessIntelligence.ts';
 import { plural } from '../utils/businessHealth.ts';
 import { buildTimeline, computeJourneyMap, findBiggestDrop, postLabel } from '../utils/customerJourney.ts';
+import type { Version } from '../utils/experiments.ts';
 import { buildPageTemplate, parsePageContent, type PageContent } from '../utils/landingPage.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 import { loadRecords, newId, recordActivity, requirePeriod } from './businessIntelligenceService.ts';
@@ -21,6 +22,12 @@ export const newVisitId = () => `vis-${crypto.randomBytes(12).toString('hex')}`;
 
 // ---- public side ----
 
+/** Which version of the page the visitor saw, while a test is running. */
+export interface ShownVersion {
+  experimentId: string;
+  pageVersion: Version;
+}
+
 interface FormSource {
   kind: 'page' | 'form';
   channel: string;
@@ -29,6 +36,7 @@ interface FormSource {
   pageId?: string;
   postId?: string | null;
   visitId?: string;
+  shown?: ShownVersion | null;
 }
 
 /**
@@ -54,6 +62,7 @@ export async function captureFormLead(
       channel: source.channel,
       medium: source.medium ?? '',
       campaign: source.campaign,
+      ...source.shown,
     };
     // Usually the page already counted this visit. If its script was blocked, it is counted now.
     await tx.insert(webVisits).values({ id: visitId, ...visit }).onConflictDoNothing();
@@ -142,7 +151,7 @@ export async function resolvePost(workspaceId: string, postId: string | null) {
   return post ?? null;
 }
 
-export async function recordPageVisit(visit: { id: string; workspaceId: string; pageId: string; postId: string | null; channel: string; medium: string; campaign: string }) {
+export async function recordPageVisit(visit: { id: string; workspaceId: string; pageId: string; postId: string | null; channel: string; medium: string; campaign: string } & Partial<ShownVersion>) {
   if (!VISIT_ID_RE.test(visit.id)) throw new HttpError(400, 'Invalid visit.');
   await db.insert(webVisits).values({ ...visit, kind: 'page' }).onConflictDoNothing();
 }
@@ -165,17 +174,18 @@ const inPeriod = (workspaceId: string, period: ReportingPeriod) =>
 
 /** All pages with this month's results. Requests are visits that ended with a sent form. */
 export async function listPages(workspaceId: string, period: ReportingPeriod) {
-  const [pages, stats] = await Promise.all([
+  const [pages, stats, tests] = await Promise.all([
     db.select().from(landingPages).where(eq(landingPages.workspaceId, workspaceId)).orderBy(desc(landingPages.createdAt)),
     db
       .select({ pageId: webVisits.pageId, visits: count(), requests: count(webVisits.submittedAt) })
       .from(webVisits)
       .where(inPeriod(workspaceId, period))
       .groupBy(webVisits.pageId),
+    db.select({ pageId: pageExperiments.pageId }).from(pageExperiments).where(and(eq(pageExperiments.workspaceId, workspaceId), eq(pageExperiments.status, 'running'))),
   ]);
   return pages.map(({ live, workspaceId: _ws, ...p }) => {
     const s = stats.find((x) => x.pageId === p.id);
-    return { ...p, isLive: live !== null, visits: s?.visits ?? 0, requests: s?.requests ?? 0 };
+    return { ...p, isLive: live !== null, isTesting: tests.some((t) => t.pageId === p.id), visits: s?.visits ?? 0, requests: s?.requests ?? 0 };
   });
 }
 

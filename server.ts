@@ -115,6 +115,8 @@ import {
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerExperimentRoutes } from './src/routes/experimentRoutes.ts';
+import { startExperimentWatch, stopExperimentWatch } from './src/services/experimentService.ts';
 import { registerCreativeRoutes, registerPublicPictureRoutes } from './src/routes/creativeRoutes.ts';
 import { registerCompetitorRoutes } from './src/routes/competitorRoutes.ts';
 import { startCompetitorWatch, stopCompetitorWatch } from './src/services/competitorService.ts';
@@ -378,6 +380,7 @@ async function startServer() {
       '/api/customer/studio/storyboard',
       '/api/customer/competitors/:id/compare',
       '/api/customer/pictures/slides',
+      '/api/customer/experiments/:id/suggest',
     ],
     aiRouteLimiter,
   );
@@ -4200,6 +4203,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerSeoRoutes(app, customerHelpers);
   registerCompetitorRoutes(app, customerHelpers);
   registerCreativeRoutes(app, customerHelpers);
+  registerExperimentRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {
@@ -4234,6 +4238,7 @@ Return ONLY raw JSON with no markdown fences.`,
   startPostPublisher();
   startHealthMonitor();
   startCompetitorWatch();
+  startExperimentWatch();
   startEmailSender();
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
@@ -4250,6 +4255,7 @@ Return ONLY raw JSON with no markdown fences.`,
     stopPostPublisher();
     stopHealthMonitor();
     stopCompetitorWatch();
+    stopExperimentWatch();
     stopEmailSender();
     rateLimiter.stopCleanup();
     const closedSse = closeAllSseClients(signal);
