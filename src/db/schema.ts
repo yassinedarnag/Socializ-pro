@@ -992,3 +992,134 @@ export const localAuthSessions = pgTable('local_auth_sessions', {
   expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// 39. Persistent Agent Episodic & Semantic Memory (Mem0 / Letta pattern)
+export const agentMemories = pgTable('agent_memories', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  agentId: text('agent_id')
+    .references(() => aiAgents.id, { onDelete: 'cascade' }),
+  memoryType: text('memory_type').notNull().default('semantic'), // episodic | semantic | procedural | preference
+  topic: text('topic').notNull().default('general'),
+  content: text('content').notNull(),
+  salienceScore: doublePrecision('salience_score').notNull().default(0.8),
+  sourceRunId: text('source_run_id'),
+  recallCount: integer('recall_count').notNull().default(0),
+  lastRecalledAt: timestamp('last_recalled_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 40. Multi-Agent A2A Swarm & Reflection Trace Runs
+export const swarmRuns = pgTable('swarm_runs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  objective: text('objective').notNull(),
+  leadAgentName: text('lead_agent_name').notNull().default('CEO'),
+  specialistSteps: jsonb('specialist_steps')
+    .$type<Array<{ agentId: string; agentName: string; role: string; subTask: string; output: string; confidencePct: number; latencyMs: number }>>()
+    .notNull()
+    .default([]),
+  critiqueNotes: text('critique_notes').notNull().default(''),
+  finalSynthesis: text('final_synthesis').notNull().default(''),
+  modelUsed: text('model_used').notNull().default(''),
+  totalLatencyMs: integer('total_latency_ms').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 41. SaaS Subscription Plans (managed by platform owner)
+export const saasPlans = pgTable('saas_plans', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  audienceLabel: text('audience_label').notNull().default('For growing brands'),
+  monthlyPriceUsd: doublePrecision('monthly_price_usd').notNull().default(29),
+  annualPriceUsd: doublePrecision('annual_price_usd').notNull().default(290),
+  maxPostsPerMonth: integer('max_posts_per_month').notNull().default(30),
+  maxAiCreditsPerMonth: integer('max_ai_credits_per_month').notNull().default(250),
+  maxSocialAccounts: integer('max_social_accounts').notNull().default(3),
+  maxTeamSeats: integer('max_team_seats').notNull().default(2),
+  features: jsonb('features').$type<string[]>().notNull().default([]),
+  isActive: boolean('is_active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// 42. Workspace SaaS Subscriptions
+export const workspaceSubscriptions = pgTable('workspace_subscriptions', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  planId: text('plan_id')
+    .references(() => saasPlans.id)
+    .notNull(),
+  status: text('status').notNull().default('trialing'), // trialing | active | past_due | cancelled
+  billingCycle: text('billing_cycle').notNull().default('monthly'), // monthly | annual
+  customMonthlyFeeUsd: doublePrecision('custom_monthly_fee_usd'),
+  aiCostBudgetUsd: doublePrecision('ai_cost_budget_usd').notNull().default(15),
+  currentPeriodStart: timestamp('current_period_start').defaultNow().notNull(),
+  currentPeriodEnd: timestamp('current_period_end').notNull(),
+  notes: text('notes').notNull().default(''),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 43. Workspace Monthly Usage & AI Cost Ledger (tracks margin per customer)
+export const workspaceUsageMonthly = pgTable('workspace_usage_monthly', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  periodYm: text('period_ym').notNull(), // YYYY-MM
+  postsCreated: integer('posts_created').notNull().default(0),
+  postsScheduled: integer('posts_scheduled').notNull().default(0),
+  aiCreditsUsed: integer('ai_credits_used').notNull().default(0),
+  aiCostUsd: doublePrecision('ai_cost_usd').notNull().default(0),
+  imagesGenerated: integer('images_generated').notNull().default(0),
+  videosGenerated: integer('videos_generated').notNull().default(0),
+  leadsCaptured: integer('leads_captured').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 44. Customer Brand Kit & 3-Minute Guided Onboarding Profile
+export const customerBrandKits = pgTable('customer_brand_kits', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull()
+    .unique(),
+  businessName: text('business_name').notNull().default(''),
+  websiteUrl: text('website_url').notNull().default(''),
+  industry: text('industry').notNull().default(''),
+  targetAudience: text('target_audience').notNull().default(''),
+  brandVoice: text('brand_voice').notNull().default('Clear, helpful, and conversion-focused'),
+  primaryOffer: text('primary_offer').notNull().default(''),
+  contentPillars: jsonb('content_pillars').$type<string[]>().notNull().default([]),
+  preferredPlatforms: jsonb('preferred_platforms').$type<string[]>().notNull().default(['Instagram', 'LinkedIn', 'TikTok']),
+  primaryColor: text('primary_color').notNull().default('#f97316'),
+  weeklyPostGoal: integer('weekly_post_goal').notNull().default(5),
+  onboardingCompleted: boolean('onboarding_completed').notNull().default(false),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// 45. Customer Social Marketing Campaign Spend & ROI Tracking
+export const customerCampaignMetrics = pgTable('customer_campaign_metrics', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .references(() => workspaces.id, { onDelete: 'cascade' })
+    .notNull(),
+  platform: text('platform').notNull().default('Instagram'),
+  campaignName: text('campaign_name').notNull(),
+  periodYm: text('period_ym').notNull(),
+  adSpendUsd: doublePrecision('ad_spend_usd').notNull().default(0),
+  impressions: integer('impressions').notNull().default(0),
+  clicks: integer('clicks').notNull().default(0),
+  leads: integer('leads').notNull().default(0),
+  conversions: integer('conversions').notNull().default(0),
+  revenueUsd: doublePrecision('revenue_usd').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});

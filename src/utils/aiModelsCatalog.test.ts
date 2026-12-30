@@ -7,15 +7,17 @@ import {
   computeCashflowForecast,
   computeConsensusAgreement,
   computeTabularDiagnostics,
+  estimateOpenSourceHardware,
   evaluateSafeArithmetic,
   extractDeterministicEntities,
+  generateSovereignComposeStack,
   parsePodcastScript,
   parseSpeakerDiarization,
 } from './aiModelsCatalog.ts';
 
 test('MULTIVERSE_MODEL_CATALOG includes open-source models across all key modalities', () => {
   const openModels = MULTIVERSE_MODEL_CATALOG.filter((m) => m.openSource);
-  assert.ok(openModels.length >= 38);
+  assert.ok(openModels.length >= 52);
   for (const mod of [
     'chat',
     'reasoning',
@@ -40,6 +42,9 @@ test('MULTIVERSE_MODEL_CATALOG includes open-source models across all key modali
     'graph',
     'translation',
     'tabular',
+    'edge_webgpu',
+    'omni_realtime',
+    'deep_research',
   ]) {
     assert.ok(openModels.some((m) => m.modality === mod), `Expected open-source model for ${mod}`);
   }
@@ -199,4 +204,17 @@ test('buildKnowledgeGraphMetrics identifies top hubs and orphan nodes', () => {
   assert.deepEqual(m.orphanIds, ['k2']);
 });
 
+test('estimateOpenSourceHardware and generateSovereignComposeStack return accurate sizing & valid YAML', () => {
+  const small = estimateOpenSourceHardware({ paramsBillion: 3.8, quantization: 'q4_k_m', contextLength: 8192 });
+  assert.ok(small.totalVramGb < 7.5);
+  assert.ok(small.recommendedTier.includes('WebGPU'));
+
+  const large = estimateOpenSourceHardware({ paramsBillion: 70, quantization: 'fp8', contextLength: 65536 });
+  assert.ok(large.totalVramGb > 70);
+
+  const stack = generateSovereignComposeStack('enterprise_80gb');
+  assert.ok(stack.services.includes('vllm-openai'));
+  assert.ok(stack.yaml.includes('ollama/ollama:latest'));
+  assert.ok(stack.envSnippet.includes('OLLAMA_BASE_URL='));
+});
 

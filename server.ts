@@ -101,9 +101,23 @@ import {
   computeSecurityPosture,
   evaluateWorkflowTriggerCondition,
 } from './src/utils/intelligenceEngine.ts';
+import { loadServerConfig } from './src/config/env.ts';
+import { checkDatabaseHealth, classifyDbError, closeDatabasePool } from './src/db/helpers.ts';
+import { stopBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
+import { logger } from './src/lib/logger.ts';
+import { closeAllSseClients } from './src/lib/realtimeBus.ts';
+import { globalErrorHandler } from './src/middleware/errorHandler.ts';
+import { captureRawBody, createRateLimiter, securityHeadersAndTiming } from './src/middleware/security.ts';
+import {
+  registerPublicApprovalBoardRoutes,
+  registerPublicLeadCaptureRoutes,
+  registerSaasRoutes,
+} from './src/routes/saasRoutes.ts';
+import { ensureDefaultSaasPlans } from './src/services/saasPlatformService.ts';
 
-const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
+const config = loadServerConfig();
+const PORT = config.port;
+const isProduction = config.isProduction;
 
 function newId(prefix: string) {
   return `${prefix}-${crypto.randomUUID().slice(0, 12)}`;
@@ -150,28 +164,13 @@ function extractInteractionText(interaction: unknown): string {
   return '';
 }
 
-function getErrorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== 'object') return undefined;
-  const e = error as { code?: string; cause?: { code?: string } };
-  return e.code ?? e.cause?.code;
-}
-
 function handleDbError(res: Response, error: unknown, context: string) {
-  console.error(`[API ERROR] ${context}:`, error);
-  const code = getErrorCode(error);
-  if (code === '23505') {
-    res.status(409).json({ error: 'A record with this unique key already exists.' });
-    return;
-  }
-  if (code === '23503') {
-    res.status(400).json({ error: 'Referenced parent record does not exist.' });
-    return;
-  }
-  if (code === '22P02') {
-    res.status(400).json({ error: 'Invalid input format.' });
-    return;
-  }
-  res.status(500).json({ error: 'Database operation failed. Please try again later.' });
+  logger.error(`Database error in ${context}`, { context, err: error });
+  const classified = classifyDbError(error);
+  res.status(classified.httpStatus).json({
+    error: classified.message,
+    ...(classified.code ? { code: classified.code } : {}),
+  });
 }
 
 async function verifyWorkspaceAccess(workspaceId: string, ownerUid: string) {
@@ -232,74 +231,37 @@ async function writeNotification(
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '16mb' }));
+  app.use(express.json({ limit: config.jsonBodyLimit, verify: captureRawBody }));
 
   // Iframe-safe HTTP security headers, request correlation ID, and server timing
-  app.use((req: Request, res: Response, next) => {
-    const startNs = process.hrtime.bigint();
-    const requestId = req.header('x-request-id')?.slice(0, 64) || crypto.randomUUID();
-    res.setHeader('X-Request-Id', requestId);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    res.setHeader('X-DNS-Prefetch-Control', 'off');
-    if (req.path.startsWith('/api')) {
-      res.setHeader('Cache-Control', 'no-store');
-    }
-    const origWriteHead = res.writeHead.bind(res);
-    (res as unknown as { writeHead: (...args: unknown[]) => Response }).writeHead = (...args: unknown[]) => {
-      const durMs = Number(process.hrtime.bigint() - startNs) / 1e6;
-      if (!res.headersSent) {
-        res.setHeader('Server-Timing', `app;dur=${durMs.toFixed(1)}`);
-      }
-      return origWriteHead(...(args as Parameters<typeof origWriteHead>));
-    };
-    next();
-  });
+  app.use(securityHeadersAndTiming());
 
-  // In-memory sliding-window rate limiter (per authenticated uid or client IP)
-  const rateBuckets = new Map<string, number[]>();
-  const cleanupTimer = setInterval(() => {
-    const cutoff = Date.now() - 60_000;
-    for (const [key, ts] of rateBuckets) {
-      const kept = ts.filter((t) => t > cutoff);
-      if (kept.length === 0) rateBuckets.delete(key);
-      else rateBuckets.set(key, kept);
-    }
-  }, 60_000);
-  cleanupTimer.unref();
-
-  const applyRateLimit = (bucket: string, maxPerMin: number) => (req: Request, res: Response, next: () => void) => {
-    const authUser = (req as AuthRequest).user?.uid;
-    const rawIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const key = `${bucket}:${authUser || rawIp}`;
-    const now = Date.now();
-    const windowStart = now - 60_000;
-    const hits = (rateBuckets.get(key) || []).filter((t) => t > windowStart);
-    if (hits.length >= maxPerMin) {
-      res.setHeader('Retry-After', '30');
-      res.status(429).json({ error: 'Rate limit exceeded. Please wait briefly before retrying.' });
-      return;
-    }
-    hits.push(now);
-    rateBuckets.set(key, hits);
-    next();
-  };
+  // Bounded in-memory sliding-window rate limiter (per authenticated uid or client IP)
+  const rateLimiter = createRateLimiter({ windowMs: config.rateLimitWindowMs });
+  const applyRateLimit = rateLimiter.middleware;
 
   // Public health check (no auth required, zero secrets exposed)
   app.get('/api/health', async (_req: Request, res: Response) => {
-    let dbOk = false;
-    try {
-      await db.execute(sql`SELECT 1`);
-      dbOk = true;
-    } catch {
-      dbOk = false;
-    }
+    const dbHealth = await checkDatabaseHealth();
     res.json({
-      ok: dbOk,
+      ok: dbHealth.ok,
       service: 'MULTIVERSE ADVANCE BOS',
-      database: dbOk ? 'reachable' : 'unreachable',
-      aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      database: dbHealth.ok ? 'reachable' : 'unreachable',
+      pgVectorEnabled: dbHealth.pgVectorEnabled,
+      dbLatencyMs: dbHealth.latencyMs,
+      aiConfigured: config.capabilities.gemini || config.capabilities.ollama || config.capabilities.openai_compat,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Public readiness probe (returns 503 when PostgreSQL is unavailable)
+  app.get('/api/ready', async (_req: Request, res: Response) => {
+    const dbHealth = await checkDatabaseHealth();
+    res.status(dbHealth.ok ? 200 : 503).json({
+      ready: dbHealth.ok,
+      database: dbHealth.ok ? 'ready' : 'unavailable',
+      pgVectorEnabled: dbHealth.pgVectorEnabled,
+      latencyMs: dbHealth.latencyMs,
       timestamp: new Date().toISOString(),
     });
   });
@@ -310,6 +272,12 @@ async function startServer() {
   // Public email/username + password authentication routes (Google Sign-In remains optional)
   await registerPublicAuthRoutes(app, applyRateLimit);
 
+  // Public rate-limited lead-capture form endpoints (only public Brand Kit fields exposed)
+  registerPublicLeadCaptureRoutes(app, applyRateLimit);
+
+  // Public rate-limited client content approval board endpoints
+  registerPublicApprovalBoardRoutes(app, applyRateLimit);
+
   // Protect all remaining /api/* routes with local session or Firebase Auth verification and rate limits
   app.use('/api', requireAuth);
   registerProtectedAuthRoutes(app);
@@ -319,7 +287,18 @@ async function startServer() {
     [
       '/api/command',
       '/api/rag/ask',
+      '/api/rag/stream',
       '/api/agents/communicate',
+      '/api/agents/council-debate',
+      '/api/agents/tool-run',
+      '/api/agents/swarm',
+      '/api/ai/consensus',
+      '/api/research/deep',
+      '/api/decisions/score',
+      '/api/extract/structured',
+      '/api/knowledge/graph-rag',
+      '/api/analytics/nl2sql',
+      '/api/media',
       '/api/content/generate',
       '/api/intelligence/briefing',
       '/api/social/generate-post',
@@ -4109,10 +4088,33 @@ Return ONLY raw JSON with no markdown fences.`,
     },
   });
 
+  // SaaS Owner Console + Separate Customer Growth Studio APIs
+  registerSaasRoutes(app, {
+    verifyWorkspaceAccess: async (req, workspaceId) => {
+      if (!req.user?.uid) return false;
+      const ws = await verifyWorkspaceAccess(workspaceId, req.user.uid);
+      return Boolean(ws);
+    },
+    writeAudit: async (workspaceId, req, action, entityType, entityId, details) => {
+      await writeAudit(
+        workspaceId,
+        req.user?.uid || 'system',
+        req.user?.email || 'Owner',
+        action,
+        entityType,
+        entityId,
+        details,
+      );
+    },
+  });
+
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
+
+  // Global Express error handler (handles malformed JSON, payload limits, DB errors cleanly)
+  app.use(globalErrorHandler);
 
   // Serve Vite dev middleware or static dist bundle
   if (!isProduction) {
@@ -4131,14 +4133,51 @@ Return ONLY raw JSON with no markdown fences.`,
     }
   }
 
+  await ensureDefaultSaasPlans().catch((err) => {
+    logger.warn('Could not seed default SaaS plans on startup', { err });
+  });
+
   startBackgroundJobScheduler();
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`MULTIVERSE ADVANCE BOS listening on http://localhost:${PORT}`);
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
+    logger.info('MULTIVERSE ADVANCE BOS server started', { port: PORT, nodeEnv: config.nodeEnv });
   });
+
+  let shuttingDown = false;
+  const gracefulShutdown = (signal: NodeJS.Signals) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info('Graceful shutdown initiated', { signal });
+
+    stopBackgroundJobScheduler();
+    rateLimiter.stopCleanup();
+    const closedSse = closeAllSseClients(signal);
+    logger.info('Closed active SSE subscribers', { closedSse });
+
+    const forceTimer = setTimeout(() => {
+      logger.warn('Forced shutdown after timeout', { timeoutMs: config.shutdownTimeoutMs });
+      process.exit(1);
+    }, config.shutdownTimeoutMs);
+    forceTimer.unref();
+
+    httpServer.close(async () => {
+      try {
+        await closeDatabasePool();
+        logger.info('Database pool closed cleanly');
+      } catch (err) {
+        logger.error('Failed to close database pool cleanly', { err });
+      } finally {
+        clearTimeout(forceTimer);
+        process.exit(0);
+      }
+    });
+  };
+
+  process.once('SIGTERM', gracefulShutdown);
+  process.once('SIGINT', gracefulShutdown);
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start server:', err);
+  logger.error('Failed to start server', { err });
   process.exit(1);
 });

@@ -12,24 +12,33 @@ type Subscriber = {
   id: string;
   workspaceId: string;
   res: Response;
+  heartbeat: ReturnType<typeof setInterval>;
 };
 
 const subscribers = new Map<string, Subscriber>();
 
+function removeSubscriber(id: string): void {
+  const sub = subscribers.get(id);
+  if (!sub) return;
+  clearInterval(sub.heartbeat);
+  subscribers.delete(id);
+}
+
 export function registerSseClient(id: string, workspaceId: string, res: Response) {
-  subscribers.set(id, { id, workspaceId, res });
+  removeSubscriber(id);
   const heartbeat = setInterval(() => {
     try {
       res.write(`event: ping\ndata: ${JSON.stringify({ t: Date.now() })}\n\n`);
     } catch {
-      clearInterval(heartbeat);
-      subscribers.delete(id);
+      removeSubscriber(id);
     }
   }, 25000);
+  heartbeat.unref?.();
+
+  subscribers.set(id, { id, workspaceId, res, heartbeat });
 
   return () => {
-    clearInterval(heartbeat);
-    subscribers.delete(id);
+    removeSubscriber(id);
   };
 }
 
@@ -44,9 +53,25 @@ export function broadcastWorkspaceEvent(event: Omit<WorkspaceRealtimeEvent, 'tim
     try {
       sub.res.write(frame);
     } catch {
-      subscribers.delete(id);
+      removeSubscriber(id);
     }
   }
+}
+
+export function closeAllSseClients(reason = 'server_shutdown'): number {
+  const count = subscribers.size;
+  const frame = `event: shutdown\ndata: ${JSON.stringify({ reason, timestamp: new Date().toISOString() })}\n\n`;
+  for (const [id, sub] of Array.from(subscribers.entries())) {
+    try {
+      sub.res.write(frame);
+      sub.res.end();
+    } catch {
+      // Client already disconnected
+    } finally {
+      removeSubscriber(id);
+    }
+  }
+  return count;
 }
 
 export function getActiveSseSubscriberCount(workspaceId?: string): number {

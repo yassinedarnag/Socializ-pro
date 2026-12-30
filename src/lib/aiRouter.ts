@@ -11,6 +11,7 @@ import {
   type RetrievalMode,
   type SearchableChunk,
 } from '../utils/ragEngine.ts';
+import { estimateModelCost, estimateTokenCount, sharedAiModelManager } from '../services/aiModelManager.ts';
 
 let cachedGemini: GoogleGenAI | null = null;
 function getGeminiClient(): GoogleGenAI | null {
@@ -42,6 +43,9 @@ export interface ChatCompletionResult {
   providerName: string;
   providerType: string;
   latencyMs: number;
+  estimatedInputTokens: number;
+  estimatedOutputTokens: number;
+  estimatedCostUsd: number;
 }
 
 export interface ProviderTestResult {
@@ -141,20 +145,24 @@ export async function testProviderConnection(provider: ProviderConfig): Promise<
         store: false,
       });
       const text = extractGeminiText(res);
+      const latencyMs = Date.now() - start;
+      sharedAiModelManager.recordSuccess(provider.id, provider.name, latencyMs);
       return {
         ok: true,
         status: 'active',
-        latencyMs: Date.now() - start,
+        latencyMs,
         discoveredModels: ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-embedding-2'],
-        message: text ? `Connected to Gemini server API (${Date.now() - start}ms).` : 'Gemini responded with empty text.',
+        message: text ? `Connected to Gemini server API (${latencyMs}ms).` : 'Gemini responded with empty text.',
       };
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gemini health check failed.';
+      sharedAiModelManager.recordFailure(provider.id, provider.name, msg);
       return {
         ok: false,
         status: 'error',
         latencyMs: Date.now() - start,
         discoveredModels: [],
-        message: err instanceof Error ? err.message : 'Gemini health check failed.',
+        message: msg,
       };
     }
   }
@@ -184,10 +192,12 @@ export async function testProviderConnection(provider: ProviderConfig): Promise<
       }
       const data = (await r.json()) as { models?: Array<{ name?: string }> };
       const models = (data.models ?? []).map((m) => m.name || '').filter(Boolean);
+      const latencyMs = Date.now() - start;
+      sharedAiModelManager.recordSuccess(provider.id, provider.name, latencyMs);
       return {
         ok: true,
         status: 'active',
-        latencyMs: Date.now() - start,
+        latencyMs,
         discoveredModels: models,
         message: `Connected to Ollama (${models.length} model(s) discovered).`,
       };
@@ -209,30 +219,36 @@ export async function testProviderConnection(provider: ProviderConfig): Promise<
     const base = resolved.url.endsWith('/v1') ? resolved.url : `${resolved.url}/v1`;
     const r = await fetchWithTimeout(`${base}/models`, { method: 'GET', headers }, 10000);
     if (!r.ok) {
+      const msg = `Endpoint returned HTTP ${r.status}.`;
+      sharedAiModelManager.recordFailure(provider.id, provider.name, msg);
       return {
         ok: false,
         status: 'error',
         latencyMs: Date.now() - start,
         discoveredModels: [],
-        message: `Endpoint returned HTTP ${r.status}.`,
+        message: msg,
       };
     }
     const data = (await r.json()) as { data?: Array<{ id?: string }> };
     const models = (data.data ?? []).map((m) => m.id || '').filter(Boolean).slice(0, 60);
+    const latencyMs = Date.now() - start;
+    sharedAiModelManager.recordSuccess(provider.id, provider.name, latencyMs);
     return {
       ok: true,
       status: 'active',
-      latencyMs: Date.now() - start,
+      latencyMs,
       discoveredModels: models,
       message: `Connected to OpenAI-compatible server (${models.length} model(s)).`,
     };
   } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unable to reach AI endpoint.';
+    sharedAiModelManager.recordFailure(provider.id, provider.name, msg);
     return {
       ok: false,
       status: 'error',
       latencyMs: Date.now() - start,
       discoveredModels: [],
-      message: err instanceof Error ? err.message : 'Unable to reach AI endpoint.',
+      message: msg,
     };
   }
 }
@@ -255,24 +271,37 @@ export async function generateProviderCompletion(
       model && ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'].includes(model)
         ? model
         : 'gemini-helium';
-    const interaction = await ai.interactions.create({
-      model: safeModel,
-      system_instruction: systemInstruction,
-      input: userPrompt,
-      store: false,
-      ...(options.jsonMode
-        ? { response_format: { type: 'text', mime_type: 'application/json' } }
-        : {}),
-    });
-    const text = extractGeminiText(interaction);
-    if (!text) throw new Error('Gemini returned an empty response.');
-    return {
-      text,
-      model: safeModel,
-      providerName: provider.name,
-      providerType: provider.providerType,
-      latencyMs: Date.now() - start,
-    };
+    try {
+      const interaction = await ai.interactions.create({
+        model: safeModel,
+        system_instruction: systemInstruction,
+        input: userPrompt,
+        store: false,
+        ...(options.jsonMode
+          ? { response_format: { type: 'text', mime_type: 'application/json' } }
+          : {}),
+      });
+      const text = extractGeminiText(interaction);
+      if (!text) throw new Error('Gemini returned an empty response.');
+      const latencyMs = Date.now() - start;
+      const inTokens = estimateTokenCount(`${systemInstruction}\n${userPrompt}`);
+      const outTokens = estimateTokenCount(text);
+      const cost = estimateModelCost(safeModel, inTokens, outTokens);
+      sharedAiModelManager.recordSuccess(provider.id, provider.name, latencyMs);
+      return {
+        text,
+        model: safeModel,
+        providerName: provider.name,
+        providerType: provider.providerType,
+        latencyMs,
+        estimatedInputTokens: inTokens,
+        estimatedOutputTokens: outTokens,
+        estimatedCostUsd: cost.estimatedTotalCostUsd,
+      };
+    } catch (err) {
+      sharedAiModelManager.recordFailure(provider.id, provider.name, err instanceof Error ? err.message : 'Gemini completion failed');
+      throw err;
+    }
   }
 
   const resolved = resolveProviderBaseUrl(provider);
@@ -301,17 +330,40 @@ export async function generateProviderCompletion(
     );
     if (!r.ok) {
       const errText = await r.text().catch(() => '');
-      throw new Error(`Ollama chat failed (HTTP ${r.status}): ${errText.slice(0, 220)}`);
+      const msg = `Ollama chat failed (HTTP ${r.status}): ${errText.slice(0, 220)}`;
+      sharedAiModelManager.recordFailure(provider.id, provider.name, msg);
+      throw new Error(msg);
     }
-    const data = (await r.json()) as { message?: { content?: string } };
+    const data = (await r.json()) as {
+      message?: { content?: string };
+      prompt_eval_count?: number;
+      eval_count?: number;
+    };
     const text = data.message?.content?.trim() || '';
-    if (!text) throw new Error('Ollama returned an empty response.');
+    if (!text) {
+      sharedAiModelManager.recordFailure(provider.id, provider.name, 'Ollama returned an empty response.');
+      throw new Error('Ollama returned an empty response.');
+    }
+    const latencyMs = Date.now() - start;
+    const inTokens =
+      typeof data.prompt_eval_count === 'number' && data.prompt_eval_count >= 0
+        ? data.prompt_eval_count
+        : estimateTokenCount(`${systemInstruction}\n${userPrompt}`);
+    const outTokens =
+      typeof data.eval_count === 'number' && data.eval_count >= 0
+        ? data.eval_count
+        : estimateTokenCount(text);
+    const cost = estimateModelCost(`ollama/${model}`, inTokens, outTokens);
+    sharedAiModelManager.recordSuccess(provider.id, provider.name, latencyMs);
     return {
       text,
       model,
       providerName: provider.name,
       providerType: provider.providerType,
-      latencyMs: Date.now() - start,
+      latencyMs,
+      estimatedInputTokens: inTokens,
+      estimatedOutputTokens: outTokens,
+      estimatedCostUsd: cost.estimatedTotalCostUsd,
     };
   }
 
@@ -341,17 +393,39 @@ export async function generateProviderCompletion(
   );
   if (!r.ok) {
     const errText = await r.text().catch(() => '');
-    throw new Error(`Provider chat failed (HTTP ${r.status}): ${errText.slice(0, 220)}`);
+    const msg = `Provider chat failed (HTTP ${r.status}): ${errText.slice(0, 220)}`;
+    sharedAiModelManager.recordFailure(provider.id, provider.name, msg);
+    throw new Error(msg);
   }
-  const data = (await r.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  const data = (await r.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
   const text = data.choices?.[0]?.message?.content?.trim() || '';
-  if (!text) throw new Error('Provider returned an empty response.');
+  if (!text) {
+    sharedAiModelManager.recordFailure(provider.id, provider.name, 'Provider returned an empty response.');
+    throw new Error('Provider returned an empty response.');
+  }
+  const latencyMs = Date.now() - start;
+  const inTokens =
+    typeof data.usage?.prompt_tokens === 'number' && data.usage.prompt_tokens >= 0
+      ? data.usage.prompt_tokens
+      : estimateTokenCount(`${systemInstruction}\n${userPrompt}`);
+  const outTokens =
+    typeof data.usage?.completion_tokens === 'number' && data.usage.completion_tokens >= 0
+      ? data.usage.completion_tokens
+      : estimateTokenCount(text);
+  const cost = estimateModelCost(model, inTokens, outTokens);
+  sharedAiModelManager.recordSuccess(provider.id, provider.name, latencyMs);
   return {
     text,
     model,
     providerName: provider.name,
     providerType: provider.providerType,
-    latencyMs: Date.now() - start,
+    latencyMs,
+    estimatedInputTokens: inTokens,
+    estimatedOutputTokens: outTokens,
+    estimatedCostUsd: cost.estimatedTotalCostUsd,
   };
 }
 

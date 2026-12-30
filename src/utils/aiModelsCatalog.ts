@@ -24,7 +24,14 @@ export type ModelModality =
   | 'computer_use'
   | 'graph'
   | 'translation'
-  | 'tabular';
+  | 'tabular'
+  | 'edge_webgpu'
+  | 'omni_realtime'
+  | 'deep_research'
+  | 'swarm_a2a'
+  | 'memory'
+  | 'nl2sql'
+  | 'world_sim';
 
 export interface OpenModelPreset {
   id: string;
@@ -87,6 +94,29 @@ export const MULTIVERSE_MODEL_CATALOG: OpenModelPreset[] = [
   { id: 'nllb-200-3.3b', name: 'Meta NLLB-200 3.3B', providerFamily: 'Meta Open Weights', modality: 'translation', license: 'CC-BY-NC / Open', openSource: true, recommendedRuntime: 'CTranslate2 / FastAPI', envVarHint: 'NLLB_BASE_URL', contextOrSpecs: '200 languages NMT', notes: 'Private offline enterprise batch translation.' },
   { id: 'translategemma:4b', name: 'TranslateGemma 4B', providerFamily: 'Google Open Weights', modality: 'translation', license: 'Gemma', openSource: true, recommendedRuntime: 'Ollama / LM Studio', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '55+ langs · local', notes: 'Fast local glossary-aware business translation.' },
   { id: 'tabpfn-v2', name: 'TabPFN v2', providerFamily: 'Prior Labs Open Weights', modality: 'tabular', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Python / FastAPI', envVarHint: 'OPENAI_COMPAT_API_KEY', contextOrSpecs: 'Tabular foundation', notes: 'Zero-shot churn, pricing & CRM table prediction.' },
+  // 2026–2027 Frontier Open-Source, Edge WebGPU, Omni & Deep Research
+  { id: 'deepseek-v3.2', name: 'DeepSeek-V3.2', providerFamily: 'DeepSeek / vLLM / Ollama', modality: 'chat', license: 'MIT', openSource: true, recommendedRuntime: 'vLLM / Together / Ollama', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '128k · Sparse MoE', notes: '2027 flagship open-weight reasoning & tool-use generalist.' },
+  { id: 'qwen3:235b-a22b', name: 'Qwen 3 235B-A22B', providerFamily: 'Qwen / vLLM / OpenRouter', modality: 'reasoning', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM / OpenRouter', envVarHint: 'OPENAI_COMPAT_API_KEY', contextOrSpecs: 'MoE 22B active · thinking', notes: 'Hybrid thinking/non-thinking frontier enterprise reasoning.' },
+  { id: 'llama4-maverick:17b', name: 'Llama 4 Maverick 17B-128E', providerFamily: 'Meta Open Weights', modality: 'vision', license: 'Llama 4', openSource: true, recommendedRuntime: 'vLLM / Ollama / Groq', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '1M ctx · native MM', notes: 'High-throughput native vision + text MoE operator.' },
+  { id: 'devstral-small:24b', name: 'Mistral Devstral Small', providerFamily: 'Mistral / All Hands AI', modality: 'coding', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Ollama / vLLM', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '128k · SWE Agent', notes: 'Autonomous multi-file software engineering agent.' },
+  { id: 'olmocr-7b', name: 'AllenAI olmOCR 7B', providerFamily: 'AllenAI Open Source', modality: 'document', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM / FastAPI', envVarHint: 'OPENAI_COMPAT_API_KEY', contextOrSpecs: 'PDF → clean Markdown', notes: 'High-fidelity multi-column financial & legal PDF parsing.' },
+  { id: 'hunyuan-video', name: 'HunyuanVideo 13B', providerFamily: 'Tencent Open Weights', modality: 'video', license: 'Open Weights', openSource: true, recommendedRuntime: 'ComfyUI / Diffusers', envVarHint: 'VIDEO_GEN_BASE_URL', contextOrSpecs: '720p cinema MP4', notes: 'Photoreal open-weight marketing & campaign video synthesis.' },
+  { id: 'fish-speech-1.5', name: 'Fish Speech 1.5', providerFamily: 'Fish Audio Open Weights', modality: 'audio_fx', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Fish-Speech / FastAPI', envVarHint: 'TTS_BASE_URL', contextOrSpecs: 'Zero-shot multilingual', notes: 'Studio-grade open-source voice cloning & dubbing.' },
+  { id: 'browser-use-agent', name: 'Browser-Use Open Agent', providerFamily: 'Browser-Use / Playwright OSS', modality: 'computer_use', license: 'MIT', openSource: true, recommendedRuntime: 'Playwright + LLM', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'DOM + vision actions', notes: 'Autonomous web workflow planning & audit scripts.' },
+  { id: 'smollm2-1.7b-webgpu', name: 'SmolLM2 1.7B (WebGPU)', providerFamily: 'HuggingFace Transformers.js', modality: 'edge_webgpu', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Browser WebGPU / Ollama', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'Zero-server · on-device', notes: 'Runs private local triage directly on device GPU.' },
+  { id: 'phi4-mini-webgpu', name: 'Phi-4 Mini 3.8B (WebGPU)', providerFamily: 'Microsoft / WebLLM', modality: 'edge_webgpu', license: 'MIT', openSource: true, recommendedRuntime: 'WebLLM / Ollama', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '128k · math & logic', notes: 'Fast compact reasoning for edge & offline nodes.' },
+  { id: 'gemma-3n-e4b', name: 'Gemma 3n E4B', providerFamily: 'Google Open Weights', modality: 'edge_webgpu', license: 'Gemma', openSource: true, recommendedRuntime: 'Ollama / MediaPipe / WebGPU', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'Audio+Vision+Text edge', notes: '2027 multimodal mobile/edge efficiency model.' },
+  { id: 'qwen2.5-omni-7b', name: 'Qwen 2.5 Omni 7B', providerFamily: 'Qwen / vLLM-Omni', modality: 'omni_realtime', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni / FastAPI', envVarHint: 'OPENAI_COMPAT_API_KEY', contextOrSpecs: 'Text+Img+Audio+Speech', notes: 'End-to-end streaming multimodal thinker + talker.' },
+  { id: 'deerflow-research', name: 'DeerFlow Deep Research', providerFamily: 'Open Source Multi-Agent', modality: 'deep_research', license: 'MIT', openSource: true, recommendedRuntime: 'LangGraph + Hybrid RAG', envVarHint: 'GEMINI_API_KEY', contextOrSpecs: 'Multi-hop + [cite]', notes: 'Decomposes topics into cited executive dossiers.' },
+  { id: 'gpt-researcher-oss', name: 'GPT-Researcher OSS', providerFamily: 'Tavily / Open Source', modality: 'deep_research', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Python / Hybrid RAG', envVarHint: 'OPENAI_COMPAT_API_KEY', contextOrSpecs: 'Parallel web + KB', notes: 'Autonomous multi-source synthesis & board briefs.' },
+  // 2028 Open-Source Swarm/A2A, Persistent Memory, NL2SQL & World Models
+  { id: 'llama4-scout:109b', name: 'Llama 4 Scout 17B-16E', providerFamily: 'Meta Open Weights', modality: 'chat', license: 'Llama 4', openSource: true, recommendedRuntime: 'vLLM / Ollama / Groq', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '10M ctx · MoE', notes: 'Ultra-long-context open-weight archive & codebase reasoner.' },
+  { id: 'smollm3:3b-webgpu', name: 'SmolLM3 3B Dual-Mode', providerFamily: 'HuggingFace Open Weights', modality: 'edge_webgpu', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Browser WebGPU / Ollama', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '128k · think/no-think', notes: '2028 compact multilingual reasoning on local CPU/WebGPU.' },
+  { id: 'langgraph-a2a-swarm', name: 'A2A Multi-Agent Swarm', providerFamily: 'Google A2A / LangGraph OSS', modality: 'swarm_a2a', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'PostgreSQL + Active LLM', envVarHint: 'GEMINI_API_KEY', contextOrSpecs: 'Role handoff + critique', notes: 'Hierarchical CEO→Specialist delegation with critique loop.' },
+  { id: 'mem0-letta-memory', name: 'Letta / Mem0 Episodic Engine', providerFamily: 'Mem0 / Letta Open Source', modality: 'memory', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'PostgreSQL + pgvector', envVarHint: 'GEMINI_API_KEY', contextOrSpecs: 'Salience decay recall', notes: 'Cross-session persistent agent preferences & episodic memory.' },
+  { id: 'xiyan-sql:32b', name: 'XiYan-SQL / Qwen3-Coder SQL', providerFamily: 'Open-Weight NL2SQL', modality: 'nl2sql', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'PostgreSQL Read-Only Sandbox', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'CTE-isolated SELECT', notes: 'Safe natural-language-to-SQL analyst over live workspace tables.' },
+  { id: 'microsoft-graphrag', name: 'GraphRAG Hybrid Community', providerFamily: 'Microsoft Open Source', modality: 'graph', license: 'MIT', openSource: true, recommendedRuntime: 'PostgreSQL + pgvector', envVarHint: 'GEMINI_API_KEY', contextOrSpecs: 'Vector + 2-hop graph', notes: 'Fuses semantic chunk similarity with org/client entity paths.' },
+  { id: 'cosmos-predict2-world', name: 'NVIDIA Cosmos-Predict2 14B', providerFamily: 'NVIDIA Open World Weights', modality: 'world_sim', license: 'NVIDIA Open Model', openSource: true, recommendedRuntime: 'Self-Hosted GPU / ComfyUI', envVarHint: 'VIDEO_GEN_BASE_URL', contextOrSpecs: 'Physics-aware video/sim', notes: 'Open-weight physical & spatial world simulation frames.' },
   // Managed Gemini Standard / Free-Tier Compatible
   { id: 'gemini-helium', name: 'Gemini Helium', providerFamily: 'Gemini API (Server)', modality: 'chat', license: 'Managed', openSource: false, recommendedRuntime: 'GEMINI_API_KEY', envVarHint: 'GEMINI_API_KEY', contextOrSpecs: 'Multimodal + Tools', notes: 'Default balanced text, vision OCR, and tool-calling.' },
   { id: 'gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash Lite', providerFamily: 'Gemini API (Server)', modality: 'decision', license: 'Managed', openSource: false, recommendedRuntime: 'GEMINI_API_KEY', envVarHint: 'GEMINI_API_KEY', contextOrSpecs: 'Ultra-low latency', notes: 'Fast routing, scoring, and reranking.' },
@@ -530,4 +560,134 @@ export function buildKnowledgeGraphMetrics(
   };
 }
 
+// 2027 Self-Hosted Open-Source Hardware & VRAM Sizing Estimator
+export function estimateOpenSourceHardware(params: {
+  paramsBillion: number;
+  quantization: 'q4_k_m' | 'fp8' | 'fp16';
+  contextLength: number;
+}): {
+  weightsGb: number;
+  kvCacheGb: number;
+  totalVramGb: number;
+  recommendedTier: string;
+  estimatedTokPerSec: string;
+} {
+  const b = Math.max(0.5, Math.min(405, Number(params.paramsBillion) || 7));
+  const ctx = Math.max(2048, Math.min(262144, Number(params.contextLength) || 32768));
+  const bytesPerParam = params.quantization === 'fp16' ? 2.0 : params.quantization === 'fp8' ? 1.05 : 0.62;
+  const weightsGb = Math.round(b * bytesPerParam * 10) / 10;
+  // Approximate KV cache scaling for GQA modern 2027 architectures
+  const kvCacheGb = Math.round((ctx / 1000) * (0.04 + b * 0.008) * 10) / 10;
+  const totalVramGb = Math.round((weightsGb + kvCacheGb + 1.2) * 10) / 10;
+
+  let recommendedTier = 'Multi-GPU H100 / H200 Cluster (vLLM Tensor Parallel)';
+  let estimatedTokPerSec = '35–75 tok/s';
+  if (totalVramGb <= 7.5) {
+    recommendedTier = 'Edge / Browser WebGPU / Apple Silicon 8–16GB';
+    estimatedTokPerSec = '45–110 tok/s';
+  } else if (totalVramGb <= 23) {
+    recommendedTier = 'Single 24GB GPU (RTX 4090 / L4 · Ollama / vLLM)';
+    estimatedTokPerSec = '55–130 tok/s';
+  } else if (totalVramGb <= 47) {
+    recommendedTier = 'Single 48GB GPU (RTX 6000 Ada / L40S · vLLM)';
+    estimatedTokPerSec = '40–90 tok/s';
+  } else if (totalVramGb <= 79) {
+    recommendedTier = 'Single 80GB A100 / H100 (vLLM FP8)';
+    estimatedTokPerSec = '45–95 tok/s';
+  }
+
+  return {
+    weightsGb,
+    kvCacheGb,
+    totalVramGb,
+    recommendedTier,
+    estimatedTokPerSec,
+  };
+}
+
+// Sovereign Self-Hosted Open-Source AI Docker Compose Generator (zero secrets hardcoded)
+export function generateSovereignComposeStack(tier: 'edge_8gb' | 'workstation_24gb' | 'enterprise_80gb'): {
+  tier: string;
+  services: string[];
+  yaml: string;
+  envSnippet: string;
+} {
+  const modelMap = {
+    edge_8gb: { chat: 'gemma3:4b', embed: 'nomic-embed-text', vllm: false, media: false },
+    workstation_24gb: { chat: 'deepseek-r1:14b', embed: 'bge-m3', vllm: false, media: true },
+    enterprise_80gb: { chat: 'qwen3:32b', embed: 'bge-m3', vllm: true, media: true },
+  }[tier];
+
+  const services = ['ollama', 'faster-whisper', 'kokoro-tts', 'docling'];
+  if (modelMap.media) services.push('comfyui-flux-kontext');
+  if (modelMap.vllm) services.push('vllm-openai');
+
+  const yamlLines = [
+    '# MULTIVERSE ADVANCE — 2027 Sovereign Open-Source AI Stack',
+    `# Profile: ${tier.toUpperCase()} (${modelMap.chat} + ${modelMap.embed})`,
+    'services:',
+    '  ollama:',
+    '    image: ollama/ollama:latest',
+    '    ports: ["11434:11434"]',
+    '    volumes: ["ollama_data:/root/.ollama"]',
+    '    restart: unless-stopped',
+    '',
+    '  faster-whisper:',
+    '    image: fedirz/faster-whisper-server:latest-cpu',
+    '    ports: ["8001:8000"]',
+    '    environment:',
+    '      - WHISPER__MODEL=Systran/faster-whisper-large-v3-turbo',
+    '    restart: unless-stopped',
+    '',
+    '  kokoro-tts:',
+    '    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest',
+    '    ports: ["8880:8880"]',
+    '    restart: unless-stopped',
+    '',
+    '  docling:',
+    '    image: quay.io/docling-project/docling-serve:latest',
+    '    ports: ["5001:5001"]',
+    '    restart: unless-stopped',
+  ];
+
+  if (modelMap.media) {
+    yamlLines.push(
+      '',
+      '  comfyui-flux-kontext:',
+      '    image: yanwk/comfyui-boot:cu124-slim',
+      '    ports: ["8188:8188"]',
+      '    volumes: ["comfy_models:/root/ComfyUI/models"]',
+      '    deploy:',
+      '      resources:',
+      '        reservations:',
+      '          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]',
+    );
+  }
+  if (modelMap.vllm) {
+    yamlLines.push(
+      '',
+      '  vllm-openai:',
+      '    image: vllm/vllm-openai:latest',
+      '    ports: ["8000:8000"]',
+      `    command: ["--model", "Qwen/Qwen3-32B-FP8", "--enable-auto-tool-choice", "--tool-call-parser", "hermes"]`,
+      '    deploy:',
+      '      resources:',
+      '        reservations:',
+      '          devices: [{ driver: nvidia, count: 1, capabilities: [gpu] }]',
+    );
+  }
+
+  yamlLines.push('', 'volumes:', '  ollama_data:');
+  if (modelMap.media) yamlLines.push('  comfy_models:');
+
+  const envSnippet = [
+    '# Configure these on your MULTIVERSE ADVANCE server:',
+    'OLLAMA_BASE_URL=http://127.0.0.1:11434',
+    'WHISPER_BASE_URL=http://127.0.0.1:8001/v1',
+    'TTS_BASE_URL=http://127.0.0.1:8880/v1',
+    ...(modelMap.media ? ['IMAGE_GEN_BASE_URL=http://127.0.0.1:8188/v1', 'IMAGE_EDIT_BASE_URL=http://127.0.0.1:8188/v1'] : []),
+  ].join('\n');
+
+  return { tier, services, yaml: yamlLines.join('\n'), envSnippet };
+}
 

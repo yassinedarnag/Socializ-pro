@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   TrendingUp,
   Wallet,
@@ -25,19 +25,26 @@ import {
   formatCurrency,
 } from '../../utils/bosMetrics.ts';
 import { analyzeWorkspaceIntelligence } from '../../utils/intelligenceEngine.ts';
+import { buildCumulativeDailySeries, buildDailyCountSeries } from '../../utils/timeSeriesHelpers.ts';
 import { AgentAvatar, AccentDot } from '../MultiverseBranding.tsx';
 import { Panel, StatusBadge, btnPrimaryCls, btnSecondaryCls, type ModuleProps } from './shared.tsx';
 
 type PeriodKey = 'today' | '7d' | '30d' | '90d' | '12m' | 'custom';
 
 function MiniSparkline({ points, stroke }: { points: number[]; stroke: string }) {
-  const safe = points.length > 1 ? points : [0, 1];
-  const min = Math.min(...safe);
-  const max = Math.max(...safe);
+  if (points.length < 2) {
+    return (
+      <div className="h-7 mt-2 flex items-center text-[10px] font-mono text-slate-400 dark:text-slate-500">
+        Insufficient history ({points.length} pt)
+      </div>
+    );
+  }
+  const min = Math.min(...points);
+  const max = Math.max(...points);
   const range = Math.max(max - min, 1);
-  const path = safe
+  const path = points
     .map((p, idx) => {
-      const x = (idx / (safe.length - 1)) * 100;
+      const x = (idx / (points.length - 1)) * 100;
       const y = 26 - ((p - min) / range) * 20;
       return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
     })
@@ -55,6 +62,27 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
   const [customEnd, setCustomEnd] = useState('2026-12-31');
   const [briefing, setBriefing] = useState<{ text: string; provider: string; latencyMs: number } | null>(null);
   const [briefingLoading, setBriefingLoading] = useState(false);
+  const [dbStatus, setDbStatus] = useState<{ ready: boolean; latencyMs?: number; pgVector?: boolean } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/ready')
+      .then((r) => r.json().then((body) => ({ ok: r.ok, body })))
+      .then(({ ok, body }) => {
+        if (!active) return;
+        setDbStatus({
+          ready: ok && Boolean(body?.ready),
+          latencyMs: typeof body?.latencyMs === 'number' ? body.latencyMs : undefined,
+          pgVector: Boolean(body?.pgVectorEnabled),
+        });
+      })
+      .catch(() => {
+        if (active) setDbStatus({ ready: false });
+      });
+    return () => {
+      active = false;
+    };
+  }, [data.activeWorkspaceId]);
 
   const intelligence = useMemo(
     () =>
@@ -193,7 +221,9 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-sky-500/15 text-sky-400',
       stroke: '#38bdf8',
       icon: Users,
-      pts: [0, Math.max(1, activeClients - 1), activeClients],
+      pts: buildCumulativeDailySeries(
+        data.clients.filter((c) => c.status === 'active').map((c) => (c as unknown as { createdAt?: string }).createdAt),
+      ).map((p) => p.value),
       target: 'crm' as const,
     },
     {
@@ -204,7 +234,9 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-cyan-500/15 text-cyan-400',
       stroke: '#06b6d4',
       icon: Bot,
-      pts: [Math.max(1, telemetry.total - 2), telemetry.total, telemetry.active + telemetry.executing],
+      pts: buildDailyCountSeries(
+        data.taskExecutions.map((e) => (e as unknown as { executedAt?: string; createdAt?: string }).executedAt || (e as unknown as { createdAt?: string }).createdAt),
+      ).map((p) => p.value),
       target: 'workforce' as const,
     },
     {
@@ -215,7 +247,11 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-fuchsia-500/15 text-fuchsia-400',
       stroke: '#d946ef',
       icon: CheckSquare,
-      pts: [0, Math.max(0, completedTasks), data.tasks.length],
+      pts: buildCumulativeDailySeries(
+        data.tasks
+          .filter((t) => t.status === 'completed')
+          .map((t) => (t as unknown as { updatedAt?: string; createdAt?: string }).updatedAt || (t as unknown as { createdAt?: string }).createdAt),
+      ).map((p) => p.value),
       target: 'tasks' as const,
     },
   ];
@@ -558,7 +594,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
                   fill="none"
                   stroke="#22c55e"
                   strokeWidth="9"
-                  strokeDasharray={`${Math.max(8, ((telemetry.active + telemetry.executing) / Math.max(1, telemetry.total)) * 251)} 251`}
+                  strokeDasharray={`${telemetry.total > 0 ? ((telemetry.active + telemetry.executing) / telemetry.total) * 251 : 0} 251`}
                   strokeLinecap="round"
                 />
               </svg>
@@ -780,7 +816,12 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between">
                 <span className="text-slate-500">PostgreSQL</span>
-                <StatusBadge status="active" />
+                <span className="flex items-center gap-1.5">
+                  {dbStatus?.latencyMs !== undefined && (
+                    <span className="font-mono text-[10px] text-slate-400">{dbStatus.latencyMs}ms</span>
+                  )}
+                  <StatusBadge status={dbStatus === null ? 'pending' : dbStatus.ready ? 'active' : 'error'} />
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">AI Engine</span>

@@ -1,5 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Pause, Play, Shield, Cpu, CheckCircle2, Trash2, Upload, Copy, RotateCw, FileCode2, Download, X, ChevronDown, ChevronRight, Edit3 } from 'lucide-react';
+import {
+  Plus, Pause, Play, Shield, Cpu, CheckCircle2, Trash2, Upload, Copy, RotateCw,
+  FileCode2, Download, X, ChevronDown, ChevronRight, Edit3, Landmark, Scale,
+  AlertTriangle, Users, Sparkles, Check, Flame, Gavel
+} from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
 import type { AiAgentRecord } from '../../types/bos.ts';
 import { buildCsv } from '../../utils/importExport.ts';
@@ -521,6 +525,66 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
   const [newMemory, setNewMemory] = useState('');
   const [newTool, setNewTool] = useState('');
   const [newScope, setNewScope] = useState('');
+  const [workforceTab, setWorkforceTab] = useState<'roster' | 'council'>('roster');
+  const [initiative, setInitiative] = useState('Evaluate allocating $25,000 capital outlay to acquire an open-source AI workflow automation engine.');
+  const [councilBudget, setCouncilBudget] = useState<number | ''>(25000);
+  const [recordDecision, setRecordDecision] = useState(true);
+  const [debating, setDebating] = useState(false);
+  const [councilResult, setCouncilResult] = useState<{
+    consensus: {
+      initiativeTitle: string;
+      overallScore: number;
+      resolution: string;
+      vetoTriggered: boolean;
+      vetoReason?: string;
+      voteBreakdown: { approve: number; conditional: number; object: number; veto: number };
+      domainRiskMatrix: Record<string, { avgScore: number; riskLevel: string }>;
+      stipulations: string[];
+      boardResolutionSummary: string;
+    };
+    votes: Array<{
+      agentId: string;
+      agentName: string;
+      role: string;
+      domain: string;
+      vote: string;
+      score: number;
+      domainRisk: string;
+      critique: string;
+      mitigationRequirement?: string;
+    }>;
+    recordedDecisionId?: string;
+  } | null>(null);
+
+  const handleDebate = async (customInitiative?: string) => {
+    const init = (customInitiative || initiative).trim();
+    if (!init) {
+      notify('Please specify an initiative for executive debate.', 'error');
+      return;
+    }
+    setDebating(true);
+    try {
+      const res = await apiCall('/api/agents/council-debate', {
+        method: 'POST',
+        body: JSON.stringify({
+          workspaceId: data.activeWorkspaceId,
+          initiative: init,
+          budgetUsd: councilBudget ? Number(councilBudget) : undefined,
+          recordDecision,
+        }),
+      });
+      setCouncilResult(res);
+      notify(`Council reached consensus: ${res.consensus.resolution} (${res.consensus.overallScore}/100)`, 'success');
+      if (res.recordedDecisionId) {
+        await onRefresh();
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Council debate failed.', 'error');
+    } finally {
+      setDebating(false);
+    }
+  };
+
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({
     name: '',
@@ -634,99 +698,445 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
         }
       />
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
-        <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Total AI</div><div className="font-mono text-lg font-bold text-white mt-0.5">{data.agents.length}</div></Panel>
-        <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Active</div><div className="font-mono text-lg font-bold text-emerald-400 mt-0.5">{data.agents.filter((a) => a.status === 'active').length}</div></Panel>
-        <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Executing</div><div className="font-mono text-lg font-bold text-sky-400 mt-0.5">{data.agents.filter((a) => a.status === 'executing').length}</div></Panel>
-        <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Paused</div><div className="font-mono text-lg font-bold text-slate-400 mt-0.5">{data.agents.filter((a) => a.status === 'paused').length}</div></Panel>
-        <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Error</div><div className="font-mono text-lg font-bold text-rose-400 mt-0.5">{data.agents.filter((a) => a.status === 'error').length}</div></Panel>
-      </div>
-
       <div className="flex flex-wrap gap-2 mb-4">
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search agents by name, code, or role…" className={`${inputCls} max-w-xs`} />
-        <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className={`${inputCls} max-w-[180px]`}>
-          <option value="all">All Departments</option>
-          {data.departments.map((d) => <option key={d.id} value={d.id}>{d.shortName}</option>)}
-        </select>
-        <select value={modelFilter} onChange={(e) => setModelFilter(e.target.value)} className={`${inputCls} max-w-[180px]`}>
-          <option value="all">All Models</option>
-          {Array.from(new Set([...availableModels, ...data.agents.map((a) => a.model)])).map((m) => <option key={m} value={m}>{m}</option>)}
-        </select>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={`${inputCls} max-w-[150px]`}>
-          <option value="all">All Statuses</option>
-          <option value="active">Active</option>
-          <option value="executing">Executing</option>
-          <option value="paused">Paused</option>
-          <option value="error">Error</option>
-        </select>
+        <button
+          type="button"
+          onClick={() => setWorkforceTab('roster')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-all ${
+            workforceTab === 'roster'
+              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-900/30 font-bold'
+              : 'bg-slate-200 dark:bg-[#0c1322] text-slate-600 dark:text-slate-300 border border-slate-700/40 hover:bg-slate-800'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" /> AI Workforce Roster ({data.agents.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setWorkforceTab('council')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition-all ${
+            workforceTab === 'council'
+              ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-900/40 font-bold'
+              : 'bg-slate-200 dark:bg-[#0c1322] text-slate-600 dark:text-slate-300 border border-slate-700/40 hover:bg-slate-800'
+          }`}
+        >
+          <Landmark className="h-3.5 w-3.5" /> Executive Council Chambers (C-Suite Board)
+        </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-        {filtered.map((a) => {
-          const dept = data.departments.find((d) => d.id === a.departmentId);
-          const runs = data.taskExecutions.filter((e) => e.agentId === a.id);
-          return (
-            <Panel key={a.id} className="p-4 flex flex-col justify-between gap-3">
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <AgentAvatar seed={a.avatarSeed} name={a.name} />
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{a.name}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{a.employeeCode} · {a.role}</div>
+      {workforceTab === 'roster' && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+            <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Total AI</div><div className="font-mono text-lg font-bold text-white mt-0.5">{data.agents.length}</div></Panel>
+            <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Active</div><div className="font-mono text-lg font-bold text-emerald-400 mt-0.5">{data.agents.filter((a) => a.status === 'active').length}</div></Panel>
+            <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Executing</div><div className="font-mono text-lg font-bold text-sky-400 mt-0.5">{data.agents.filter((a) => a.status === 'executing').length}</div></Panel>
+            <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Paused</div><div className="font-mono text-lg font-bold text-slate-400 mt-0.5">{data.agents.filter((a) => a.status === 'paused').length}</div></Panel>
+            <Panel className="p-3"><div className="text-[10px] uppercase text-slate-500">Error</div><div className="font-mono text-lg font-bold text-rose-400 mt-0.5">{data.agents.filter((a) => a.status === 'error').length}</div></Panel>
+          </div>
+
+          <div className="flex flex-wrap gap-2 mb-4">
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search agents by name, code, or role…" className={`${inputCls} max-w-xs`} />
+            <select value={deptFilter} onChange={(e) => setDeptFilter(e.target.value)} className={`${inputCls} max-w-[180px]`}>
+              <option value="all">All Departments</option>
+              {data.departments.map((d) => <option key={d.id} value={d.id}>{d.shortName}</option>)}
+            </select>
+            <select value={modelFilter} onChange={(e) => setModelFilter(e.target.value)} className={`${inputCls} max-w-[180px]`}>
+              <option value="all">All Models</option>
+              {Array.from(new Set([...availableModels, ...data.agents.map((a) => a.model)])).map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={`${inputCls} max-w-[150px]`}>
+              <option value="all">All Statuses</option>
+              <option value="active">Active</option>
+              <option value="executing">Executing</option>
+              <option value="paused">Paused</option>
+              <option value="error">Error</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {filtered.map((a) => {
+              const dept = data.departments.find((d) => d.id === a.departmentId);
+              const runs = data.taskExecutions.filter((e) => e.agentId === a.id);
+              return (
+                <Panel key={a.id} className="p-4 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <AgentAvatar seed={a.avatarSeed} name={a.name} />
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{a.name}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{a.employeeCode} · {a.role}</div>
+                        </div>
+                      </div>
+                      <StatusBadge status={a.status} />
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-1.5 text-[10px]">
+                      <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                        <AccentDot color={dept?.color || 'blue'} /> {dept?.shortName || 'Unassigned'}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1 font-mono">
+                        <Cpu className="h-3 w-3" /> {a.model}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                        <Shield className="h-3 w-3" /> {a.autonomyLevel}
+                      </span>
+                    </div>
+                    <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                      {a.jobDescription || a.instructions}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2.5 border-t border-slate-200 dark:border-slate-800/80">
+                    <span className="text-[10px] font-mono text-slate-500">{runs.length} verified runs</span>
+                    <div className="flex items-center gap-1.5">
+                      {a.status === 'error' && (
+                        <button
+                          type="button"
+                          onClick={() => updateAgent(a.id, { status: 'active' })}
+                          className="p-1.5 rounded-lg border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+                          title="Restart / clear error"
+                        >
+                          <RotateCw className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button type="button" onClick={() => cloneAgent(a)} className="p-1.5 rounded-lg border border-slate-700/60 text-slate-400 hover:text-sky-400 cursor-pointer" title="Clone AI employee">
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateAgent(a.id, { status: a.status === 'paused' ? 'active' : 'paused' })}
+                        className="p-1.5 rounded-lg border border-slate-700/60 text-slate-400 hover:text-orange-400 cursor-pointer"
+                        title={a.status === 'paused' ? 'Activate' : 'Pause'}
+                      >
+                        {a.status === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                      </button>
+                      <button type="button" onClick={() => setSelected(a)} className={btnSecondaryCls}>
+                        Configure
+                      </button>
                     </div>
                   </div>
-                  <StatusBadge status={a.status} />
+                </Panel>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {workforceTab === 'council' && (
+        <div className="space-y-4">
+          <Panel className="p-5 border-purple-500/30 bg-gradient-to-br from-slate-900/90 via-purple-950/20 to-slate-900/90">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="p-1.5 rounded-lg bg-purple-500/20 text-purple-400">
+                    <Landmark className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <h3 className="text-base font-bold text-white flex items-center gap-2">
+                      Executive Council Chambers
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                        C-Suite Multi-Agent Quorum
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Autonomous C-Suite Board debates high-stakes strategic initiatives, capital budgets, and policy changes with deterministic quorum voting, risk matrices, and legal/financial veto powers.
+                    </p>
+                  </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-1.5 text-[10px]">
-                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                    <AccentDot color={dept?.color || 'blue'} /> {dept?.shortName || 'Unassigned'}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1 font-mono">
-                    <Cpu className="h-3 w-3" /> {a.model}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center gap-1">
-                    <Shield className="h-3 w-3" /> {a.autonomyLevel}
-                  </span>
-                </div>
-                <p className="mt-2.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                  {a.jobDescription || a.instructions}
-                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 mt-4 pt-4 border-t border-slate-800">
+              <div className="p-2.5 rounded-xl border border-slate-800 bg-slate-950/60">
+                <div className="text-[10px] font-bold text-indigo-400 uppercase">CEO · Strategy</div>
+                <div className="text-xs font-semibold text-white mt-0.5">Aria Vance</div>
+                <div className="text-[10px] text-slate-500 mt-1">Long-term moat & shareholder value</div>
+              </div>
+              <div className="p-2.5 rounded-xl border border-slate-800 bg-slate-950/60">
+                <div className="text-[10px] font-bold text-emerald-400 uppercase">CFO · Finance (Veto)</div>
+                <div className="text-xs font-semibold text-white mt-0.5">Sterling Cashman</div>
+                <div className="text-[10px] text-slate-500 mt-1">Runway, IRR & downside solvency</div>
+              </div>
+              <div className="p-2.5 rounded-xl border border-slate-800 bg-slate-950/60">
+                <div className="text-[10px] font-bold text-sky-400 uppercase">CTO · Technology</div>
+                <div className="text-xs font-semibold text-white mt-0.5">Elena Rostova</div>
+                <div className="text-[10px] text-slate-500 mt-1">Feasibility, security & reliability</div>
+              </div>
+              <div className="p-2.5 rounded-xl border border-slate-800 bg-slate-950/60">
+                <div className="text-[10px] font-bold text-pink-400 uppercase">CMO · Growth</div>
+                <div className="text-xs font-semibold text-white mt-0.5">Darius Thorne</div>
+                <div className="text-[10px] text-slate-500 mt-1">CAC/LTV, traction & brand resonance</div>
+              </div>
+              <div className="p-2.5 rounded-xl border border-slate-800 bg-slate-950/60">
+                <div className="text-[10px] font-bold text-amber-400 uppercase">CLO · Legal (Veto)</div>
+                <div className="text-xs font-semibold text-white mt-0.5">Victoria Vance</div>
+                <div className="text-[10px] text-slate-500 mt-1">GDPR/AI Act & regulatory liability</div>
+              </div>
+            </div>
+
+            <div className="mt-5 space-y-3">
+              <label className="text-xs font-semibold text-slate-300 block">
+                Strategic Initiative or Crisis Resolution Brief
+              </label>
+              <textarea
+                rows={3}
+                value={initiative}
+                onChange={(e) => setInitiative(e.target.value)}
+                placeholder="Describe the high-stakes initiative, investment, M&A target, or policy change for the Executive Board..."
+                className={`${inputCls} w-full resize-none`}
+              />
+
+              <div className="flex flex-wrap gap-2 text-[11px]">
+                <span className="text-slate-500 self-center">Preset initiatives:</span>
+                {[
+                  'Acquire AI competitor for $25k',
+                  'Expand enterprise sales to EU (GDPR & AI Act)',
+                  '3x paid ad budget on Meta/LinkedIn',
+                  'Self-host vLLM inference clusters to eliminate external API costs',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setInitiative(preset);
+                      if (preset.includes('$25k')) setCouncilBudget(25000);
+                      else if (preset.includes('3x')) setCouncilBudget(15000);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-purple-900/40 border border-slate-700/60 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
               </div>
 
-              <div className="flex items-center justify-between pt-2.5 border-t border-slate-200 dark:border-slate-800/80">
-                <span className="text-[10px] font-mono text-slate-500">{runs.length} verified runs</span>
-                <div className="flex items-center gap-1.5">
-                  {a.status === 'error' && (
-                    <button
-                      type="button"
-                      onClick={() => updateAgent(a.id, { status: 'active' })}
-                      className="p-1.5 rounded-lg border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 cursor-pointer"
-                      title="Restart / clear error"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                  <button type="button" onClick={() => cloneAgent(a)} className="p-1.5 rounded-lg border border-slate-700/60 text-slate-400 hover:text-sky-400 cursor-pointer" title="Clone AI employee">
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateAgent(a.id, { status: a.status === 'paused' ? 'active' : 'paused' })}
-                    className="p-1.5 rounded-lg border border-slate-700/60 text-slate-400 hover:text-orange-400 cursor-pointer"
-                    title={a.status === 'paused' ? 'Activate' : 'Pause'}
-                  >
-                    {a.status === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                  </button>
-                  <button type="button" onClick={() => setSelected(a)} className={btnSecondaryCls}>
-                    Configure
-                  </button>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-slate-400">Budget Outlay:</span>
+                    <input
+                      type="number"
+                      value={councilBudget}
+                      onChange={(e) => setCouncilBudget(e.target.value === '' ? '' : Number(e.target.value))}
+                      placeholder="$ USD"
+                      className={`${inputCls} w-28 text-xs font-mono`}
+                    />
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={recordDecision}
+                      onChange={(e) => setRecordDecision(e.target.checked)}
+                      className="rounded border-slate-700 bg-slate-900 text-purple-600 focus:ring-0"
+                    />
+                    Persist Board Resolution in Decisions Register
+                  </label>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={debating}
+                  onClick={() => handleDebate()}
+                  className={`${btnPrimaryCls} !bg-gradient-to-r !from-purple-600 !to-indigo-600 hover:!from-purple-500 hover:!to-indigo-500 text-white font-bold px-5 py-2 shadow-lg shadow-purple-900/30 flex items-center gap-2 cursor-pointer disabled:opacity-50`}
+                >
+                  {debating ? (
+                    <>
+                      <RotateCw className="h-4 w-4 animate-spin" /> Convening Executive Council...
+                    </>
+                  ) : (
+                    <>
+                      <Gavel className="h-4 w-4" /> Convene Executive Council Debate
+                    </>
+                  )}
+                </button>
               </div>
-            </Panel>
-          );
-        })}
-      </div>
+            </div>
+          </Panel>
+
+          {councilResult && (
+            <div className="space-y-4 animate-in fade-in duration-300">
+              <Panel className="p-5 border-slate-700 bg-slate-950/80">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`px-3 py-1.5 rounded-xl font-mono text-xs font-black tracking-wide uppercase ${
+                        councilResult.consensus.resolution === 'APPROVED_UNANIMOUS'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : councilResult.consensus.resolution === 'APPROVED_MAJORITY'
+                          ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                          : councilResult.consensus.resolution === 'CONDITIONAL_APPROVAL'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : councilResult.consensus.resolution === 'VETOED'
+                          ? 'bg-red-500/30 text-red-300 border border-red-500/50 animate-pulse'
+                          : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                      }`}
+                    >
+                      {councilResult.consensus.resolution.replace('_', ' ')}
+                    </span>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-400">Initiative Title</div>
+                      <div className="text-sm font-bold text-white truncate max-w-md">
+                        {councilResult.consensus.initiativeTitle}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <div className="text-[10px] uppercase text-slate-500">Council Consensus Score</div>
+                      <div className="text-lg font-black font-mono text-white flex items-center justify-end gap-1">
+                        <Sparkles className="h-4 w-4 text-purple-400" />
+                        {councilResult.consensus.overallScore}
+                        <span className="text-xs text-slate-500">/100</span>
+                      </div>
+                    </div>
+                    {councilResult.recordedDecisionId && (
+                      <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-300 border border-indigo-500/30 flex items-center gap-1">
+                        <Check className="h-3 w-3 text-emerald-400" /> Persisted ({councilResult.recordedDecisionId})
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 my-4">
+                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-center">
+                    <div className="text-[10px] uppercase text-slate-500">Unconditional Approvals</div>
+                    <div className="text-base font-bold font-mono text-emerald-400 mt-0.5">
+                      {councilResult.consensus.voteBreakdown.approve}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-center">
+                    <div className="text-[10px] uppercase text-slate-500">Conditional / Stipulations</div>
+                    <div className="text-base font-bold font-mono text-amber-400 mt-0.5">
+                      {councilResult.consensus.voteBreakdown.conditional}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-center">
+                    <div className="text-[10px] uppercase text-slate-500">Objections</div>
+                    <div className="text-base font-bold font-mono text-rose-400 mt-0.5">
+                      {councilResult.consensus.voteBreakdown.object}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-center">
+                    <div className="text-[10px] uppercase text-slate-500">Executive Vetoes</div>
+                    <div className="text-base font-bold font-mono text-red-400 mt-0.5">
+                      {councilResult.consensus.voteBreakdown.veto}
+                    </div>
+                  </div>
+                </div>
+
+                {councilResult.consensus.vetoTriggered && (
+                  <div className="p-3.5 mb-4 rounded-xl bg-red-950/40 border border-red-500/40 text-red-200 text-xs flex items-start gap-2.5">
+                    <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">EXECUTIVE VETO TRIGGERED:</span> This initiative has been vetoed by an authorized officer. Capital allocation and deployment are blocked pending renegotiation.
+                      {councilResult.consensus.vetoReason && (
+                        <div className="mt-1 font-mono text-[11px] text-red-300">{councilResult.consensus.vetoReason}</div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4">
+                  <div className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">
+                    Executive Risk Matrix by Corporate Domain
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {Object.entries(councilResult.consensus.domainRiskMatrix).map(([domain, stat]) => (
+                      <div key={domain} className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-xs">
+                        <div className="text-[10px] font-bold text-slate-400 capitalize">{domain.replace('_', ' ')}</div>
+                        <div className="flex items-center justify-between mt-1.5">
+                          <span className="font-mono font-bold text-white">{stat.avgScore}/100</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              stat.riskLevel === 'low'
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : stat.riskLevel === 'medium'
+                                ? 'bg-amber-500/20 text-amber-400'
+                                : stat.riskLevel === 'high'
+                                ? 'bg-orange-500/20 text-orange-400'
+                                : 'bg-red-500/20 text-red-400'
+                            }`}
+                          >
+                            {stat.riskLevel}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </Panel>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {councilResult.votes.map((v) => (
+                  <Panel key={v.agentId} className="p-4 flex flex-col justify-between border-slate-800">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-white">{v.agentName}</div>
+                          <div className="text-[11px] text-slate-400">{v.role}</div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                            v.vote === 'approve'
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                              : v.vote === 'approve_with_stipulations'
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                              : v.vote === 'veto'
+                              ? 'bg-red-500/30 text-red-300 border border-red-500/40'
+                              : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                          }`}
+                        >
+                          {v.vote.replace('_', ' ')}
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400 py-1 border-y border-slate-800/80">
+                        <span>Individual Score: <strong className="text-white font-mono">{v.score}</strong>/100</span>
+                        <span>Domain Risk: <strong className="capitalize text-slate-300">{v.domainRisk}</strong></span>
+                      </div>
+
+                      <p className="mt-2.5 text-xs text-slate-300 leading-relaxed italic">
+                        "{v.critique}"
+                      </p>
+                    </div>
+
+                    {v.mitigationRequirement && (
+                      <div className="mt-3 p-2.5 rounded-lg bg-amber-950/30 border border-amber-500/30 text-amber-200 text-[11px]">
+                        <span className="font-bold flex items-center gap-1 text-amber-400">
+                          <AlertTriangle className="h-3 w-3" /> Mandatory Stipulation:
+                        </span>
+                        <div className="mt-0.5">{v.mitigationRequirement}</div>
+                      </div>
+                    )}
+                  </Panel>
+                ))}
+              </div>
+
+              <Panel className="p-5 border-slate-700 bg-slate-900/50">
+                <div className="flex items-center gap-2 mb-2 text-xs font-bold text-purple-400 uppercase tracking-wider">
+                  <Landmark className="h-4 w-4" /> Official Board Resolution Document
+                </div>
+                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-200 space-y-2 font-mono leading-relaxed">
+                  <div className="font-bold text-white text-sm">RESOLUTION OF THE EXECUTIVE COUNCIL</div>
+                  <div className="text-[11px] text-slate-400">Date: {new Date().toLocaleDateString()} · Quorum: 5/5 C-Suite Members Voting</div>
+                  <div className="pt-2 text-slate-300 font-sans">
+                    {councilResult.consensus.boardResolutionSummary}
+                  </div>
+                  {councilResult.consensus.stipulations.length > 0 && (
+                    <div className="pt-2 font-sans">
+                      <div className="text-xs font-bold text-amber-400">Mandatory Binding Stipulations:</div>
+                      <ul className="list-disc pl-5 mt-1 space-y-0.5 text-amber-200 text-xs">
+                        {councilResult.consensus.stipulations.map((s, idx) => (
+                          <li key={idx}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </Panel>
+            </div>
+          )}
+        </div>
+      )}
 
       {selected && (
         <ModalShell title={`${selected.name} (${selected.employeeCode})`} onClose={() => setSelected(null)} maxWidth="max-w-2xl">

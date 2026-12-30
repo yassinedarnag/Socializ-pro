@@ -21,8 +21,10 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
 
   // First-run owner claim state (only displayed if DB has zero local accounts)
   const [setupRequired, setSetupRequired] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [setupDisplayName, setSetupDisplayName] = useState('');
   const [setupUsername, setSetupUsername] = useState('');
+  const [setupBusinessName, setSetupBusinessName] = useState('');
   const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -55,7 +57,8 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
       return;
     }
 
-    if (setupRequired) {
+    const isCreatingAccount = setupRequired || authMode === 'signup';
+    if (isCreatingAccount) {
       if (password.length < 8) {
         setLocalError('Password must be at least 8 characters.');
         return;
@@ -68,7 +71,11 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
 
     setSubmitting(true);
     try {
-      const endpoint = setupRequired ? '/api/auth/setup' : '/api/auth/login';
+      const endpoint = setupRequired
+        ? '/api/auth/setup'
+        : authMode === 'signup'
+          ? '/api/auth/register'
+          : '/api/auth/login';
       const payload = setupRequired
         ? {
             email: identifier.trim(),
@@ -76,10 +83,18 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             displayName: setupDisplayName.trim() || 'Platform Owner',
             password,
           }
-        : {
-            identifier: identifier.trim(),
-            password,
-          };
+        : authMode === 'signup'
+          ? {
+              email: identifier.trim(),
+              username: setupUsername.trim() || identifier.trim().split('@')[0],
+              displayName: setupDisplayName.trim() || 'Customer',
+              businessName: setupBusinessName.trim() || `${setupDisplayName.trim() || 'My'} Brand`,
+              password,
+            }
+          : {
+              identifier: identifier.trim(),
+              password,
+            };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -172,13 +187,52 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             {setupRequired ? 'First-Run Owner Setup' : 'Protected Workspace Access'}
           </div>
           <h3 className="font-display text-2xl font-bold text-white">
-            {setupRequired ? 'Create Owner Account' : 'Sign in to Command Center'}
+            {setupRequired
+              ? 'Create Owner Account'
+              : authMode === 'signup'
+                ? 'Start Your Growth Studio'
+                : 'Sign in to Multiverse Advance'}
           </h3>
           <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
             {setupRequired
               ? 'Claim the initial platform owner account to unlock your PostgreSQL-backed command center.'
-              : 'Enter your username or email and password to access your workspace.'}
+              : authMode === 'signup'
+                ? 'Launch your private social marketing workspace with a 14-day Starter trial.'
+                : 'Sign in as a platform owner or customer to access your workspace.'}
           </p>
+
+          {!setupRequired && (
+            <div className="mt-4 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signin');
+                  setLocalError(null);
+                }}
+                className={`py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  authMode === 'signin'
+                    ? 'bg-orange-500 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setLocalError(null);
+                }}
+                className={`py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  authMode === 'signup'
+                    ? 'bg-orange-500 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+          )}
 
           {(localError || errorMessage) && (
             <div
@@ -190,40 +244,57 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
           )}
 
           <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-3.5" noValidate>
-            {setupRequired && (
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label htmlFor="setup-name" className="block text-[11px] font-medium text-slate-300 mb-1">
-                    Full Name
-                  </label>
-                  <input
-                    id="setup-name"
-                    type="text"
-                    value={setupDisplayName}
-                    onChange={(e) => setSetupDisplayName(e.target.value)}
-                    placeholder="Owner Name"
-                    className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
-                  />
+            {(setupRequired || authMode === 'signup') && (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="setup-name" className="block text-[11px] font-medium text-slate-300 mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      id="setup-name"
+                      type="text"
+                      value={setupDisplayName}
+                      onChange={(e) => setSetupDisplayName(e.target.value)}
+                      placeholder="Your Name"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="setup-username" className="block text-[11px] font-medium text-slate-300 mb-1">
+                      Username
+                    </label>
+                    <input
+                      id="setup-username"
+                      type="text"
+                      value={setupUsername}
+                      onChange={(e) => setSetupUsername(e.target.value)}
+                      placeholder="yourhandle"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="setup-username" className="block text-[11px] font-medium text-slate-300 mb-1">
-                    Username
-                  </label>
-                  <input
-                    id="setup-username"
-                    type="text"
-                    value={setupUsername}
-                    onChange={(e) => setSetupUsername(e.target.value)}
-                    placeholder="owner"
-                    className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
-                  />
-                </div>
+                {authMode === 'signup' && !setupRequired && (
+                  <div>
+                    <label htmlFor="signup-business" className="block text-[11px] font-medium text-slate-300 mb-1">
+                      Business / Brand Name
+                    </label>
+                    <input
+                      id="signup-business"
+                      type="text"
+                      value={setupBusinessName}
+                      onChange={(e) => setSetupBusinessName(e.target.value)}
+                      placeholder="e.g. Atlas Coffee Roasters"
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
             <div>
               <label htmlFor="login-identifier" className="block text-[11px] font-medium text-slate-300 mb-1">
-                {setupRequired ? 'Owner Email' : 'Email or Username'}
+                {setupRequired ? 'Owner Email' : authMode === 'signup' ? 'Work Email' : 'Email or Username'}
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
@@ -269,7 +340,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               </div>
             </div>
 
-            {setupRequired && (
+            {(setupRequired || authMode === 'signup') && (
               <div>
                 <label htmlFor="setup-confirm" className="block text-[11px] font-medium text-slate-300 mb-1">
                   Confirm Password
@@ -292,14 +363,18 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               disabled={submitting || googleSigningIn}
               className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 disabled:opacity-60 text-white font-semibold text-sm py-2.5 px-4 transition-all shadow-lg shadow-orange-500/20 cursor-pointer"
             >
-              {setupRequired ? <UserPlus className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+              {setupRequired || authMode === 'signup' ? <UserPlus className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
               {submitting
                 ? setupRequired
                   ? 'Creating Owner Account…'
-                  : 'Signing In…'
+                  : authMode === 'signup'
+                    ? 'Creating Workspace…'
+                    : 'Signing In…'
                 : setupRequired
                   ? 'Create Owner Account'
-                  : 'Sign In'}
+                  : authMode === 'signup'
+                    ? 'Create Free Trial Account'
+                    : 'Sign In'}
               <ArrowRight className="h-4 w-4" />
             </button>
           </form>

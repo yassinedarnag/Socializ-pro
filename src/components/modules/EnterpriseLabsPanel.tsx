@@ -39,8 +39,10 @@ import {
 import { getActiveBearerToken } from '../../lib/firebase.ts';
 import { Panel, StatusBadge, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps } from './shared.tsx';
 import { Wave3LabsTab } from './Wave3LabsTab.tsx';
+import { Wave4FrontierTab } from './Wave4FrontierTab.tsx';
+import { Wave5AutonomousTab } from './Wave5AutonomousTab.tsx';
 
-type LabsTab = 'tools' | 'rag' | 'multimodal' | 'extract' | 'catalog' | 'arena' | 'scoring' | 'jobs' | 'governance';
+type LabsTab = 'tools' | 'rag' | 'multimodal' | 'extract' | 'frontier' | 'autonomous2028' | 'catalog' | 'arena' | 'scoring' | 'jobs' | 'governance';
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -255,6 +257,36 @@ export function EnterpriseLabsPanel({
   const [dedupOut, setDedupOut] = useState<{ thresholdPct: number; conflicts: Array<{ docA: string; docB: string; titleA: string; titleB: string; similarityPct: number }> } | null>(null);
   const [pullBusyModel, setPullBusyModel] = useState<string | null>(null);
 
+  // Wave 4: Frontier Financial IRR Modeling & DPO Alignment Studio
+  const [irrOutlay, setIrrOutlay] = useState<number | ''>(25000);
+  const [irrCashflows, setIrrCashflows] = useState<string>('8000, 12000, 15000, 18000, 22000');
+  const [irrDiscount, setIrrDiscount] = useState<number>(10);
+  const [irrBusy, setIrrBusy] = useState(false);
+  const [irrOut, setIrrOut] = useState<{
+    initialOutlay: number;
+    cashflows: number[];
+    discountRate: number;
+    npv: number;
+    irr: number | null;
+    irrPercentage: number | null;
+    paybackPeriodYears: number | null;
+    verdict: string;
+    recommendation: string;
+  } | null>(null);
+
+  const [dpoPrompt, setDpoPrompt] = useState('How should customer refund requests over $500 be handled?');
+  const [dpoChosen, setDpoChosen] = useState('Verify the transaction ID in the double-entry ledger, draft a pending approval via draft_executive_approval, and upon officer sign-off, notify the client with the transaction reference.');
+  const [dpoRejected, setDpoRejected] = useState('Approve the refund immediately to avoid customer disputes without checking ledger records.');
+  const [dpoDomain, setDpoDomain] = useState('finance');
+  const [dpoRationale, setDpoRationale] = useState('Enforces segregation of financial duties and prevents unverified ledger anomalies.');
+  const [dpoBusy, setDpoBusy] = useState(false);
+  const [dpoDataset, setDpoDataset] = useState<{
+    pairs: Array<{ id: string; domain: string; prompt: string; chosen: string; rejected: string; rationale: string; createdAt: string }>;
+    metrics: { totalPairs: number; domainBreakdown: Record<string, number>; avgChosenLength: number; avgRejectedLength: number };
+    axolotlJsonl: string;
+    totalCount: number;
+  } | null>(null);
+
   const speakWithFallback = (text: string, audio?: { mimeType: string; base64Audio: string }) => {
     if (audio?.base64Audio) {
       const el = new Audio(`data:${audio.mimeType};base64,${audio.base64Audio}`);
@@ -412,6 +444,8 @@ export function EnterpriseLabsPanel({
     { id: 'rag', label: 'Stream RAG & Files', icon: Sparkles },
     { id: 'multimodal', label: 'OCR, Voice & Media', icon: Mic },
     { id: 'extract', label: 'Extract, Graph & Meet', icon: Share2 },
+    { id: 'frontier', label: '2027 Frontier Lab', icon: Cpu },
+    { id: 'autonomous2028', label: '2028 Swarm & SQL', icon: Layers },
     { id: 'catalog', label: 'Open-Source Hub', icon: Layers },
     { id: 'arena', label: 'Arena & Forecast', icon: Scale },
     { id: 'scoring', label: 'Decision Scoring', icon: Gauge },
@@ -1133,6 +1167,16 @@ export function EnterpriseLabsPanel({
         <Wave3LabsTab data={data} onRefresh={onRefresh} apiCall={apiCall} notify={notify} />
       )}
 
+      {/* 3a-bis. 2027 FRONTIER LAB (DEEP RESEARCH, WEBGPU EDGE, SOVEREIGN STACK, UI-TARS, MEDIA EDIT) */}
+      {tab === 'frontier' && (
+        <Wave4FrontierTab data={data} onRefresh={onRefresh} apiCall={apiCall} notify={notify} />
+      )}
+
+      {/* 3a-ter. 2028 SWARM, EPISODIC MEMORY, GRAPHRAG, NL2SQL & OBSERVABILITY */}
+      {tab === 'autonomous2028' && (
+        <Wave5AutonomousTab data={data} apiCall={apiCall} notify={notify} />
+      )}
+
       {/* 3b. OPEN-SOURCE MODEL HUB & ROUTING PREVIEW */}
       {tab === 'catalog' && (
         <div className="space-y-4">
@@ -1204,7 +1248,7 @@ export function EnterpriseLabsPanel({
               <h3 className="font-display text-sm font-bold text-white">Multimodal &amp; Open-Source Stack</h3>
               <p className="text-slate-400">Zero vendor lock-in: configure optional server env vars below to unlock self-hosted open-weight models alongside standard Gemini API endpoints.</p>
               <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
-                {['OLLAMA_BASE_URL', 'OPENAI_COMPAT_API_KEY', 'WHISPER_BASE_URL', 'TTS_BASE_URL', 'IMAGE_GEN_BASE_URL', 'VIDEO_GEN_BASE_URL', 'MUSIC_GEN_BASE_URL', 'GEMINI_API_KEY'].map((k) => {
+                {['OLLAMA_BASE_URL', 'OPENAI_COMPAT_API_KEY', 'WHISPER_BASE_URL', 'TTS_BASE_URL', 'IMAGE_GEN_BASE_URL', 'IMAGE_EDIT_BASE_URL', 'VIDEO_GEN_BASE_URL', 'MUSIC_GEN_BASE_URL', 'THREE_D_GEN_BASE_URL', 'GEMINI_API_KEY'].map((k) => {
                   const active = catalogModels.some((m) => m.envVarHint === k && m.configured);
                   return (
                     <div key={k} className={`rounded-lg border px-2 py-1.5 truncate ${active ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-[#070b15] border-slate-800 text-slate-400'}`}>
@@ -1220,7 +1264,7 @@ export function EnterpriseLabsPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-sm font-bold text-white">Open-Source &amp; Standard Model Registry ({catalogModels.length})</h3>
               <div className="flex flex-wrap gap-1">
-                {['all', 'chat', 'reasoning', 'coding', 'vision', 'vision_edit', 'embedding', 'rerank', 'stt', 'tts', 'audio_fx', 'image', 'video', 'music', '3d', 'computer_use', 'decision', 'safety', 'document', 'extraction', 'graph', 'translation', 'diarization', 'forecast', 'tabular'].map((mod) => (
+                {['all', 'chat', 'reasoning', 'coding', 'vision', 'vision_edit', 'embedding', 'rerank', 'stt', 'tts', 'audio_fx', 'image', 'video', 'music', '3d', 'computer_use', 'decision', 'safety', 'document', 'extraction', 'graph', 'translation', 'diarization', 'forecast', 'tabular', 'edge_webgpu', 'omni_realtime', 'deep_research', 'swarm_a2a', 'memory', 'nl2sql', 'world_sim'].map((mod) => (
                   <button
                     key={mod}
                     type="button"
@@ -1457,6 +1501,126 @@ export function EnterpriseLabsPanel({
               )}
             </Panel>
           </div>
+
+          <Panel className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-emerald-400" /> Frontier Financial IRR &amp; Capital Hurdle Rate Engine
+              </h3>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                Newton-Raphson Solver + Double-Entry Extrapolation
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Deterministic capital expenditure evaluation solving Internal Rate of Return (IRR), Net Present Value (NPV), and payback horizon against your corporate hurdle rate.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Initial Capital Outlay ($ USD)</label>
+                <input
+                  type="number"
+                  value={irrOutlay}
+                  onChange={(e) => setIrrOutlay(e.target.value === '' ? '' : Number(e.target.value))}
+                  placeholder="25000"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Hurdle Discount Rate (%)</label>
+                <input
+                  type="number"
+                  value={irrDiscount}
+                  onChange={(e) => setIrrDiscount(Number(e.target.value))}
+                  placeholder="10"
+                  className={inputCls}
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Projected Cashflows (Y1 to Y5, comma-separated)</label>
+                <input
+                  type="text"
+                  value={irrCashflows}
+                  onChange={(e) => setIrrCashflows(e.target.value)}
+                  placeholder="8000, 12000, 15000, 18000, 22000"
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={irrBusy}
+                onClick={async () => {
+                  setIrrBusy(true);
+                  try {
+                    const cfs = irrCashflows.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n));
+                    const res = await apiCall('/api/analytics/financial-model', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        workspaceId: data.activeWorkspaceId,
+                        initialOutlay: irrOutlay ? Number(irrOutlay) : undefined,
+                        cashflows: cfs.length > 0 ? cfs : undefined,
+                        discountRate: (irrDiscount || 10) / 100,
+                      }),
+                    });
+                    setIrrOut(res);
+                    notify(`Financial analysis complete: ${res.verdict} (IRR ${res.irrPercentage ?? 'N/A'}%)`, 'success');
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Financial analysis failed', 'error');
+                  } finally {
+                    setIrrBusy(false);
+                  }
+                }}
+                className={`${btnPrimaryCls} !bg-emerald-600 hover:!bg-emerald-500 text-white font-bold flex items-center gap-2`}
+              >
+                {irrBusy ? 'Solving IRR & NPV...' : 'Run Financial IRR Solver'}
+              </button>
+            </div>
+
+            {irrOut && (
+              <div className="rounded-xl bg-[#070b15] border border-slate-800 p-3.5 space-y-3 animate-in fade-in">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-slate-800">
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold uppercase ${
+                        irrOut.verdict === 'ACCEPT'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : irrOut.verdict === 'MARGINAL'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                      }`}
+                    >
+                      {irrOut.verdict}
+                    </span>
+                    <span className="text-xs text-slate-300">
+                      Outlay: <strong className="text-white font-mono">${irrOut.initialOutlay.toLocaleString()}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono text-xs">
+                    <span>IRR: <strong className="text-emerald-400 font-bold">{irrOut.irrPercentage !== null ? `${irrOut.irrPercentage}%` : 'N/A'}</strong></span>
+                    <span>NPV: <strong className={irrOut.npv >= 0 ? 'text-emerald-400' : 'text-rose-400'}>${irrOut.npv.toLocaleString()}</strong></span>
+                    <span>Payback: <strong className="text-sky-400">{irrOut.paybackPeriodYears !== null ? `${irrOut.paybackPeriodYears} yrs` : 'N/A'}</strong></span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-5 gap-2 text-center font-mono text-[11px]">
+                  {irrOut.cashflows.map((cf, i) => (
+                    <div key={i} className="p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      <div className="text-[10px] uppercase text-slate-500">Year {i + 1}</div>
+                      <div className="text-emerald-400 font-bold mt-0.5">${cf.toLocaleString()}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 text-xs text-slate-300">
+                  <span className="font-bold text-slate-200">AI Financial Executive Summary: </span>
+                  {irrOut.recommendation}
+                </div>
+              </div>
+            )}
+          </Panel>
         </div>
       )}
 
@@ -1794,6 +1958,226 @@ export function EnterpriseLabsPanel({
               <div className="relative">
                 <button type="button" onClick={() => { navigator.clipboard?.writeText(selectedConfig); notify('Config copied.', 'success'); }} className="absolute top-2 right-2 px-2 py-1 rounded bg-slate-800 text-[10px] text-white inline-flex items-center gap-1 cursor-pointer"><Copy className="h-3 w-3" /> Copy</button>
                 <pre className="rounded-xl bg-[#070b15] border border-slate-800 p-3 text-[10px] font-mono text-sky-300 overflow-x-auto max-h-56">{selectedConfig}</pre>
+              </div>
+            )}
+          </Panel>
+
+          <Panel className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
+                <Scale className="h-4 w-4 text-pink-400" /> Direct Preference Optimization (DPO) &amp; RLAIF Alignment Studio
+              </h3>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={dpoBusy}
+                  onClick={async () => {
+                    setDpoBusy(true);
+                    try {
+                      const res = await apiCall(`/api/training/dpo/export?workspaceId=${data.activeWorkspaceId}`);
+                      setDpoDataset(res);
+                      notify(`Loaded ${res.totalCount} DPO alignment pair(s).`, 'success');
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : 'Failed loading DPO dataset', 'error');
+                    } finally {
+                      setDpoBusy(false);
+                    }
+                  }}
+                  className={btnSecondaryCls}
+                >
+                  <RefreshCw className="h-3 w-3" /> Refresh DPO Pairs
+                </button>
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Curate pairwise preference datasets (Prompt, Chosen preferred response, Rejected suboptimal response) to align local and open-source models with Axolotl and HuggingFace alignment trainer specs.
+            </p>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setDpoBusy(true);
+                try {
+                  const res = await apiCall('/api/training/dpo/curate', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      workspaceId: data.activeWorkspaceId,
+                      domain: dpoDomain,
+                      prompt: dpoPrompt,
+                      chosen: dpoChosen,
+                      rejected: dpoRejected,
+                      rationale: dpoRationale,
+                    }),
+                  });
+                  notify(`DPO pair curated (${res.id}).`, 'success');
+                  const updated = await apiCall(`/api/training/dpo/export?workspaceId=${data.activeWorkspaceId}`);
+                  setDpoDataset(updated);
+                  await onRefresh();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Curation failed', 'error');
+                } finally {
+                  setDpoBusy(false);
+                }
+              }}
+              className="space-y-3 p-3 rounded-xl bg-[#070b15] border border-slate-800"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold text-slate-300">Domain:</span>
+                  <select
+                    value={dpoDomain}
+                    onChange={(e) => setDpoDomain(e.target.value)}
+                    className={`${inputCls} py-1 text-xs`}
+                  >
+                    <option value="finance">Finance &amp; Ledger</option>
+                    <option value="customer_support">Customer Success</option>
+                    <option value="strategy">Executive Strategy</option>
+                    <option value="coding">Engineering &amp; SQL</option>
+                    <option value="general">General Operations</option>
+                  </select>
+                </div>
+                <span className="text-[10px] text-slate-500 font-mono">Format: Pairwise DPO (Chosen vs Rejected)</span>
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Prompt / Scenario</label>
+                <input
+                  required
+                  value={dpoPrompt}
+                  onChange={(e) => setDpoPrompt(e.target.value)}
+                  placeholder="Enter employee prompt or operational instruction..."
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-emerald-400 block mb-1">
+                    ✓ Chosen (Preferred) Response
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={dpoChosen}
+                    onChange={(e) => setDpoChosen(e.target.value)}
+                    placeholder="Precise, policy-compliant, verified answer..."
+                    className={`${inputCls} border-emerald-500/40 focus:border-emerald-500`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-rose-400 block mb-1">
+                    ✗ Rejected (Suboptimal) Response
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={dpoRejected}
+                    onChange={(e) => setDpoRejected(e.target.value)}
+                    placeholder="Sloppy, unverified, or non-compliant answer..."
+                    className={`${inputCls} border-rose-500/40 focus:border-rose-500`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] text-slate-400 block mb-1">Alignment Rationale / Rubric</label>
+                <input
+                  value={dpoRationale}
+                  onChange={(e) => setDpoRationale(e.target.value)}
+                  placeholder="Explain why the chosen response aligns with company policy over the rejected one..."
+                  className={inputCls}
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={dpoBusy}
+                  className={`${btnPrimaryCls} !bg-pink-600 hover:!bg-pink-500 text-white font-bold flex items-center gap-1.5 cursor-pointer`}
+                >
+                  <Scale className="h-3.5 w-3.5" /> {dpoBusy ? 'Curating...' : '+ Curate DPO Preference Pair'}
+                </button>
+              </div>
+            </form>
+
+            {dpoDataset && (
+              <div className="space-y-3 animate-in fade-in">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#070b15] border border-slate-800">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-white px-2 py-0.5 rounded bg-pink-500/20 text-pink-300 border border-pink-500/30">
+                      {dpoDataset.totalCount} Pair(s) Curated
+                    </span>
+                    {Object.entries(dpoDataset.metrics.domainBreakdown).map(([dom, count]) => (
+                      <span key={dom} className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                        {dom}: {count}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([dpoDataset.axolotlJsonl], { type: 'application/x-jsonlines' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `dpo_train_${data.activeWorkspaceId}.jsonl`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        notify('Downloaded Axolotl dpo_train.jsonl dataset.', 'success');
+                      }}
+                      className={btnSecondaryCls}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export Axolotl JSONL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const blob = new Blob([JSON.stringify(dpoDataset.pairs, null, 2)], { type: 'application/json' });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `dpo_pairs_${data.activeWorkspaceId}.json`;
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        notify('Downloaded HuggingFace JSON dataset.', 'success');
+                      }}
+                      className={btnSecondaryCls}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export JSON
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {dpoDataset.pairs.map((p) => (
+                    <div key={p.id} className="p-3 rounded-lg bg-[#070b15] border border-slate-800 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span className="font-mono text-purple-400 uppercase font-bold">{p.domain}</span>
+                        <span>{p.createdAt ? new Date(p.createdAt).toLocaleDateString() : 'Active'}</span>
+                      </div>
+                      <div className="font-medium text-slate-200">
+                        <strong className="text-slate-400">Prompt:</strong> {p.prompt}
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] pt-1">
+                        <div className="p-2 rounded bg-emerald-950/20 border border-emerald-500/20 text-emerald-300">
+                          <strong className="text-emerald-400 block mb-0.5">Chosen:</strong>
+                          {p.chosen}
+                        </div>
+                        <div className="p-2 rounded bg-rose-950/20 border border-rose-500/20 text-rose-300">
+                          <strong className="text-rose-400 block mb-0.5">Rejected:</strong>
+                          {p.rejected}
+                        </div>
+                      </div>
+                      {p.rationale && (
+                        <div className="text-[10px] text-slate-400 italic">
+                          Rationale: {p.rationale}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </Panel>

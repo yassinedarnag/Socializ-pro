@@ -35,6 +35,10 @@ import {
 } from './components/modules/GlobalOverlays.tsx';
 import { DataImportModal } from './components/modules/DataImportModal.tsx';
 import { KnowledgeRagHub } from './components/modules/KnowledgeRagModule.tsx';
+import { CustomerPortal } from './components/customer/CustomerPortal.tsx';
+import { PublicApprovalBoardPage } from './components/customer/PublicApprovalBoardPage.tsx';
+import { PublicLeadFormPage } from './components/customer/PublicLeadFormPage.tsx';
+import { OwnerSaasConsole } from './components/modules/OwnerSaasConsole.tsx';
 import type { ImportEntityType } from './utils/importExport.ts';
 
 export default function App() {
@@ -64,6 +68,9 @@ export default function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [newWsOpen, setNewWsOpen] = useState(false);
   const [reviewApprovalId, setReviewApprovalId] = useState<string | null>(null);
+  const [customerPreviewWsId, setCustomerPreviewWsId] = useState<string | null>(null);
+  const [dbReady, setDbReady] = useState<boolean | null>(null);
+  const [liveRefreshTick, setLiveRefreshTick] = useState(0);
   const [toast, setToast] = useState<{ msg: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
   const notify = useCallback((msg: string, tone: 'success' | 'error' | 'info' = 'info') => {
@@ -103,20 +110,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const readyTimer = window.setTimeout(() => {
+      setAuthReady(true);
+    }, 450);
     const unsubLocal = subscribeLocalSession((user) => {
       setLocalUser(user);
+      if (user) setAuthReady(true);
       if (!user && !auth.currentUser) {
         setData(null);
+        setActiveWorkspaceId('');
+        setCustomerPreviewWsId(null);
       }
     });
     const unsubFb = onAuthStateChanged(auth, (user) => {
+      window.clearTimeout(readyTimer);
       setFirebaseUser(user);
       setAuthReady(true);
       if (!user && !getLocalSessionUser()) {
         setData(null);
+        setActiveWorkspaceId('');
+        setCustomerPreviewWsId(null);
       }
     });
     return () => {
+      window.clearTimeout(readyTimer);
       unsubLocal();
       unsubFb();
     };
@@ -158,6 +175,22 @@ export default function App() {
     }
   }, [authReady, authUser, data, loadBootstrap]);
 
+  useEffect(() => {
+    if (!authUser) return;
+    let active = true;
+    fetch('/api/ready')
+      .then((r) => r.json().then((b) => ({ ok: r.ok, ready: Boolean(b?.ready) })))
+      .then((res) => {
+        if (active) setDbReady(res.ok && res.ready);
+      })
+      .catch(() => {
+        if (active) setDbReady(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authUser, activeWorkspaceId]);
+
   // Real-time SSE push subscription (auto-refreshes on background job, KB index, and webhook events)
   useEffect(() => {
     if (!authUser || !activeWorkspaceId) return;
@@ -181,6 +214,7 @@ export default function App() {
           buf += dec.decode(value, { stream: true });
           if (buf.includes('event: workspace_event')) {
             buf = '';
+            setLiveRefreshTick((t) => t + 1);
             void loadBootstrap(activeWorkspaceId);
           } else if (buf.length > 4096) {
             buf = buf.slice(-1024);
@@ -195,6 +229,32 @@ export default function App() {
       ctrl.abort();
     };
   }, [authUser, activeWorkspaceId, loadBootstrap]);
+
+  // Public shareable customer lead-capture page (no authentication required)
+  const publicLeadFormWsId =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('leadForm')?.trim() || ''
+      : '';
+  if (publicLeadFormWsId) {
+    return (
+      <ErrorBoundary>
+        <PublicLeadFormPage workspaceId={publicLeadFormWsId} />
+      </ErrorBoundary>
+    );
+  }
+
+  // Public shareable client content approval board (no authentication required)
+  const publicApprovalWsId =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('approveBoard')?.trim() || ''
+      : '';
+  if (publicApprovalWsId) {
+    return (
+      <ErrorBoundary>
+        <PublicApprovalBoardPage workspaceId={publicApprovalWsId} />
+      </ErrorBoundary>
+    );
+  }
 
   if (!authReady) {
     return (
@@ -236,6 +296,42 @@ export default function App() {
     );
   }
 
+  const isCustomerRole = (localUser?.role || data.user.role || '').toLowerCase() === 'customer';
+
+  if (isCustomerRole || customerPreviewWsId) {
+    return (
+      <ErrorBoundary>
+        <CustomerPortal
+          workspaceId={customerPreviewWsId || data.activeWorkspaceId}
+          user={data.user}
+          apiCall={apiCall}
+          notify={notify}
+          darkMode={darkMode}
+          liveRefreshTick={liveRefreshTick}
+          onToggleTheme={() => setDarkMode((d) => !d)}
+          onSignOut={() => {
+            setCustomerPreviewWsId(null);
+            void logOut();
+          }}
+          onBackToOwner={isCustomerRole ? undefined : () => setCustomerPreviewWsId(null)}
+        />
+        {toast && (
+          <div
+            className={`fixed bottom-5 right-5 z-[60] rounded-xl border px-4 py-2.5 text-xs font-semibold shadow-2xl ${
+              toast.tone === 'error'
+                ? 'border-rose-500/50 bg-rose-950/95 text-rose-200'
+                : toast.tone === 'success'
+                  ? 'border-emerald-500/50 bg-emerald-950/95 text-emerald-200'
+                  : 'border-sky-500/50 bg-slate-900/95 text-sky-200'
+            }`}
+          >
+            {toast.msg}
+          </div>
+        )}
+      </ErrorBoundary>
+    );
+  }
+
   const moduleProps = {
     data,
     onRefresh: () => loadBootstrap(activeWorkspaceId),
@@ -270,6 +366,13 @@ export default function App() {
       case 'analytics': return <AnalyticsModule {...moduleProps} />;
       case 'automation': return <AutomationModule {...moduleProps} />;
       case 'settings': return <SettingsModule {...moduleProps} />;
+      case 'saas_console':
+        return (
+          <OwnerSaasConsole
+            {...moduleProps}
+            onOpenCustomerPreview={(wsId) => setCustomerPreviewWsId(wsId)}
+          />
+        );
       default: return <DashboardModule {...moduleProps} />;
     }
   };
@@ -312,6 +415,12 @@ export default function App() {
         if (firstPending) setReviewApprovalId(firstPending.id);
         else setActiveModule('dashboard');
       }}
+      onOpenSaasConsole={() => {
+        setRagHubOpen(false);
+        setActiveModule('saas_console');
+      }}
+      onOpenCustomerStudio={() => setCustomerPreviewWsId(data.activeWorkspaceId)}
+      dbReady={dbReady}
       onRefresh={() => void loadBootstrap(activeWorkspaceId)}
       refreshing={loading}
     >

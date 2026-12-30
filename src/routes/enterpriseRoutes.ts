@@ -3,6 +3,7 @@ import type { Express, Request, Response } from 'express';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
+  agentMemories,
   aiProviders,
   auditLogs,
   contracts,
@@ -15,6 +16,7 @@ import {
   notifications,
   ragQueryLogs,
   scheduledJobs,
+  swarmRuns,
   trainingExamples,
   trainingJobs,
   webhookDeliveries,
@@ -32,14 +34,19 @@ import {
   type RouteTaskTier,
 } from '../utils/aiGuardrails.ts';
 import { MULTIVERSE_MODEL_CATALOG } from '../utils/aiModelsCatalog.ts';
+import { runDeterministicRedTeamSuite } from '../utils/frontier2028.ts';
 import { validateExternalAiEndpoint } from '../utils/ragEngine.ts';
 import {
   buildWorkspaceKnowledgeGraph,
+  createAgentMemory,
+  curateDpoPreferencePair,
   detectKnowledgeDuplicates,
   diarizeAndAnalyzeMeeting,
   dispatchWorkspaceWebhook,
+  editOrTransformImage,
   ensureWorkspaceGuardrails,
   executeScheduledJobById,
+  exportDpoDataset,
   expandSearchQueryWithAi,
   extractStructuredOcr,
   extractStructuredSchema,
@@ -50,18 +57,30 @@ import {
   generateOpenSourceMusicAsset,
   generateOpenSourceVideoAsset,
   generateVideoStoryboard,
+  getWorkspaceA2aCard,
+  getWorkspaceObservabilityMetrics,
+  listAgentMemories,
+  planComputerUseWorkflow,
   probeMcpServer,
   pullOllamaModel,
+  recallRelevantMemories,
   rerankChunks,
   runAgentWithTools,
   runCalibratedDecision,
   runCashflowForecast,
+  runDeepResearchAgent,
+  runExecutiveCouncilDebate,
+  runFinancialIrrModeling,
+  runGraphRagQuery,
+  runMultiAgentSwarm,
   runMultiModelConsensus,
+  runNaturalLanguageToSql,
   runSafetyModerationScan,
   runTabularDiagnostics,
   runTrainingJobBenchmark,
   streamProviderCompletion,
   synthesizeBriefingSpeech,
+  synthesizeExpressiveDubbing,
   synthesizePodcastDialogue,
   transcribeAudioMedia,
   translateAndSpeak,
@@ -75,6 +94,15 @@ import {
   testProviderConnection,
 } from '../lib/aiRouter.ts';
 import { broadcastWorkspaceEvent, registerSseClient } from '../lib/realtimeBus.ts';
+import { getEnvSecret, getSafeConfigDiagnostics } from '../config/env.ts';
+import { checkDatabaseHealth, getDatabaseTableStats } from '../db/helpers.ts';
+import { sharedAppCache } from '../lib/cache.ts';
+import { requirePermission, resolveWorkspaceAccess } from '../middleware/rbac.ts';
+import type { RequestWithMeta } from '../middleware/security.ts';
+import { assertFiniteNumber, assertNonEmptyString, optionalString } from '../middleware/validate.ts';
+import { estimateModelCost, estimateTokenCount, sharedAiModelManager } from '../services/aiModelManager.ts';
+import { getWorkspaceCohortRetention, getWorkspaceExecutiveDigest } from '../services/analyticsService.ts';
+import { probeOpenSourceEndpoints, verifyWebhookSignature } from '../services/integrationClients.ts';
 
 interface AuthReq extends Request {
   user?: { uid: string; email?: string; displayName?: string };
@@ -93,16 +121,13 @@ export function registerInboundWebhookRoute(app: Express) {
         return res.status(404).json({ error: 'Inbound webhook endpoint not found or disabled.' });
       }
       const envName = ep.signingKeyEnvVar.trim();
-      const secret = /^[A-Z][A-Z0-9_]{1,64}$/.test(envName) ? process.env[envName]?.trim() || '' : '';
+      const secret = getEnvSecret(envName);
       if (!secret) {
         return res.status(503).json({ error: `Signing secret env var ${envName || 'WEBHOOK_SIGNING_SECRET'} is not configured on the server.` });
       }
-      const rawBody = JSON.stringify(req.body ?? {});
-      const provided = String(req.headers['x-multiverse-signature'] || '').replace(/^sha256=/, '');
-      const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-      const a = Buffer.from(provided, 'utf-8');
-      const b = Buffer.from(expected, 'utf-8');
-      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      const rawBytes = (req as RequestWithMeta).rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}), 'utf8');
+      const providedHeader = String(req.headers['x-multiverse-signature'] || '');
+      if (!verifyWebhookSignature(rawBytes, providedHeader, secret)) {
         return res.status(401).json({ error: 'Invalid webhook HMAC signature.' });
       }
 
@@ -115,7 +140,7 @@ export function registerInboundWebhookRoute(app: Express) {
         direction: 'inbound',
         statusCode: 200,
         ok: true,
-        payloadSummary: rawBody.slice(0, 240),
+        payloadSummary: rawBytes.toString('utf8').slice(0, 240),
         responseBody: 'accepted',
         attempt: 1,
       });
@@ -179,7 +204,7 @@ export function registerEnterpriseRoutes(
     return res.json({ guardrails: row });
   });
 
-  app.patch('/api/guardrails', async (req: AuthReq, res: Response) => {
+  app.patch('/api/guardrails', requirePermission('guardrails:manage'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -247,7 +272,7 @@ export function registerEnterpriseRoutes(
     });
   });
 
-  app.post('/api/compliance/purge-logs', async (req: AuthReq, res: Response) => {
+  app.post('/api/compliance/purge-logs', requirePermission('compliance:purge'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -693,7 +718,7 @@ export function registerEnterpriseRoutes(
     return res.json({ workspaceMembers: rows });
   });
 
-  app.post('/api/members', async (req: AuthReq, res: Response) => {
+  app.post('/api/members', requirePermission('members:manage'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -731,7 +756,7 @@ export function registerEnterpriseRoutes(
     return res.json({ member: row });
   });
 
-  app.delete('/api/members/:id', async (req: AuthReq, res: Response) => {
+  app.delete('/api/members/:id', requirePermission('members:manage'), async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
     await db.delete(workspaceMembers).where(and(eq(workspaceMembers.id, String(req.params.id)), eq(workspaceMembers.workspaceId, workspaceId)));
@@ -779,7 +804,7 @@ export function registerEnterpriseRoutes(
     return res.status(201).json({ trainingJob: row, configs: cfg });
   });
 
-  app.post('/api/training-jobs/:id/promote', async (req: AuthReq, res: Response) => {
+  app.post('/api/training-jobs/:id/promote', requirePermission('training:manage'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -1461,5 +1486,508 @@ export function registerEnterpriseRoutes(
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Tabular diagnostics failed.' });
     }
   });
+
+  // 31. Autonomous Deep Research Agent (DeerFlow / Open Deep Research over KB + SQL + Web)
+  app.post('/api/ai/deep-research', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const topic = String(b.topic || '').trim();
+    if (!topic) return res.status(400).json({ error: 'topic is required.' });
+    try {
+      const out = await runDeepResearchAgent({
+        workspaceId,
+        topic,
+        includeWeb: Boolean(b.includeWeb),
+      });
+      await helpers.writeAudit(workspaceId, req, 'ai.deep_research', 'research', 'deep_research', `Deep Research report for "${topic.slice(0, 60)}" (${out.citations.length} KB citations, ${out.coveragePct}% coverage).`);
+      return res.json(out);
+    } catch (err) {
+      return res.status(502).json({ error: err instanceof Error ? err.message : 'Deep research failed.' });
+    }
+  });
+
+  // 32. UI-TARS / Browser-Use Workflow Planner (auditable SOP + Playwright TS export)
+  app.post('/api/agent/computer-use-plan', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const goal = String(b.goal || '').trim();
+    if (!goal) return res.status(400).json({ error: 'goal is required.' });
+    try {
+      const out = await planComputerUseWorkflow({
+        workspaceId,
+        goal,
+        targetUrl: b.targetUrl ? String(b.targetUrl) : undefined,
+      });
+      return res.json(out);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Computer-use workflow planning failed.' });
+    }
+  });
+
+  // 33. Open-Source Image Edit / Upscale / Background Removal Studio
+  app.post('/api/media/edit-image', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const imageBase64 = String(b.imageBase64 || '').trim();
+    if (!imageBase64) return res.status(400).json({ error: 'imageBase64 is required.' });
+    const rawOp = String(b.operation || 'edit');
+    const operation = (['edit', 'upscale', 'remove_bg'].includes(rawOp) ? rawOp : 'edit') as 'edit' | 'upscale' | 'remove_bg';
+    try {
+      const out = await editOrTransformImage({
+        workspaceId,
+        imageBase64,
+        mimeType: String(b.mimeType || 'image/png'),
+        operation,
+        instruction: String(b.instruction || ''),
+      });
+      const id = `med-${crypto.randomBytes(6).toString('hex')}`;
+      await db.insert(mediaAssets).values({
+        id,
+        workspaceId,
+        title: `Image ${operation}: ${String(b.instruction || 'Transform').slice(0, 50)}`,
+        mediaType: 'image',
+        provider: out.provider,
+        model: out.model,
+        prompt: String(b.instruction || operation).slice(0, 300),
+        mimeType: out.mode === 'rendered' ? 'image/png' : 'application/json',
+        contentUrl: out.contentUrl.startsWith('data:') ? '' : out.contentUrl,
+        extractedText: out.notice,
+        structuredJson: out.recipe,
+      });
+      return res.json({ id, ...out });
+    } catch (err) {
+      return res.status(502).json({ error: err instanceof Error ? err.message : 'Image edit failed.' });
+    }
+  });
+
+  // 34. Expressive Voice Dubbing (Chatterbox / F5-TTS / CosyVoice 2 OR Gemini TTS)
+  app.post('/api/media/dub-voice', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const text = String(b.text || '').trim();
+    if (!text) return res.status(400).json({ error: 'text is required.' });
+    const rawEmotion = String(b.emotion || 'executive');
+    const emotion = (['executive', 'enthusiastic', 'calm', 'urgent'].includes(rawEmotion) ? rawEmotion : 'executive') as
+      | 'executive'
+      | 'enthusiastic'
+      | 'calm'
+      | 'urgent';
+    try {
+      const out = await synthesizeExpressiveDubbing({
+        text,
+        emotion,
+        voice: b.voice ? String(b.voice) : undefined,
+        referenceVoiceNote: b.referenceVoiceNote ? String(b.referenceVoiceNote) : undefined,
+      });
+      await db.insert(mediaAssets).values({
+        id: `med-${crypto.randomBytes(6).toString('hex')}`,
+        workspaceId,
+        title: `Dub (${emotion}): ${text.slice(0, 48)}`,
+        mediaType: 'audio_tts',
+        provider: out.provider,
+        model: out.model,
+        prompt: text.slice(0, 300),
+        mimeType: out.mimeType,
+      });
+      return res.json(out);
+    } catch (err) {
+      return res.status(502).json({ error: err instanceof Error ? err.message : 'Voice dubbing failed.' });
+    }
+  });
+
+  // 35. Persistent Agent Episodic & Semantic Memory (Mem0 / Letta)
+  app.get('/api/agents/memories', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const agentId = req.query.agentId ? String(req.query.agentId).trim() : undefined;
+    const rows = await listAgentMemories(workspaceId, agentId);
+    return res.json({ memories: rows });
+  });
+
+  app.post('/api/agents/memories', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      const memory = await createAgentMemory({
+        workspaceId,
+        agentId: b.agentId ? String(b.agentId) : null,
+        memoryType: (['episodic', 'semantic', 'procedural', 'preference'].includes(String(b.memoryType))
+          ? String(b.memoryType)
+          : 'semantic') as 'episodic' | 'semantic' | 'procedural' | 'preference',
+        topic: b.topic ? String(b.topic) : 'general',
+        content: String(b.content || ''),
+        salienceScore: b.salienceScore !== undefined ? Number(b.salienceScore) : 0.85,
+      });
+      await helpers.writeAudit(workspaceId, req, 'agent_memory.created', 'agent_memory', memory.id, `Saved ${memory.memoryType} memory (${memory.topic}).`);
+      return res.status(201).json({ memory });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Failed saving agent memory.' });
+    }
+  });
+
+  app.post('/api/agents/memories/recall', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const query = String(b.query || '').trim();
+    if (!query) return res.status(400).json({ error: 'query is required.' });
+    const memories = await recallRelevantMemories({
+      workspaceId,
+      query,
+      agentId: b.agentId ? String(b.agentId) : undefined,
+      limit: Number(b.limit || 6),
+    });
+    return res.json({ memories });
+  });
+
+  app.delete('/api/agents/memories/:id', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    await db.delete(agentMemories).where(and(eq(agentMemories.id, String(req.params.id)), eq(agentMemories.workspaceId, workspaceId)));
+    return res.json({ ok: true });
+  });
+
+  // 36. A2A Multi-Agent Swarm & Reflection Engine
+  app.get('/api/agents/swarm', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const runs = await db.select().from(swarmRuns).where(eq(swarmRuns.workspaceId, workspaceId)).orderBy(desc(swarmRuns.createdAt)).limit(20);
+    return res.json({ swarmRuns: runs });
+  });
+
+  app.post('/api/agents/swarm', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const objective = String(b.objective || '').trim();
+    if (!objective) return res.status(400).json({ error: 'objective is required.' });
+    try {
+      const result = await runMultiAgentSwarm({
+        workspaceId,
+        objective,
+        maxSpecialists: Number(b.maxSpecialists || 3),
+        saveMemory: b.saveMemory !== false,
+      });
+      await helpers.writeAudit(workspaceId, req, 'agent_swarm.executed', 'swarm_run', result.id, `Executed A2A swarm (${result.specialistSteps.length} specialists) for "${objective.slice(0, 60)}".`);
+      return res.json(result);
+    } catch (err) {
+      return res.status(502).json({ error: err instanceof Error ? err.message : 'Multi-agent swarm run failed.' });
+    }
+  });
+
+  // 37. GraphRAG Hybrid Multi-Hop Retrieval
+  app.post('/api/knowledge/graph-rag', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const query = String(b.query || '').trim();
+    if (!query) return res.status(400).json({ error: 'query is required.' });
+    try {
+      const result = await runGraphRagQuery({ workspaceId, query });
+      return res.json(result);
+    } catch (err) {
+      return res.status(502).json({ error: err instanceof Error ? err.message : 'GraphRAG query failed.' });
+    }
+  });
+
+  // 38. Safe Read-Only Natural-Language-to-SQL Business Analyst
+  app.post('/api/analytics/nl2sql', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const question = String(b.question || '').trim();
+    if (!question) return res.status(400).json({ error: 'question is required.' });
+    try {
+      const result = await runNaturalLanguageToSql({ workspaceId, question });
+      await helpers.writeAudit(workspaceId, req, 'analytics.nl2sql', 'analytics', 'nl2sql', `Read-only SQL query (${result.rowCount} rows) on ${result.referencedTables.join(', ')}.`);
+      return res.json(result);
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'NL2SQL execution failed.' });
+    }
+  });
+
+  // 39. Real-Time LLM & Guardrail Observability Metrics
+  app.get('/api/observability/metrics', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      const metrics = await getWorkspaceObservabilityMetrics(workspaceId);
+      return res.json(metrics);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Observability query failed.' });
+    }
+  });
+
+  // 40. Automated Red-Team Adversarial Security Stress Test
+  app.post('/api/guardrails/red-team', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const report = runDeterministicRedTeamSuite();
+    await helpers.writeAudit(workspaceId, req, 'guardrails.red_team', 'guardrails', workspaceId, `Executed adversarial suite: ${report.passedProbes}/${report.totalProbes} probes passed.`);
+    return res.json(report);
+  });
+
+  // 41. Open A2A Protocol Agent Card Descriptor
+  app.get('/api/a2a/agent-card', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000');
+    const card = await getWorkspaceA2aCard(workspaceId, process.env.APP_URL?.trim() || `${proto}://${host}`);
+    return res.json(card);
+  });
+
+  // 42. Multi-Agent Executive Council Chambers Debate
+  app.post('/api/agents/council-debate', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const initiative = String(b.initiative || '').trim();
+    if (!initiative) return res.status(400).json({ error: 'initiative is required.' });
+    try {
+      const result = await runExecutiveCouncilDebate({
+        workspaceId,
+        initiative,
+        budgetUsd: b.budgetUsd !== undefined ? Number(b.budgetUsd) : undefined,
+        recordDecision: b.recordDecision !== false,
+      });
+      await helpers.writeAudit(
+        workspaceId,
+        req,
+        'council.debated',
+        'council',
+        result.recordedDecisionId || workspaceId,
+        `Council debate on "${initiative.slice(0, 60)}" resolved ${result.consensus.resolution} (${result.consensus.overallScore}/100).`,
+      );
+      return res.json(result);
+    } catch (err) {
+      return res.status(502).json({ error: err instanceof Error ? err.message : 'Council debate failed.' });
+    }
+  });
+
+  // 43. DPO Alignment & Preference Pair Curation
+  app.post('/api/training/dpo/curate', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const prompt = String(b.prompt || '').trim();
+    const chosen = String(b.chosen || '').trim();
+    const rejected = String(b.rejected || '').trim();
+    if (!prompt || !chosen || !rejected) {
+      return res.status(400).json({ error: 'prompt, chosen, and rejected are all required.' });
+    }
+    try {
+      const result = await curateDpoPreferencePair({
+        workspaceId,
+        domain: String(b.domain || 'general').trim(),
+        prompt,
+        chosen,
+        rejected,
+        rationale: String(b.rationale || 'Human executive preference alignment.').trim(),
+        source: String(b.source || 'executive_feedback').trim(),
+        departmentId: b.departmentId ? String(b.departmentId) : undefined,
+        agentId: b.agentId ? String(b.agentId) : undefined,
+      });
+      await helpers.writeAudit(
+        workspaceId,
+        req,
+        'training.dpo_curated',
+        'training_example',
+        result.id,
+        `Curated DPO alignment pair for domain ${result.pair.domain}.`,
+      );
+      return res.status(201).json(result);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to curate DPO pair.' });
+    }
+  });
+
+  // 44. DPO Preference Dataset Export (Axolotl JSONL + Alignment Metrics)
+  app.get('/api/training/dpo/export', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      const result = await exportDpoDataset(workspaceId);
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to export DPO dataset.' });
+    }
+  });
+
+  // 45. Frontier Financial IRR & Capital Hurdle Rate Modeling
+  app.post('/api/analytics/financial-model', async (req: AuthReq, res: Response) => {
+    const b = req.body as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      const result = await runFinancialIrrModeling({
+        workspaceId,
+        initialOutlay: b.initialOutlay !== undefined ? Number(b.initialOutlay) : undefined,
+        cashflows: Array.isArray(b.cashflows) ? b.cashflows.map(Number) : undefined,
+        discountRate: b.discountRate !== undefined ? Number(b.discountRate) : undefined,
+      });
+      await helpers.writeAudit(
+        workspaceId,
+        req,
+        'analytics.financial_model',
+        'analytics',
+        workspaceId,
+        `Financial IRR model: Outlay $${result.initialOutlay}, IRR ${result.irrPercentage ?? 'N/A'}%, NPV $${result.npv} (${result.verdict}).`,
+      );
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Financial model failed.' });
+    }
+  });
+
+  // 46. Secret-free server capability & modality configuration status
+  app.get('/api/system/config-status', async (_req: AuthReq, res: Response) => {
+    const status = await sharedAppCache.getOrLoad(
+      'system:config-status',
+      () => Promise.resolve(getSafeConfigDiagnostics()),
+      15_000,
+    );
+    return res.json(status);
+  });
+
+  // 47. PostgreSQL + pgvector health & table row counts
+  app.get('/api/system/database-health', async (_req: AuthReq, res: Response) => {
+    try {
+      const [health, stats] = await Promise.all([
+        checkDatabaseHealth(),
+        getDatabaseTableStats().catch(() => ({ tableCount: 0, tables: [] })),
+      ]);
+      return res.status(health.ok ? 200 : 503).json({
+        ...health,
+        tableCount: stats.tableCount,
+        tables: stats.tables,
+      });
+    } catch (err) {
+      return res.status(503).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Database health check failed.',
+      });
+    }
+  });
+
+  // 48. AI Provider Circuit Breaker snapshots & manual reset
+  app.get('/api/ai/circuit-breakers', async (_req: AuthReq, res: Response) => {
+    return res.json({
+      breakers: sharedAiModelManager.getAllSnapshots(),
+    });
+  });
+
+  app.post('/api/ai/circuit-breakers/:providerId/reset', requirePermission('agents:manage'), async (req: AuthReq, res: Response) => {
+    const providerId = String(req.params.providerId || '').trim();
+    const workspaceId = String((req.body as Record<string, unknown>)?.workspaceId || req.query.workspaceId || '').trim();
+    if (!providerId) {
+      return res.status(400).json({ error: 'providerId is required.' });
+    }
+    const reset = sharedAiModelManager.reset(providerId);
+    if (workspaceId) {
+      await helpers.writeAudit(
+        workspaceId,
+        req,
+        'ai.circuit_breaker_reset',
+        'ai_provider',
+        providerId,
+        reset ? `Reset circuit breaker for provider ${providerId}.` : `Attempted reset for untracked provider ${providerId}.`,
+      );
+    }
+    return res.json({ ok: true, reset, snapshot: sharedAiModelManager.getSnapshot(providerId) });
+  });
+
+  // 49. Token count & model cost estimator
+  app.post('/api/ai/estimate-cost', async (req: AuthReq, res: Response) => {
+    try {
+      const b = req.body as Record<string, unknown>;
+      const model = assertNonEmptyString(b.model, 'model', { maxLen: 160 });
+      const promptText = optionalString(b.promptText, 'promptText', { maxLen: 200_000 }) ?? '';
+      const estimatedInputTokens =
+        b.inputTokens !== undefined
+          ? assertFiniteNumber(b.inputTokens, 'inputTokens', { min: 0, max: 10_000_000 })
+          : estimateTokenCount(promptText);
+      const estimatedOutputTokens =
+        b.outputTokens !== undefined
+          ? assertFiniteNumber(b.outputTokens, 'outputTokens', { min: 0, max: 10_000_000 })
+          : Math.max(128, Math.round(estimatedInputTokens * 0.5));
+      const estimate = estimateModelCost(model, estimatedInputTokens, estimatedOutputTokens);
+      return res.json(estimate);
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 400;
+      return res.status(status).json({ error: err instanceof Error ? err.message : 'Invalid cost estimation request.' });
+    }
+  });
+
+  // 50. Probe configured open-source AI server endpoints
+  app.post('/api/integrations/probe-endpoints', async (req: AuthReq, res: Response) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (workspaceId && !(await requireWs(req, res, workspaceId))) return;
+    const results = await probeOpenSourceEndpoints();
+    return res.json({
+      probedAt: new Date().toISOString(),
+      endpoints: results,
+      summary: {
+        total: results.length,
+        configured: results.filter((r) => r.configured).length,
+        reachable: results.filter((r) => r.reachable).length,
+      },
+    });
+  });
+
+  // 51. Customer cohort retention matrix backed by PostgreSQL clients & invoices
+  app.get('/api/analytics/cohorts', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const maxPeriodsRaw = Number(req.query.maxPeriods ?? 6);
+    const maxPeriods = Number.isFinite(maxPeriodsRaw) ? Math.max(2, Math.min(24, Math.floor(maxPeriodsRaw))) : 6;
+    try {
+      const data = await sharedAppCache.getOrLoad(
+        `analytics:cohorts:${workspaceId}:${maxPeriods}`,
+        () => getWorkspaceCohortRetention(workspaceId, maxPeriods),
+        20_000,
+      );
+      return res.json(data);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to compute cohort retention.' });
+    }
+  });
+
+  // 52. Unified cross-department executive digest
+  app.get('/api/analytics/executive-digest', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    try {
+      const digest = await sharedAppCache.getOrLoad(
+        `analytics:digest:${workspaceId}`,
+        () => getWorkspaceExecutiveDigest(workspaceId),
+        10_000,
+      );
+      return res.json(digest);
+    } catch (err) {
+      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to build executive digest.' });
+    }
+  });
+
+  // 53. Caller's resolved RBAC role & permissions inside the workspace
+  app.get('/api/rbac/permissions', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!workspaceId) {
+      return res.status(400).json({ error: 'workspaceId is required.' });
+    }
+    const access = await resolveWorkspaceAccess(workspaceId, req.user);
+    if (!access) {
+      return res.status(403).json({ error: 'Forbidden: workspace access denied.' });
+    }
+    return res.json(access);
+  });
 }
+
 

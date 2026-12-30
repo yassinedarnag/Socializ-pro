@@ -24,5 +24,6 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
-export const db = drizzle(pool, { schema });
+export const pgPool = createPool();
+export const db = drizzle(pgPool, { schema });
+

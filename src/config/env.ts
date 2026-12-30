@@ -1,0 +1,156 @@
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+export type ModalityCapabilityKey =
+  | 'gemini'
+  | 'ollama'
+  | 'openai_compat'
+  | 'whisper'
+  | 'tts'
+  | 'image_gen'
+  | 'image_edit'
+  | 'video_gen'
+  | 'music_gen'
+  | 'three_d_gen'
+  | 'nllb_translate'
+  | 'webhook_signing';
+
+export interface ModalityCapabilityStatus {
+  key: ModalityCapabilityKey;
+  label: string;
+  envVar: string;
+  configured: boolean;
+  openSource: boolean;
+}
+
+export interface ServerConfig {
+  port: number;
+  nodeEnv: string;
+  isProduction: boolean;
+  logLevel: LogLevel;
+  appUrl: string | null;
+  jsonBodyLimit: string;
+  sessionTtlMs: number;
+  rateLimitWindowMs: number;
+  schedulerIntervalMs: number;
+  shutdownTimeoutMs: number;
+  db: {
+    host: string | null;
+    user: string | null;
+    database: string | null;
+    hasPassword: boolean;
+    maxPoolSize: number;
+    connectionTimeoutMs: number;
+  };
+  capabilities: Record<ModalityCapabilityKey, boolean>;
+}
+
+const SAFE_ENV_NAME_RE = /^[A-Z][A-Z0-9_]{1,64}$/;
+const VALID_LOG_LEVELS = new Set<LogLevel>(['debug', 'info', 'warn', 'error']);
+
+const CAPABILITY_DEFS: ReadonlyArray<{
+  key: ModalityCapabilityKey;
+  label: string;
+  envVar: string;
+  openSource: boolean;
+}> = [
+  { key: 'gemini', label: 'Gemini Managed API', envVar: 'GEMINI_API_KEY', openSource: false },
+  { key: 'ollama', label: 'Ollama Local LLM & Embeddings', envVar: 'OLLAMA_BASE_URL', openSource: true },
+  { key: 'openai_compat', label: 'OpenAI-Compatible Gateway (vLLM/Groq/Together)', envVar: 'OPENAI_COMPAT_API_KEY', openSource: true },
+  { key: 'whisper', label: 'Whisper Speech-to-Text', envVar: 'WHISPER_BASE_URL', openSource: true },
+  { key: 'tts', label: 'Open-Source TTS (Kokoro/LocalAI)', envVar: 'TTS_BASE_URL', openSource: true },
+  { key: 'image_gen', label: 'Image Generation (FLUX/SDXL)', envVar: 'IMAGE_GEN_BASE_URL', openSource: true },
+  { key: 'image_edit', label: 'Image Edit / Upscale / Cutout', envVar: 'IMAGE_EDIT_BASE_URL', openSource: true },
+  { key: 'video_gen', label: 'Video Generation (Wan 2.1/LTX-Video)', envVar: 'VIDEO_GEN_BASE_URL', openSource: true },
+  { key: 'music_gen', label: 'Music Generation (ACE-Step/MusicGen)', envVar: 'MUSIC_GEN_BASE_URL', openSource: true },
+  { key: 'three_d_gen', label: '3D Asset Generation (Hunyuan3D/TRELLIS)', envVar: 'THREE_D_GEN_BASE_URL', openSource: true },
+  { key: 'nllb_translate', label: 'Batch Translation (NLLB-200/LibreTranslate)', envVar: 'NLLB_BASE_URL', openSource: true },
+  { key: 'webhook_signing', label: 'HMAC Webhook Signing Secret', envVar: 'WEBHOOK_SIGNING_SECRET', openSource: true },
+];
+
+export function isValidEnvVarName(name: string): boolean {
+  return SAFE_ENV_NAME_RE.test(name.trim());
+}
+
+/**
+ * Safely reads an environment variable by validated uppercase identifier.
+ * Never logs or returns secrets for client exposure.
+ */
+export function getEnvSecret(envVarName: string, env: NodeJS.ProcessEnv = process.env): string {
+  const trimmed = envVarName.trim();
+  if (!isValidEnvVarName(trimmed)) return '';
+  return (env[trimmed] ?? '').trim();
+}
+
+export function getModalityCapabilityList(env: NodeJS.ProcessEnv = process.env): ModalityCapabilityStatus[] {
+  return CAPABILITY_DEFS.map((def) => ({
+    ...def,
+    configured: Boolean(getEnvSecret(def.envVar, env)),
+  }));
+}
+
+export function parsePositiveInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < min) return fallback;
+  return Math.min(parsed, max);
+}
+
+export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const nodeEnv = (env.NODE_ENV || 'development').trim();
+  const isProduction = nodeEnv === 'production';
+  const rawLevel = (env.LOG_LEVEL || (isProduction ? 'info' : 'debug')).trim().toLowerCase() as LogLevel;
+  const logLevel: LogLevel = VALID_LOG_LEVELS.has(rawLevel) ? rawLevel : 'info';
+
+  const capList = getModalityCapabilityList(env);
+  const capabilities = capList.reduce(
+    (acc, item) => {
+      acc[item.key] = item.configured;
+      return acc;
+    },
+    {} as Record<ModalityCapabilityKey, boolean>,
+  );
+
+  return {
+    port: parsePositiveInt(env.PORT, 3000, 1, 65535),
+    nodeEnv,
+    isProduction,
+    logLevel,
+    appUrl: env.APP_URL?.trim() || null,
+    jsonBodyLimit: '16mb',
+    sessionTtlMs: parsePositiveInt(env.SESSION_TTL_HOURS, 24, 1, 720) * 60 * 60 * 1000,
+    rateLimitWindowMs: 60_000,
+    schedulerIntervalMs: parsePositiveInt(env.SCHEDULER_INTERVAL_SEC, 60, 15, 3600) * 1000,
+    shutdownTimeoutMs: 10_000,
+    db: {
+      host: env.SQL_HOST?.trim() || null,
+      user: env.SQL_USER?.trim() || null,
+      database: env.SQL_DB_NAME?.trim() || null,
+      hasPassword: Boolean(env.SQL_PASSWORD),
+      maxPoolSize: parsePositiveInt(env.SQL_POOL_MAX, 10, 1, 50),
+      connectionTimeoutMs: parsePositiveInt(env.SQL_CONNECT_TIMEOUT_MS, 15_000, 1000, 60_000),
+    },
+    capabilities,
+  };
+}
+
+/**
+ * Returns a secret-free diagnostic snapshot safe to return over authenticated APIs.
+ */
+export function getSafeConfigDiagnostics(env: NodeJS.ProcessEnv = process.env) {
+  const cfg = loadServerConfig(env);
+  const modalities = getModalityCapabilityList(env);
+  const configuredCount = modalities.filter((m) => m.configured).length;
+  const openSourceConfiguredCount = modalities.filter((m) => m.openSource && m.configured).length;
+  return {
+    nodeEnv: cfg.nodeEnv,
+    databaseConfigured: Boolean(cfg.db.host && cfg.db.user && cfg.db.database && cfg.db.hasPassword),
+    appUrlConfigured: Boolean(cfg.appUrl),
+    logLevel: cfg.logLevel,
+    modalities,
+    summary: {
+      totalCapabilities: modalities.length,
+      configuredCount,
+      openSourceConfiguredCount,
+    },
+  };
+}

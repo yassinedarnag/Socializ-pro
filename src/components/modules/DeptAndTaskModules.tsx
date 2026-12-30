@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { Plus, Play, LayoutGrid, List, RotateCw, Trash2, Upload, Sparkles, Ban, ShieldCheck, Download, Copy } from 'lucide-react';
+import {
+  Plus, Play, LayoutGrid, List, RotateCw, Trash2, Upload, Sparkles, Ban,
+  ShieldCheck, Download, Copy, Image as ImageIcon, Volume2, Box
+} from 'lucide-react';
 import type { DepartmentRecord, TaskRecord } from '../../types/bos.ts';
 import { formatCurrency } from '../../utils/bosMetrics.ts';
 import { buildCsv } from '../../utils/importExport.ts';
@@ -368,6 +371,15 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
   const [goal, setGoal] = useState('');
   const [breaking, setBreaking] = useState(false);
   const [batchRunning, setBatchRunning] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState<'image' | 'tts' | '3d' | null>(null);
+  const [taskMediaResult, setTaskMediaResult] = useState<{
+    type: 'image' | 'tts' | '3d';
+    url?: string;
+    audioBase64?: string;
+    audioMime?: string;
+    spec3d?: Record<string, unknown>;
+    summary: string;
+  } | null>(null);
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
@@ -861,6 +873,137 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
                 ))}
               </div>
             )}
+
+            <div className="rounded-xl border border-slate-800 bg-[#070b15] p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase text-purple-400 flex items-center gap-1.5">
+                  <Sparkles className="h-3 w-3" /> Attached Multimodal Deliverables
+                </span>
+                <span className="text-[10px] text-slate-500 font-mono">Image · Audio TTS · 3D Spec</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(mediaBusy)}
+                  onClick={async () => {
+                    setMediaBusy('image');
+                    try {
+                      const res = await apiCall('/api/media/generate-image', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          workspaceId: data.activeWorkspaceId,
+                          prompt: `High-fidelity professional deliverable visual asset for: ${selectedTask.title}`,
+                        }),
+                      });
+                      setTaskMediaResult({
+                        type: 'image',
+                        url: res.contentUrl,
+                        summary: `Generated visual via ${res.provider} (${res.model})`,
+                      });
+                      notify('AI Image Deliverable generated & attached.', 'success');
+                      await onRefresh();
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : 'Image generation failed', 'error');
+                    } finally {
+                      setMediaBusy(null);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <ImageIcon className="h-3 w-3 text-sky-400" />
+                  {mediaBusy === 'image' ? 'Generating Image...' : '+ Visual Asset'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(mediaBusy)}
+                  onClick={async () => {
+                    setMediaBusy('tts');
+                    try {
+                      const res = await apiCall('/api/media/tts', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          workspaceId: data.activeWorkspaceId,
+                          text: `Task ${selectedTask.taskCode}: ${selectedTask.title}. Priority ${selectedTask.priority}. ${selectedTask.output?.slice(0, 400) || selectedTask.description || ''}`,
+                        }),
+                      });
+                      setTaskMediaResult({
+                        type: 'tts',
+                        audioBase64: res.base64Audio,
+                        audioMime: res.mimeType,
+                        summary: `Spoken briefing narrated via ${res.provider} (${res.model})`,
+                      });
+                      notify('Spoken Audio Briefing synthesized.', 'success');
+                      await onRefresh();
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : 'TTS synthesis failed', 'error');
+                    } finally {
+                      setMediaBusy(null);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Volume2 className="h-3 w-3 text-emerald-400" />
+                  {mediaBusy === 'tts' ? 'Synthesizing...' : '+ Spoken Audio'}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(mediaBusy)}
+                  onClick={async () => {
+                    setMediaBusy('3d');
+                    try {
+                      const res = await apiCall('/api/media/generate-3d', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          workspaceId: data.activeWorkspaceId,
+                          prompt: selectedTask.title,
+                          category: 'prototype',
+                        }),
+                      });
+                      setTaskMediaResult({
+                        type: '3d',
+                        spec3d: res.spec,
+                        summary: `3D GLTF Spec: ${res.model} (${res.provider})`,
+                      });
+                      notify('3D Spatial Prototype specification generated.', 'success');
+                      await onRefresh();
+                    } catch (err) {
+                      notify(err instanceof Error ? err.message : '3D spec generation failed', 'error');
+                    } finally {
+                      setMediaBusy(null);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Box className="h-3 w-3 text-purple-400" />
+                  {mediaBusy === '3d' ? 'Generating 3D Spec...' : '+ 3D Spec'}
+                </button>
+              </div>
+
+              {taskMediaResult && (
+                <div className="p-3 rounded-lg bg-slate-900 border border-purple-500/30 text-xs space-y-2">
+                  <div className="font-semibold text-purple-300">{taskMediaResult.summary}</div>
+                  {taskMediaResult.type === 'image' && taskMediaResult.url && (
+                    <img src={taskMediaResult.url} alt="Task Deliverable" className="rounded-lg max-h-48 border border-slate-700 object-cover" />
+                  )}
+                  {taskMediaResult.type === 'tts' && taskMediaResult.audioBase64 && (
+                    <audio
+                      controls
+                      autoPlay
+                      src={`data:${taskMediaResult.audioMime || 'audio/wav'};base64,${taskMediaResult.audioBase64}`}
+                      className="w-full h-8"
+                    />
+                  )}
+                  {taskMediaResult.type === '3d' && taskMediaResult.spec3d && (
+                    <pre className="p-2 rounded bg-slate-950 font-mono text-[10px] text-purple-300 overflow-x-auto max-h-32">
+                      {JSON.stringify(taskMediaResult.spec3d, null, 2)}
+                    </pre>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-between pt-3 border-t border-slate-800">
               <div className="flex gap-3">
                 <button

@@ -1,0 +1,550 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Calendar as CalendarIcon,
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Edit3,
+  List,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  buildMonthCalendarGrid,
+  computePostStatusSummary,
+} from '../../utils/customerWorkspaceEngine.ts';
+import { buildCsv } from '../../utils/importExport.ts';
+import { scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
+
+export interface CustomerPost {
+  id: string;
+  platform: string;
+  handle: string;
+  caption: string;
+  hashtags: string;
+  status: string;
+  scheduledFor: string;
+  publishMode: string;
+  createdAt: string;
+}
+
+interface CalendarWorkspaceProps {
+  workspaceId: string;
+  brandName: string;
+  posts: CustomerPost[];
+  apiCall: (url: string, init?: RequestInit) => Promise<any>;
+  notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
+  onRefresh: () => Promise<void>;
+  onCopy: (text: string) => Promise<void>;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const PLATFORMS = ['Instagram', 'TikTok', 'LinkedIn', 'Facebook', 'YouTube', 'X'];
+
+export function CalendarWorkspace({
+  workspaceId,
+  brandName,
+  posts,
+  apiCall,
+  notify,
+  onRefresh,
+  onCopy,
+}: CalendarWorkspaceProps) {
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [filter, setFilter] = useState<'all' | 'draft' | 'scheduled' | 'published'>('all');
+  const [platformFilter, setPlatformFilter] = useState<string>('all');
+  const [busy, setBusy] = useState(false);
+
+  const now = new Date();
+  const [monthCursor, setMonthCursor] = useState({ year: now.getUTCFullYear(), month: now.getUTCMonth() });
+  const [editing, setEditing] = useState<CustomerPost | null>(null);
+  const [editCaption, setEditCaption] = useState('');
+  const [editHashtags, setEditHashtags] = useState('');
+  const [editPlatform, setEditPlatform] = useState('Instagram');
+  const [editDate, setEditDate] = useState('');
+  const [editStatus, setEditStatus] = useState('draft');
+
+  const summary = useMemo(() => computePostStatusSummary(posts), [posts]);
+
+  const filteredPosts = useMemo(
+    () =>
+      posts.filter(
+        (p) =>
+          (filter === 'all' || p.status === filter) &&
+          (platformFilter === 'all' || p.platform === platformFilter),
+      ),
+    [filter, platformFilter, posts],
+  );
+
+  const grid = useMemo(
+    () => buildMonthCalendarGrid(monthCursor.year, monthCursor.month, filteredPosts),
+    [filteredPosts, monthCursor],
+  );
+
+  const visibleMonthPostCount = useMemo(
+    () => grid.cells.reduce((acc, cell) => acc + (cell.inCurrentMonth ? cell.posts.length : 0), 0),
+    [grid.cells],
+  );
+
+  const jumpTarget = useMemo(() => {
+    if (visibleMonthPostCount > 0) return null;
+    const dated = filteredPosts
+      .map((p) => (p.scheduledFor || '').slice(0, 7))
+      .filter((ym) => /^\d{4}-\d{2}$/.test(ym))
+      .sort();
+    if (dated.length === 0) return null;
+    const curYm = `${monthCursor.year}-${String(monthCursor.month + 1).padStart(2, '0')}`;
+    const targetYm = dated.find((ym) => ym > curYm) ?? dated[0];
+    if (!targetYm || targetYm === curYm) return null;
+    const [y, m] = targetYm.split('-').map(Number);
+    const count = dated.filter((ym) => ym === targetYm).length;
+    const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', {
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    return { year: y, month: m - 1, count, label };
+  }, [filteredPosts, monthCursor, visibleMonthPostCount]);
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(Date.UTC(monthCursor.year, monthCursor.month + delta, 1));
+    setMonthCursor({ year: next.getUTCFullYear(), month: next.getUTCMonth() });
+  };
+
+  const openEditor = (p: CustomerPost) => {
+    setEditing(p);
+    setEditCaption(p.caption);
+    setEditHashtags(p.hashtags || '');
+    setEditPlatform(p.platform);
+    setEditDate((p.scheduledFor || '').slice(0, 10));
+    setEditStatus(p.status);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing || !editCaption.trim()) return;
+    setBusy(true);
+    try {
+      await apiCall(`/api/customer/posts/${editing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          workspaceId,
+          platform: editPlatform,
+          caption: editCaption.trim(),
+          hashtags: editHashtags.trim(),
+          scheduledFor: editDate,
+          status: editStatus,
+        }),
+      });
+      setEditing(null);
+      notify('Post updated.', 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not update post.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuickStatus = async (postId: string, status: string) => {
+    try {
+      await apiCall(`/api/customer/posts/${postId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ workspaceId, status }),
+      });
+      notify(`Post marked as ${status}.`, 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not update post.', 'error');
+    }
+  };
+
+  const handleDelete = async (postId: string) => {
+    setBusy(true);
+    try {
+      await apiCall(`/api/customer/posts/${postId}?workspaceId=${encodeURIComponent(workspaceId)}`, {
+        method: 'DELETE',
+      });
+      if (editing?.id === postId) setEditing(null);
+      notify('Post removed.', 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not remove post.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBulkApprove = async () => {
+    if (summary.draft === 0) return;
+    setBusy(true);
+    try {
+      const res = await apiCall('/api/customer/posts/bulk-approve', {
+        method: 'POST',
+        body: JSON.stringify({ workspaceId }),
+      });
+      notify(`Approved ${res.approvedCount ?? 0} draft(s) to scheduled.`, 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Bulk approve failed.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csv = buildCsv(
+      ['scheduledFor', 'platform', 'handle', 'status', 'caption', 'hashtags', 'publishMode'],
+      filteredPosts.map((p) => [p.scheduledFor, p.platform, p.handle, p.status, p.caption, p.hashtags, p.publishMode]),
+    );
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(brandName || 'brand').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-calendar.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify('Calendar CSV downloaded.', 'success');
+  };
+
+  const cardCls = 'rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90';
+  const inputCls =
+    'w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500';
+  const btnSecondaryCls =
+    'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer disabled:opacity-50';
+  const btnPrimaryCls =
+    'inline-flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50';
+
+  const statusTone = (st: string) =>
+    st === 'scheduled'
+      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+      : st === 'published'
+        ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30'
+        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+
+  const liveScore = editing ? scoreConversionCopy(editCaption, editPlatform) : null;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight">Content Calendar</h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {summary.total} total · {summary.draft} drafts · {summary.scheduled} scheduled · {summary.published} published. Posts stay in manual draft mode until social OAuth is connected.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {summary.draft > 0 && (
+            <button type="button" disabled={busy} onClick={() => void handleBulkApprove()} className={btnPrimaryCls}>
+              <CheckCheck className="h-3.5 w-3.5" />
+              Approve All Drafts ({summary.draft})
+            </button>
+          )}
+          <button type="button" onClick={handleExportCsv} className={btnSecondaryCls}>
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      {/* Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
+            {(['all', 'draft', 'scheduled', 'published'] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setFilter(st)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize cursor-pointer ${
+                  filter === st ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label="Filter by platform"
+            value={platformFilter}
+            onChange={(e) => setPlatformFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs"
+          >
+            <option value="all">All channels</option>
+            {PLATFORMS.map((pl) => (
+              <option key={pl} value={pl}>
+                {pl}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="inline-flex items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => setViewMode('grid')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
+              viewMode === 'grid' ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <CalendarIcon className="h-3.5 w-3.5" />
+            Month Grid
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
+              viewMode === 'list' ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            List
+          </button>
+        </div>
+      </div>
+
+      {/* MONTH GRID VIEW */}
+      {viewMode === 'grid' ? (
+        <div className="space-y-4">
+          <div className={`${cardCls} overflow-hidden`}>
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+              <button type="button" onClick={() => shiftMonth(-1)} aria-label="Previous month" className={btnSecondaryCls}>
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <h2 className="font-display text-sm sm:text-base font-bold">{grid.label}</h2>
+                {jumpTarget && (
+                  <button
+                    type="button"
+                    onClick={() => setMonthCursor({ year: jumpTarget.year, month: jumpTarget.month })}
+                    className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                  >
+                    {jumpTarget.count} post{jumpTarget.count === 1 ? '' : 's'} in {jumpTarget.label} →
+                  </button>
+                )}
+              </div>
+              <button type="button" onClick={() => shiftMonth(1)} aria-label="Next month" className={btnSecondaryCls}>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <div className="min-w-[680px]">
+                <div className="grid grid-cols-7 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60">
+                  {WEEKDAYS.map((d) => (
+                    <div key={d} className="py-2 px-2 text-center text-[11px] font-semibold text-slate-500">
+                      {d}
+                    </div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 divide-x divide-y divide-slate-200 dark:divide-slate-800">
+                  {grid.cells.map((cell) => (
+                    <div
+                      key={cell.dateKey}
+                      className={`min-h-[104px] p-1.5 space-y-1 ${
+                        cell.inCurrentMonth ? 'bg-white dark:bg-slate-900/60' : 'bg-slate-50/70 dark:bg-slate-950/40 text-slate-400'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between px-1">
+                        <span
+                          className={`text-[11px] font-mono tabular-nums ${
+                            cell.isToday
+                              ? 'px-1.5 py-0.5 rounded-md bg-orange-500 text-white font-bold'
+                              : cell.inCurrentMonth
+                                ? 'text-slate-600 dark:text-slate-300'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          {cell.dayNumber}
+                        </span>
+                      </div>
+                      {cell.posts.slice(0, 3).map((post) => (
+                        <button
+                          key={post.id}
+                          type="button"
+                          onClick={() => openEditor(post as CustomerPost)}
+                          className={`w-full text-left rounded-md border px-1.5 py-1 text-[10px] leading-tight truncate cursor-pointer hover:opacity-85 ${statusTone(post.status)}`}
+                        >
+                          <span className="font-semibold">{post.platform.slice(0, 2)}:</span> {post.caption}
+                        </button>
+                      ))}
+                      {cell.posts.length > 3 && (
+                        <div className="text-[10px] text-slate-500 px-1">+{cell.posts.length - 3} more</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {grid.unscheduledPosts.length > 0 && (
+            <div className={`${cardCls} p-4 space-y-2`}>
+              <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Unscheduled drafts ({grid.unscheduledPosts.length}) — click to assign a publish date
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {grid.unscheduledPosts.map((post) => (
+                  <button
+                    key={post.id}
+                    type="button"
+                    onClick={() => openEditor(post as CustomerPost)}
+                    className={`text-left rounded-lg border p-2.5 text-xs hover:border-orange-500 cursor-pointer ${statusTone(post.status)}`}
+                  >
+                    <div className="font-semibold">{post.platform} · {post.status}</div>
+                    <div className="line-clamp-2 mt-1 opacity-90">{post.caption}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* LIST VIEW */
+        <div className={`${cardCls} overflow-x-auto`}>
+          {filteredPosts.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              No posts match this filter yet.
+            </div>
+          ) : (
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                <tr>
+                  <th className="py-3 px-4 font-medium">Date</th>
+                  <th className="py-3 px-4 font-medium">Channel</th>
+                  <th className="py-3 px-4 font-medium">Caption</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-4 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {filteredPosts.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="py-3 px-4 font-mono text-xs tabular-nums whitespace-nowrap">{p.scheduledFor || '—'}</td>
+                    <td className="py-3 px-4 whitespace-nowrap">{p.platform}</td>
+                    <td className="py-3 px-4 max-w-md">
+                      <div className="line-clamp-2 text-slate-800 dark:text-slate-200">{p.caption}</div>
+                    </td>
+                    <td className="py-3 px-4 capitalize text-xs whitespace-nowrap">{p.status}</td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        {p.status !== 'scheduled' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickStatus(p.id, 'scheduled')}
+                            className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        <button type="button" onClick={() => openEditor(p)} aria-label="Edit post" className="p-1 text-slate-500 hover:text-orange-500 cursor-pointer">
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={() => void onCopy(`${p.caption}\n\n${p.hashtags}`)} aria-label="Copy caption" className="p-1 text-slate-500 hover:text-orange-500 cursor-pointer">
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={() => void handleDelete(p.id)} aria-label="Delete post" className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* INLINE EDIT & PREVIEW MODAL */}
+      {editing && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1322] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="font-display text-base font-bold">Edit Post &amp; Preview</h3>
+              <button type="button" onClick={() => setEditing(null)} aria-label="Close editor" className="p-1 text-slate-400 hover:text-white cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Channel</label>
+                  <select value={editPlatform} onChange={(e) => setEditPlatform(e.target.value)} className={inputCls}>
+                    {PLATFORMS.map((pl) => (
+                      <option key={pl} value={pl}>
+                        {pl}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Schedule date</label>
+                  <input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-500 mb-1">Status</label>
+                  <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)} className={inputCls}>
+                    <option value="draft">Draft</option>
+                    <option value="pending_review">Pending review</option>
+                    <option value="scheduled">Scheduled</option>
+                    <option value="published">Published (manual)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-slate-500">Caption</label>
+                  {liveScore && (
+                    <span className="font-mono text-xs tabular-nums text-slate-500">
+                      Conversion score: <strong className={liveScore.score >= 70 ? 'text-emerald-500' : 'text-amber-500'}>{liveScore.score}/100</strong>
+                    </span>
+                  )}
+                </div>
+                <textarea rows={5} required value={editCaption} onChange={(e) => setEditCaption(e.target.value)} className={inputCls} />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Hashtags</label>
+                <input value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} className={inputCls} placeholder="#growth #marketing" />
+              </div>
+
+              {/* Live post card preview */}
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 text-xs space-y-1.5">
+                <div className="flex items-center justify-between text-slate-500">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">{editing.handle || `@${brandName}`}</span>
+                  <span>{editPlatform} preview</span>
+                </div>
+                <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-300">{editCaption}</p>
+                {editHashtags && <p className="text-sky-600 dark:text-sky-400">{editHashtags}</p>}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDelete(editing.id)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Post
+                </button>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => void onCopy(`${editCaption}\n\n${editHashtags}`)} className={btnSecondaryCls}>
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy
+                  </button>
+                  <button type="submit" disabled={busy} className={btnPrimaryCls}>
+                    {busy ? 'Saving…' : 'Save Changes'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

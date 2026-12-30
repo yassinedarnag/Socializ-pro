@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { and, count, eq, gt, lt, ne, or } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { localAuthAccounts, localAuthSessions, users } from '../db/schema.ts';
-import { ensureUserWorkspace } from '../db/seed.ts';
+import { localAuthAccounts, localAuthSessions, users, workspaces } from '../db/schema.ts';
+import { ensureUserWorkspace, seedWorkspaceIfNeeded } from '../db/seed.ts';
 import {
   createOpaqueSessionToken,
   hashPassword,
@@ -303,6 +303,108 @@ export async function registerPublicAuthRoutes(
     } catch (error) {
       console.error('POST /api/auth/setup error:', error);
       res.status(500).json({ error: 'Failed to create owner account.' });
+    }
+  });
+
+  // Public customer self-signup (always assigns 'customer' role, never owner/admin)
+  app.post('/api/auth/register', applyRateLimit('auth_register', 8), async (req: Request, res: Response) => {
+    try {
+      const email = normalizeIdentifier(typeof req.body?.email === 'string' ? req.body.email : '');
+      const rawUsername = typeof req.body?.username === 'string' ? req.body.username : '';
+      const username = normalizeIdentifier(rawUsername || email.split('@')[0] || '');
+      const displayName = typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 80)
+        : username;
+      const businessName = typeof req.body?.businessName === 'string' && req.body.businessName.trim()
+        ? req.body.businessName.trim().slice(0, 80)
+        : `${displayName} Brand`;
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+      if (!isValidEmailFormat(email)) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+      if (!isValidUsernameFormat(username)) {
+        res.status(400).json({ error: 'Username must be 3-40 characters (letters, numbers, ., _, -).' });
+        return;
+      }
+      if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+        res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` });
+        return;
+      }
+
+      const [existing] = await db
+        .select({ id: localAuthAccounts.id })
+        .from(localAuthAccounts)
+        .where(or(eq(localAuthAccounts.email, email), eq(localAuthAccounts.username, username)))
+        .limit(1);
+
+      if (existing) {
+        res.status(409).json({ error: 'An account with this email or username already exists.' });
+        return;
+      }
+
+      const uid = `cust-${crypto.createHash('sha1').update(email).digest('hex').slice(0, 16)}`;
+      const passwordHash = hashPassword(password);
+
+      await db
+        .insert(users)
+        .values({
+          uid,
+          email,
+          displayName,
+          role: 'customer',
+        })
+        .onConflictDoNothing();
+
+      const [account] = await db
+        .insert(localAuthAccounts)
+        .values({
+          id: `acc-${crypto.randomBytes(8).toString('hex')}`,
+          uid,
+          email,
+          username,
+          displayName,
+          role: 'customer',
+          passwordHash,
+          isActive: true,
+        })
+        .returning();
+
+      const wsId = `ws-${crypto.createHash('sha1').update(`${uid}:${businessName}`).digest('hex').slice(0, 12)}`;
+      const slug = businessName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'brand';
+      await db
+        .insert(workspaces)
+        .values({
+          id: wsId,
+          ownerUid: uid,
+          name: businessName,
+          slug,
+          type: 'customer_workspace',
+          industry: 'Digital Marketing',
+          plan: 'starter',
+          monthlyFee: 0,
+          currency: 'USD',
+          timezone: 'UTC',
+          status: 'active',
+        })
+        .onConflictDoNothing();
+
+      await seedWorkspaceIfNeeded(wsId, uid, email, displayName, businessName, 'customer_workspace');
+      const { ensureWorkspaceSubscription, ensureCustomerBrandKit } = await import('../services/saasPlatformService.ts');
+      await ensureWorkspaceSubscription(wsId, 'starter', 'trialing');
+      await ensureCustomerBrandKit(wsId, businessName);
+
+      const session = await createLocalSession(account.uid);
+      res.status(201).json({
+        token: session.token,
+        expiresAt: session.expiresAt,
+        workspaceId: wsId,
+        user: toPublicUser(account),
+      });
+    } catch (error) {
+      console.error('POST /api/auth/register error:', error);
+      res.status(500).json({ error: 'Unable to create customer account right now.' });
     }
   });
 
