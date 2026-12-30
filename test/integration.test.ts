@@ -73,6 +73,8 @@ async function call(method: string, path: string, opts: { token?: string; body?:
 let strangerAccount: ReturnType<typeof register> | undefined;
 const stranger = () => (strangerAccount ??= register('stranger'));
 
+let earlyAccount: Awaited<ReturnType<typeof register>>;
+
 async function register(name: string) {
   const r = await call('POST', '/api/auth/register', {
     body: { email: `${name}-${run}@example.com`, username: `${name}-${run}`, displayName: name, businessName: `${name} Shop`, password: 'correct horse 9' },
@@ -151,7 +153,7 @@ after(async () => {
 });
 
 test('an owner can still be created after customers sign up, but only with the token', { skip }, async () => {
-  await register('early');
+  earlyAccount = await register('early');
   const cfg = await call('GET', '/api/auth/config');
   assert.equal(cfg.body.ownerSetupAvailable, true);
   assert.equal(cfg.body.ownerSetupTokenRequired, true);
@@ -532,4 +534,176 @@ test('health and radar: daily check, opportunity, action and its real result', {
   assert.equal((await mine('GET', '/api/customer/health')).status, 200);
   await new Promise((r) => setTimeout(r, 1500));
   assert.equal((await snapshots(u.ws)).length, 0);
+});
+
+test('team: invite, join, write, review, approve, leave; and staying signed in', { skip }, async () => {
+  const owner = earlyAccount;
+  const other = await stranger();
+  const ws = owner.ws;
+  await pool.query(`UPDATE workspace_subscriptions SET plan_id = 'plan-growth' WHERE workspace_id = $1`, [ws]);
+  const as = (token: string) => (method: string, path: string, body?: object) =>
+    call(method, body ? path : `${path}${path.includes('?') ? '&' : '?'}workspaceId=${ws}`, { token, body: body && { workspaceId: ws, ...body } });
+  const boss = as(owner.token);
+  const mail = (name: string) => `${name}-${run}@example.com`;
+  const invite = async (name: string, role: string, by = boss) => {
+    const r = await by('POST', '/api/customer/team', { email: mail(name).toUpperCase(), displayName: name, role });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body as { memberId: string; inviteToken: string };
+  };
+  const join = (token: string, name: string) => call('POST', '/api/auth/invitation/register', { body: { token, displayName: name, password: 'correct horse 9' } });
+
+  // Knowing the invited email is not enough: only the link lets someone in.
+  const eva = await invite('eva', 'editor');
+  const info = await call('POST', '/api/auth/invitation', { body: { token: eva.inviteToken } });
+  assert.deepEqual([info.body.email, info.body.role, info.body.hasAccount], [mail('eva'), 'editor', false]);
+  assert.equal((await call('POST', '/api/auth/invitation', { body: { token: 'wrong' } })).status, 404);
+  const wrongPerson = await call('POST', '/api/customer/invitations/accept', { token: other.token, body: { token: eva.inviteToken } });
+  assert.equal(wrongPerson.status, 403);
+  const sameEmail = await pool.query(`UPDATE local_auth_accounts SET email = $1 WHERE uid = $2 RETURNING uid`, [mail('eva'), other.uid]);
+  assert.equal(sameEmail.rowCount, 1);
+  assert.equal((await as(other.token)('GET', '/api/customer/overview')).status, 403, 'a matching email gives no access');
+  await pool.query(`UPDATE local_auth_accounts SET email = $1 WHERE uid = $2`, [mail('stranger'), other.uid]);
+
+  // A replaced link stops working, an expired one too, and a used one cannot be used twice.
+  const fresh = (await boss('POST', `/api/customer/team/${eva.memberId}/invite-link`, {})).body.inviteToken;
+  assert.equal((await join(eva.inviteToken, 'Eva')).status, 404);
+  await pool.query(`UPDATE workspace_members SET invite_expires_at = now() - interval '1 minute' WHERE id = $1`, [eva.memberId]);
+  assert.equal((await join(fresh, 'Eva')).status, 404);
+  const evaLink = (await boss('POST', `/api/customer/team/${eva.memberId}/invite-link`, {})).body.inviteToken;
+  const joined = await Promise.all([join(evaLink, 'Eva'), join(evaLink, 'Eva')]);
+  // The loser is told the link was used or that the account exists, depending on timing.
+  assert.equal(joined.filter((r) => r.status === 201).length, 1);
+  assert.ok(joined.some((r) => [404, 409].includes(r.status)));
+  assert.equal((await join(evaLink, 'Eva')).status, 404);
+  const evaToken = joined.find((r) => r.status === 201)!.body.token as string;
+  const editor = as(evaToken);
+
+  // She sees this workspace and no other, and did not get one of her own.
+  const boot = (await call('GET', '/api/bootstrap', { token: evaToken })).body;
+  assert.deepEqual(boot.workspaces.map((w: any) => w.id), [ws]);
+  assert.deepEqual(Object.keys(boot).sort(), ['activeWorkspaceId', 'user', 'workspaces']);
+  assert.equal((await editor('GET', '/api/customer/overview')).body.role, 'editor');
+  assert.equal((await call('GET', `/api/customer/overview?workspaceId=${other.ws}`, { token: evaToken })).status, 403);
+
+  // An existing account joins by signing in with the invited email, and keeps its own workspace.
+  const max = await invite('stranger', 'manager');
+  assert.equal((await call('POST', '/api/auth/invitation', { body: { token: max.inviteToken } })).body.hasAccount, true);
+  assert.equal((await join(max.inviteToken, 'Fake')).status, 409, 'cannot take over an existing account');
+  assert.equal((await call('POST', '/api/customer/invitations/accept', { token: other.token, body: { token: max.inviteToken } })).status, 200);
+  const manager = as(other.token);
+  assert.deepEqual((await call('GET', '/api/bootstrap', { token: other.token })).body.workspaces.map((w: any) => w.id), [other.ws, ws]);
+
+  // The editor writes and sends for review, but no road leads to publishing.
+  const post = (await editor('POST', '/api/customer/posts/quick-create', { platform: 'LinkedIn', topic: 'Spring offer' })).body.post;
+  const patch = (who: typeof boss, body: object) => who('PATCH', `/api/customer/posts/${post.id}`, body);
+  for (const [method, path, body] of [
+    ['PATCH', `/api/customer/posts/${post.id}`, { status: 'scheduled' }],
+    ['PATCH', `/api/customer/posts/${post.id}`, { status: 'published' }],
+    ['POST', '/api/customer/posts/bulk-approve', {}],
+    ['POST', `/api/customer/posts/${post.id}/publish`, {}],
+    ['POST', '/api/customer/approval-link', {}],
+    ['POST', `/api/customer/posts/${post.id}/comments`, { body: 'no', requestChanges: true }],
+    ['PUT', '/api/customer/brand-kit', { businessName: 'x' }],
+    ['POST', '/api/customer/leads', { name: 'x' }],
+    ['POST', '/api/customer/transactions', { amountUsd: 5, occurredOn: '2026-01-01' }],
+    ['POST', '/api/customer/linkedin/start', {}],
+    ['POST', '/api/customer/team', { email: mail('friend'), role: 'viewer' }],
+    ['POST', '/api/customer/upgrade-plan', { planSlug: 'growth' }],
+  ] as const) {
+    assert.equal((await editor(method, path, body)).status, 403, `${method} ${path}`);
+  }
+  assert.equal((await patch(editor, { status: 'pending_review' })).status, 200);
+
+  // The manager sends it back with a comment, the editor fixes it, the manager approves.
+  assert.equal((await manager('POST', `/api/customer/posts/${post.id}/comments`, { body: 'Shorter, please', requestChanges: true })).status, 201);
+  assert.equal((await pool.query('SELECT status FROM posts WHERE id = $1', [post.id])).rows[0].status, 'draft');
+  await editor('POST', `/api/customer/posts/${post.id}/comments`, { body: 'Done' });
+  const talk = (await manager('GET', `/api/customer/posts/${post.id}/comments`)).body.comments;
+  assert.deepEqual(talk.map((c: any) => [c.authorName, c.body]), [['stranger', 'Shorter, please'], ['Eva', 'Done']]);
+  assert.equal((await patch(manager, { status: 'scheduled', scheduledFor: '2099-01-01' })).status, 200);
+
+  // After approval, saving without a change keeps it. Changing the text or the date takes it back.
+  const saved = (await patch(editor, { status: 'scheduled', scheduledFor: '2099-01-01' })).body.post;
+  assert.ok(saved.status === 'scheduled' && saved.approvedAt);
+  assert.equal((await editor('DELETE', `/api/customer/posts/${post.id}`)).status, 404);
+  const moved = (await patch(editor, { status: 'scheduled', scheduledFor: '2026-01-01' })).body.post;
+  assert.deepEqual([moved.status, moved.approvedAt], ['pending_review', null]);
+
+  // Managers do not run the team. Admins do, except for other admins and billing.
+  assert.equal((await manager('DELETE', `/api/customer/team/${eva.memberId}`)).status, 403);
+  assert.equal((await boss('PATCH', `/api/customer/team/${max.memberId}`, { role: 'admin' })).status, 200);
+  assert.equal((await manager('POST', '/api/customer/team', { email: mail('zed'), role: 'admin' })).status, 403);
+  assert.equal((await manager('PATCH', `/api/customer/team/${eva.memberId}`, { role: 'admin' })).status, 403);
+  assert.equal((await manager('PATCH', `/api/customer/team/${max.memberId}`, { role: 'viewer' })).status, 403);
+  assert.equal((await manager('POST', '/api/customer/upgrade-plan', { planSlug: 'scale' })).status, 403);
+  assert.equal((await boss('PATCH', `/api/customer/team/${eva.memberId}`, { role: 'owner' })).status, 400);
+  assert.equal((await call('DELETE', `/api/customer/team/${eva.memberId}?workspaceId=${other.ws}`, { token: other.token })).status, 404);
+
+  // Seats: 5 on this plan, 3 used. Two people inviting at once cannot share the last one.
+  await invite('vic', 'viewer', manager);
+  const race = await Promise.all(['wes', 'xia'].map((n) => boss('POST', '/api/customer/team', { email: mail(n), role: 'viewer' })));
+  assert.deepEqual(race.map((r) => r.status).sort(), [201, 402]);
+  assert.equal((await boss('POST', '/api/customer/upgrade-plan', { planSlug: 'starter' })).status, 409, 'team is too big for Starter');
+
+  const team = (await editor('GET', '/api/customer/team')).body;
+  assert.deepEqual([team.seats.used, team.members.length, team.owner.isYou], [5, 4, false]);
+  assert.ok(!JSON.stringify(team).toLowerCase().includes('hash'));
+  const log = (await boss('GET', '/api/customer/activity')).body.activity;
+  assert.ok(log.some((a: any) => a.actorName === 'Eva' && a.details.includes('joined as editor')));
+  assert.ok(log.some((a: any) => a.actorName === 'stranger' && a.details.includes('It is now approved')));
+
+  // Removed: access and live updates end at once, although she is still signed in.
+  const stream = await fetch(`${BASE}/api/events/stream?workspaceId=${ws}`, { headers: { Authorization: `Bearer ${evaToken}` } });
+  assert.equal(stream.status, 200);
+  assert.equal((await boss('DELETE', `/api/customer/team/${eva.memberId}`)).status, 200);
+  assert.match(await stream.text(), /left the team/); // resolves only because the server ended the stream
+  assert.equal((await editor('GET', '/api/customer/overview')).status, 403);
+
+  // Staying signed in: a protected cookie, usable for nothing but restoring the session.
+  const login = await fetch(`${BASE}/api/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: mail('early'), password: 'correct horse 9' }) });
+  const setCookie = login.headers.get('set-cookie')!;
+  for (const part of ['HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/api/auth']) assert.ok(setCookie.includes(part), part);
+  const cookie = { Cookie: setCookie.split(';')[0] };
+  const restored = await call('POST', '/api/auth/restore', { headers: cookie });
+  assert.equal(restored.body.user.email, mail('early'));
+  assert.equal((await call('GET', `/api/customer/overview?workspaceId=${ws}`, { headers: cookie })).status, 401);
+  assert.deepEqual((await call('POST', '/api/auth/restore')).body, { user: null });
+  await call('POST', '/api/auth/logout', { headers: cookie });
+  assert.deepEqual((await call('POST', '/api/auth/restore', { headers: cookie })).body, { user: null });
+});
+
+test('usage: real counts, history, fitting plan and a planned cancellation', { skip }, async () => {
+  const u = earlyAccount;
+  const get = async () => (await call('GET', `/api/customer/usage?workspaceId=${u.ws}`, { token: u.token })).body;
+  const before = await get();
+  assert.equal(before.fit, null, 'no finished month yet');
+
+  // Ten at once must count as ten.
+  await Promise.all(Array.from({ length: 10 }, (_, i) => call('POST', '/api/customer/posts/quick-create', { token: u.token, body: { workspaceId: u.ws, platform: 'X', caption: `Post ${i}` } })));
+  assert.equal((await get()).posts.used, before.posts.used + 10);
+
+  const now = new Date();
+  const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+  await pool.query(`INSERT INTO workspace_usage_monthly (id, workspace_id, period_ym, posts_created, ai_credits_used, ai_cost_usd) VALUES ($1, $2, $3, 100, 40, 9.99)`, [`use-${run}`, u.ws, last]);
+  await pool.query(`UPDATE workspace_usage_monthly SET ai_credits_used = 1000000 WHERE workspace_id = $1 AND period_ym <> $2`, [u.ws, last]);
+
+  // Stripe reports that the customer cancelled for the end of the period.
+  const end = Math.floor(Date.now() / 1000) + 10 * 86_400;
+  stripeSubs.set('sub_cancel', {
+    id: 'sub_cancel', status: 'active', customer: 'cus_c', cancel_at_period_end: true, cancel_at: null,
+    metadata: { workspaceId: u.ws, planId: 'plan-growth', billingCycle: 'monthly' },
+    items: { data: [{ id: 'si_c', current_period_start: end - 30 * 86_400, current_period_end: end, price: { product: 'prod_1' } }] },
+  });
+  assert.equal((await stripeEvent('customer.subscription.updated', { id: 'sub_cancel' })).status, 200);
+  const usage = await get();
+  assert.deepEqual([usage.fit.planName, usage.fit.posts, usage.fit.aiCredits], ['Growth', 100, 40]);
+  assert.equal(usage.months.length, 2);
+  assert.ok(usage.notices.some((n: any) => n.text.includes(`ends on ${new Date(end * 1000).toISOString().slice(0, 10)}`)));
+  assert.ok(usage.notices.some((n: any) => n.text.includes('AI credits')));
+  assert.ok(!JSON.stringify(usage).includes('9.99'), 'our own AI cost is not shown to customers');
+
+  // Changing their mind clears it.
+  stripeSubs.get('sub_cancel').cancel_at_period_end = false;
+  await stripeEvent('customer.subscription.updated', { id: 'sub_cancel' });
+  assert.ok(!(await get()).notices.some((n: any) => n.text.includes('cancelled')));
 });

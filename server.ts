@@ -114,6 +114,9 @@ import {
   registerSaasRoutes,
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
+import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerAccountRoutes } from './src/routes/accountRoutes.ts';
+import { listCustomerWorkspaces } from './src/services/teamService.ts';
 import { registerGrowthRoutes } from './src/routes/growthRoutes.ts';
 import type { RouteHelpers } from './src/routes/workspaceGuards.ts';
 import { startHealthMonitor, stopHealthMonitor } from './src/services/businessHealthService.ts';
@@ -369,6 +372,21 @@ async function startServer() {
       const role = req.user!.role || 'customer';
 
       const dbUser = await getOrCreateUser(uid, email, displayName, role);
+      if (!isPlatformStaffRole(role)) {
+        // The customer portal loads its own data. The rest of this payload is for the company tools.
+        const mine = await listCustomerWorkspaces(uid, email, displayName);
+        const active = mine.find((w) => w.id === req.query.workspaceId) ?? mine[0];
+        if (!active) {
+          res.status(404).json({ error: 'No workspace found for this user.' });
+          return;
+        }
+        res.json({
+          user: { uid, email: dbUser.email, displayName: dbUser.displayName, role: 'customer' },
+          workspaces: mine.map(({ id, name }) => ({ id, name })),
+          activeWorkspaceId: active.id,
+        });
+        return;
+      }
       const userWorkspaces = await ensureUserWorkspace(uid, email, displayName, role);
 
       const requestedWsId = typeof req.query.workspaceId === 'string' ? req.query.workspaceId : '';
@@ -4139,16 +4157,11 @@ Return ONLY raw JSON with no markdown fences.`,
 
   // SaaS Owner Console + Separate Customer Growth Studio APIs
   const customerHelpers: RouteHelpers = {
-    verifyWorkspaceAccess: async (req, workspaceId) => {
-      if (!req.user?.uid) return false;
-      const ws = await verifyWorkspaceAccess(workspaceId, req.user.uid);
-      return Boolean(ws);
-    },
     writeAudit: async (workspaceId, req, action, entityType, entityId, details) => {
       await writeAudit(
         workspaceId,
         req.user?.uid || 'system',
-        req.user?.email || 'Owner',
+        req.user?.name || req.user?.email || 'Owner',
         action,
         entityType,
         entityId,
@@ -4158,6 +4171,7 @@ Return ONLY raw JSON with no markdown fences.`,
   };
   registerSaasRoutes(app, customerHelpers);
   registerGrowthRoutes(app, customerHelpers);
+  registerAccountRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {

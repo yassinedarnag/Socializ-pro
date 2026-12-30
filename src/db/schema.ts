@@ -896,7 +896,9 @@ export const webhookDeliveries = pgTable('webhook_deliveries', {
 });
 
 // 33. Team RBAC & Enterprise IAM
-export const workspaceMembers = pgTable('workspace_members', {
+export const workspaceMembers = pgTable(
+  'workspace_members',
+  {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id')
     .references(() => workspaces.id, { onDelete: 'cascade' })
@@ -909,9 +911,13 @@ export const workspaceMembers = pgTable('workspace_members', {
   status: text('status').notNull().default('invited'), // invited | active | suspended
   mfaRequired: boolean('mfa_required').notNull().default(false),
   invitedByUid: text('invited_by_uid'),
+  inviteTokenHash: text('invite_token_hash'), // SHA-256 of the key in the invitation link, until accepted
+  inviteExpiresAt: timestamp('invite_expires_at'),
   lastActiveAt: timestamp('last_active_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+  },
+  (t) => [uniqueIndex('workspace_members_invite').on(t.inviteTokenHash)],
+);
 
 // 34. Fine-Tuning, LoRA Adapter & Model Promotion Registry
 export const trainingJobs = pgTable('training_jobs', {
@@ -1078,12 +1084,15 @@ export const workspaceSubscriptions = pgTable('workspace_subscriptions', {
   currentPeriodEnd: timestamp('current_period_end').notNull(),
   stripeCustomerId: text('stripe_customer_id'),
   stripeSubscriptionId: text('stripe_subscription_id'),
+  cancelsOn: timestamp('cancels_on'), // set when the customer cancelled but the paid time is not over
   notes: text('notes').notNull().default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 // 43. Workspace Monthly Usage & AI Cost Ledger (tracks margin per customer)
-export const workspaceUsageMonthly = pgTable('workspace_usage_monthly', {
+export const workspaceUsageMonthly = pgTable(
+  'workspace_usage_monthly',
+  {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id')
     .references(() => workspaces.id, { onDelete: 'cascade' })
@@ -1097,7 +1106,9 @@ export const workspaceUsageMonthly = pgTable('workspace_usage_monthly', {
   videosGenerated: integer('videos_generated').notNull().default(0),
   leadsCaptured: integer('leads_captured').notNull().default(0),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+  },
+  (t) => [uniqueIndex('workspace_usage_monthly_unique').on(t.workspaceId, t.periodYm)],
+);
 
 // 44. Customer Brand Kit & 3-Minute Guided Onboarding Profile
 export const customerBrandKits = pgTable('customer_brand_kits', {
@@ -1280,3 +1291,22 @@ export const healthLimits = pgTable('health_limits', {
   postGapDays: integer('post_gap_days').notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
+
+// 54. Team discussion on a post.
+export const postComments = pgTable(
+  'post_comments',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    postId: text('post_id')
+      .references(() => posts.id, { onDelete: 'cascade' })
+      .notNull(),
+    authorUid: text('author_uid').notNull(),
+    authorName: text('author_name').notNull(),
+    body: text('body').notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('post_comments_post').on(t.postId, t.createdAt)],
+);

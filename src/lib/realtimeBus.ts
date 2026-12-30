@@ -11,6 +11,7 @@ export interface WorkspaceRealtimeEvent {
 type Subscriber = {
   id: string;
   workspaceId: string;
+  uid: string;
   res: Response;
   heartbeat: ReturnType<typeof setInterval>;
 };
@@ -24,7 +25,7 @@ function removeSubscriber(id: string): void {
   subscribers.delete(id);
 }
 
-export function registerSseClient(id: string, workspaceId: string, res: Response) {
+export function registerSseClient(id: string, workspaceId: string, uid: string, res: Response) {
   removeSubscriber(id);
   const heartbeat = setInterval(() => {
     try {
@@ -35,7 +36,7 @@ export function registerSseClient(id: string, workspaceId: string, res: Response
   }, 25000);
   heartbeat.unref?.();
 
-  subscribers.set(id, { id, workspaceId, res, heartbeat });
+  subscribers.set(id, { id, workspaceId, uid, res, heartbeat });
 
   return () => {
     removeSubscriber(id);
@@ -55,6 +56,15 @@ export function broadcastWorkspaceEvent(event: Omit<WorkspaceRealtimeEvent, 'tim
     } catch {
       removeSubscriber(id);
     }
+  }
+}
+
+/** Ends live updates for someone who was removed from a workspace. */
+export function disconnectUser(workspaceId: string, uid: string): void {
+  for (const [id, sub] of Array.from(subscribers.entries())) {
+    if (sub.workspaceId !== workspaceId || sub.uid !== uid) continue;
+    sub.res.end();
+    removeSubscriber(id);
   }
 }
 

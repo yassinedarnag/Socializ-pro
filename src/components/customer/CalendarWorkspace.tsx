@@ -15,6 +15,8 @@ import {
   buildMonthCalendarGrid,
   computePostStatusSummary,
 } from '../../utils/customerWorkspaceEngine.ts';
+import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
+import { PostDiscussion } from './PostDiscussion.tsx';
 import { buildCsv } from '../../utils/importExport.ts';
 import { scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
 
@@ -38,6 +40,7 @@ interface CalendarWorkspaceProps {
   brandName: string;
   posts: CustomerPost[];
   canPublishToLinkedIn: boolean;
+  role: CustomerRole;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onRefresh: () => Promise<void>;
@@ -52,11 +55,16 @@ export function CalendarWorkspace({
   brandName,
   posts,
   canPublishToLinkedIn,
+  role,
   apiCall,
   notify,
   onRefresh,
   onCopy,
 }: CalendarWorkspaceProps) {
+  const mayWrite = roleCan(role, 'content');
+  const mayApprove = roleCan(role, 'approve');
+  /** Writers may remove their drafts, but not something that was approved or published. */
+  const mayDelete = (status: string) => mayApprove || (mayWrite && ['draft', 'pending_review'].includes(status));
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [filter, setFilter] = useState<'all' | 'draft' | 'scheduled' | 'published'>('all');
   const [platformFilter, setPlatformFilter] = useState<string>('all');
@@ -258,7 +266,7 @@ export function CalendarWorkspace({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {summary.draft > 0 && (
+          {mayApprove && summary.draft > 0 && (
             <button type="button" disabled={busy} onClick={() => void handleBulkApprove()} className={btnPrimaryCls}>
               <CheckCheck className="h-3.5 w-3.5" />
               Approve All Drafts ({summary.draft})
@@ -459,7 +467,7 @@ export function CalendarWorkspace({
                             View post
                           </a>
                         )}
-                        {canPublishToLinkedIn && p.platform === 'LinkedIn' && p.approvedAt && ['scheduled', 'failed'].includes(p.status) && (
+                        {mayApprove && canPublishToLinkedIn && p.platform === 'LinkedIn' && p.approvedAt && ['scheduled', 'failed'].includes(p.status) && (
                           <button
                             type="button"
                             disabled={busy}
@@ -469,7 +477,16 @@ export function CalendarWorkspace({
                             {p.status === 'failed' ? 'Try again' : 'Publish now'}
                           </button>
                         )}
-                        {(['draft', 'pending_review'].includes(p.status) || (p.status === 'scheduled' && !p.approvedAt)) && (
+                        {!mayApprove && mayWrite && p.status === 'draft' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickStatus(p.id, 'pending_review')}
+                            className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Send for review
+                          </button>
+                        )}
+                        {mayApprove && (['draft', 'pending_review'].includes(p.status) || (p.status === 'scheduled' && !p.approvedAt)) && (
                           <button
                             type="button"
                             onClick={() => void handleQuickStatus(p.id, 'scheduled')}
@@ -484,9 +501,11 @@ export function CalendarWorkspace({
                         <button type="button" onClick={() => void onCopy(`${p.caption}\n\n${p.hashtags}`)} aria-label="Copy caption" className="p-1 text-slate-500 hover:text-orange-500 cursor-pointer">
                           <Copy className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" onClick={() => void handleDelete(p.id)} aria-label="Delete post" className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {mayDelete(p.status) && (
+                          <button type="button" onClick={() => void handleDelete(p.id)} aria-label="Delete post" className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -500,7 +519,7 @@ export function CalendarWorkspace({
       {/* INLINE EDIT & PREVIEW MODAL */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1322] shadow-2xl overflow-hidden">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1322] shadow-2xl">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h3 className="font-display text-base font-bold">Edit Post &amp; Preview</h3>
               <button type="button" onClick={() => setEditing(null)} aria-label="Close editor" className="p-1 text-slate-400 hover:text-white cursor-pointer">
@@ -508,6 +527,7 @@ export function CalendarWorkspace({
               </button>
             </div>
             <form onSubmit={handleSaveEdit} className="p-5 space-y-4">
+              <fieldset disabled={!mayWrite} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs text-slate-500 mb-1">Channel</label>
@@ -528,8 +548,8 @@ export function CalendarWorkspace({
                   <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)} className={inputCls}>
                     <option value="draft">Draft</option>
                     <option value="pending_review">Pending review</option>
-                    <option value="scheduled">Approved &amp; scheduled</option>
-                    <option value="published">Published by me</option>
+                    {(mayApprove || editing.status === 'scheduled') && <option value="scheduled">Approved &amp; scheduled</option>}
+                    {(mayApprove || editing.status === 'published') && <option value="published">Published by me</option>}
                     {['failed', 'publishing'].includes(editStatus) && <option value={editStatus}>{editStatus}</option>}
                   </select>
                 </div>
@@ -552,6 +572,11 @@ export function CalendarWorkspace({
                 <input value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} className={inputCls} placeholder="#growth #marketing" />
               </div>
 
+              {!mayApprove && mayWrite && editing.approvedAt && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">This post is approved. If you change it, it goes back for review.</p>
+              )}
+              </fieldset>
+
               {/* Live post card preview */}
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 text-xs space-y-1.5">
                 <div className="flex items-center justify-between text-slate-500">
@@ -565,9 +590,9 @@ export function CalendarWorkspace({
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !mayDelete(editing.status)}
                   onClick={() => void handleDelete(editing.id)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-500 hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-500 hover:underline cursor-pointer disabled:invisible"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Delete Post
@@ -577,11 +602,25 @@ export function CalendarWorkspace({
                     <Copy className="h-3.5 w-3.5" />
                     Copy
                   </button>
-                  <button type="submit" disabled={busy} className={btnPrimaryCls}>
-                    {busy ? 'Saving…' : 'Save Changes'}
-                  </button>
+                  {mayWrite && (
+                    <button type="submit" disabled={busy} className={btnPrimaryCls}>
+                      {busy ? 'Saving…' : 'Save Changes'}
+                    </button>
+                  )}
                 </div>
               </div>
+              <PostDiscussion
+                workspaceId={workspaceId}
+                postId={editing.id}
+                canComment={mayWrite}
+                canRequestChanges={mayApprove && ['draft', 'pending_review', 'scheduled', 'failed'].includes(editing.status)}
+                apiCall={apiCall}
+                notify={notify}
+                onSentBack={() => {
+                  setEditing(null);
+                  void onRefresh();
+                }}
+              />
             </form>
           </div>
         </div>

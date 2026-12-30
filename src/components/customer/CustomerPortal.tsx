@@ -29,6 +29,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
+import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
+import { UsagePanel } from './UsagePanel.tsx';
 import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
 import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
 import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
@@ -57,6 +59,7 @@ interface PlanRow {
 }
 
 interface CustomerOverview {
+  role: CustomerRole;
   workspace: { id: string; name: string; industry: string; currency: string; type: string };
   subscription: { id: string; status: string; billingCycle: string; currentPeriodEnd: string; plan: PlanRow; canManageBilling: boolean; blockedReason: string | null };
   linkedin: LinkedInStatus;
@@ -157,6 +160,21 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'billing', label: 'Plan & Usage', icon: CreditCard },
 ];
 
+/** What someone needs to change things on a page. Pages without an entry hide their own buttons. */
+const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission>> = {
+  brand: 'settings',
+  studio: 'content',
+  creative: 'content',
+  calendar: 'content',
+  leads: 'leads',
+  roi: 'results',
+  health: 'results',
+  review: 'results',
+};
+
+/** Pages that are only forms: everything on them is switched off without permission. */
+const WRITE_ONLY_TABS: readonly CustomerTab[] = ['brand', 'studio', 'creative'];
+
 const fmtMoney = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(
     Number.isFinite(n) ? n : 0,
@@ -164,6 +182,9 @@ const fmtMoney = (n: number) =>
 
 interface CustomerPortalProps {
   workspaceId: string;
+  /** Every workspace this person belongs to. */
+  workspaces: Array<{ id: string; name: string }>;
+  onSwitchWorkspace: (workspaceId: string) => void;
   user: { displayName: string; email: string; role: string };
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
@@ -176,6 +197,8 @@ interface CustomerPortalProps {
 
 export function CustomerPortal({
   workspaceId,
+  workspaces,
+  onSwitchWorkspace,
   user,
   apiCall,
   notify,
@@ -188,6 +211,8 @@ export function CustomerPortal({
   const [tab, setTab] = useState<CustomerTab>('today');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [overview, setOverview] = useState<CustomerOverview | null>(null);
+  const role: CustomerRole = overview?.role ?? 'viewer';
+  const may = (permission: CustomerPermission) => roleCan(role, permission);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -678,6 +703,15 @@ export function CustomerPortal({
       </nav>
 
       <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        {workspaces.length > 1 && (
+          <select aria-label="Workspace" value={workspaceId} onChange={(e) => onSwitchWorkspace(e.target.value)} className={inputCls}>
+            {workspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        )}
         {overview && (
           <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5">
             <div className="flex justify-between">
@@ -771,10 +805,12 @@ export function CustomerPortal({
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button type="button" onClick={() => setTab('studio')} className={primaryBtnCls}>
-              <Plus className="h-4 w-4" />
-              New Post
-            </button>
+            {may('content') && (
+              <button type="button" onClick={() => setTab('studio')} className={primaryBtnCls}>
+                <Plus className="h-4 w-4" />
+                New Post
+              </button>
+            )}
           </div>
         </header>
 
@@ -793,7 +829,7 @@ export function CustomerPortal({
               </button>
             </div>
           ) : (
-            <>
+            <fieldset disabled={WRITE_ONLY_TABS.includes(tab) && !may(TAB_PERMISSION[tab]!)} className="min-w-0 space-y-6">
               {/* TAB 1: Today's Growth */}
               {tab === 'today' && (
                 <div className="space-y-6">
@@ -1332,6 +1368,12 @@ export function CustomerPortal({
                 />
               )}
 
+              {TAB_PERMISSION[tab] && !may(TAB_PERMISSION[tab]) && (
+                <p role="note" className="rounded-xl border border-slate-300 dark:border-slate-700 p-3 text-sm">
+                  Your role is {role}. You can look at this page, but you cannot make changes here.
+                </p>
+              )}
+
               {overview.subscription.blockedReason && tab !== 'billing' && (
                 <div role="alert" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
                   <span>{overview.subscription.blockedReason}</span>
@@ -1344,18 +1386,15 @@ export function CustomerPortal({
               {/* TAB 4: Content Calendar (Month Grid + Inline Edit + Bulk Approve + CSV) */}
               {tab === 'calendar' && (
                 <div className="space-y-5">
-                  <LinkedInConnection
-                    workspaceId={workspaceId}
-                    linkedin={overview.linkedin}
-                    apiCall={apiCall}
-                    notify={notify}
-                    onRefresh={loadOverview}
-                  />
+                  {may('settings') && (
+                    <LinkedInConnection workspaceId={workspaceId} linkedin={overview.linkedin} apiCall={apiCall} notify={notify} onRefresh={loadOverview} />
+                  )}
                   <CalendarWorkspace
                     workspaceId={workspaceId}
                     brandName={overview.brandKit.businessName || overview.workspace.name}
                     posts={overview.posts}
                     canPublishToLinkedIn={overview.linkedin.connected}
+                    role={role}
                     apiCall={apiCall}
                     notify={notify}
                     onRefresh={loadOverview}
@@ -1412,7 +1451,8 @@ export function CustomerPortal({
               {tab === 'team' && (
                 <TeamWorkspace
                   workspaceId={workspaceId}
-                  planName={overview.subscription.plan.name}
+                  role={role}
+                  liveRefreshTick={liveRefreshTick}
                   apiCall={apiCall}
                   notify={notify}
                   onCopy={copyCaption}
@@ -1429,6 +1469,9 @@ export function CustomerPortal({
                     </p>
                   </div>
 
+                  <UsagePanel workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} />
+
+                  <h2 className="font-display text-base font-semibold">Plans</h2>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {overview.plans.map((plan) => {
                       // A trial is not a purchase, so the trial's own plan can still be bought.
@@ -1454,6 +1497,10 @@ export function CustomerPortal({
                                 <span>AI credits</span>
                                 <span className="font-mono tabular-nums font-semibold">{plan.maxAiCreditsPerMonth.toLocaleString()}</span>
                               </div>
+                              <div className="flex justify-between">
+                                <span>Team seats, with the owner</span>
+                                <span className="font-mono tabular-nums font-semibold">{plan.maxTeamSeats}</span>
+                              </div>
                             </div>
                             <ul className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
                               {plan.features.map((f) => (
@@ -1466,7 +1513,7 @@ export function CustomerPortal({
                           </div>
                           <button
                             type="button"
-                            disabled={isCurrent || busy}
+                            disabled={isCurrent || busy || !may('billing')}
                             onClick={() => void handleSwitchPlan(plan)}
                             className={`mt-5 w-full ${isCurrent ? secondaryBtnCls : primaryBtnCls}`}
                           >
@@ -1478,8 +1525,8 @@ export function CustomerPortal({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                    <span>Payments open in a new tab on Stripe. Your plan changes once the payment is confirmed.</span>
-                    {overview.subscription.canManageBilling && (
+                    <span>{may('billing') ? 'Payments open in a new tab on Stripe. Your plan changes once the payment is confirmed.' : 'Only the workspace owner can change the plan.'}</span>
+                    {may('billing') && overview.subscription.canManageBilling && (
                       <button type="button" disabled={busy} onClick={() => void handleManageBilling()} className={secondaryBtnCls}>
                         Manage card, invoices or cancel
                       </button>
@@ -1487,7 +1534,7 @@ export function CustomerPortal({
                   </div>
                 </div>
               )}
-            </>
+            </fieldset>
           )}
         </main>
       </div>

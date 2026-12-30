@@ -44,7 +44,8 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Pay with a Stripe test card. The plan changes within a few seconds.
 - [ ] Generate a post with AI and check the text is really AI-written (it falls back to a template if AI fails).
 - [ ] Connect LinkedIn, approve the post from the approval link, publish it, open it on LinkedIn, then delete it there.
-- [ ] Cancel from "Manage card, invoices or cancel". New posts are blocked afterwards.
+- [ ] Cancel from "Manage card, invoices or cancel". Plan & Usage shows the end date, and new posts are blocked after it.
+- [ ] Invite a second person as editor and open the link in another browser. They can write, but not approve.
 - [ ] Switch Stripe to live keys, make one real payment with your own card, and refund it.
 
 ## 6. Before taking money
@@ -68,6 +69,6 @@ publish again in week 2 without a reminder.
 ## Known limits
 
 - One server process: rate limits and live updates are kept in memory.
-- Teammates cannot sign in to a shared workspace. Use the approval link.
+- Team invitations are links. The customer sends them; the app sends no email.
 - No password reset by email.
 - Posts publish at 09:00 UTC on their date.

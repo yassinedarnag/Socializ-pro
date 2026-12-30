@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   clients,
@@ -151,7 +151,7 @@ export async function ensureWorkspaceSubscription(workspaceId: string, preferred
   return created;
 }
 
-export async function ensureMonthlyUsage(workspaceId: string, periodYm = currentPeriodYm()) {
+export async function ensureMonthlyUsage(workspaceId: string, periodYm = currentPeriodYm()): Promise<typeof workspaceUsageMonthly.$inferSelect> {
   const [existing] = await db
     .select()
     .from(workspaceUsageMonthly)
@@ -159,15 +159,9 @@ export async function ensureMonthlyUsage(workspaceId: string, periodYm = current
     .limit(1);
   if (existing) return existing;
 
-  const [created] = await db
-    .insert(workspaceUsageMonthly)
-    .values({
-      id: newId('use'),
-      workspaceId,
-      periodYm,
-    })
-    .returning();
-  return created;
+  const [created] = await db.insert(workspaceUsageMonthly).values({ id: newId('use'), workspaceId, periodYm }).onConflictDoNothing().returning();
+  // Another request created it a moment ago.
+  return created ?? ensureMonthlyUsage(workspaceId, periodYm);
 }
 
 export async function recordWorkspaceUsageDelta(
@@ -186,13 +180,13 @@ export async function recordWorkspaceUsageDelta(
   const [updated] = await db
     .update(workspaceUsageMonthly)
     .set({
-      postsCreated: usage.postsCreated + (delta.postsCreated ?? 0),
-      postsScheduled: usage.postsScheduled + (delta.postsScheduled ?? 0),
-      aiCreditsUsed: usage.aiCreditsUsed + (delta.aiCreditsUsed ?? 0),
-      aiCostUsd: Math.round((usage.aiCostUsd + (delta.aiCostUsd ?? 0)) * 10000) / 10000,
-      imagesGenerated: usage.imagesGenerated + (delta.imagesGenerated ?? 0),
-      videosGenerated: usage.videosGenerated + (delta.videosGenerated ?? 0),
-      leadsCaptured: usage.leadsCaptured + (delta.leadsCaptured ?? 0),
+      postsCreated: sql`${workspaceUsageMonthly.postsCreated} + ${delta.postsCreated ?? 0}`,
+      postsScheduled: sql`${workspaceUsageMonthly.postsScheduled} + ${delta.postsScheduled ?? 0}`,
+      aiCreditsUsed: sql`${workspaceUsageMonthly.aiCreditsUsed} + ${delta.aiCreditsUsed ?? 0}`,
+      aiCostUsd: sql`${workspaceUsageMonthly.aiCostUsd} + ${delta.aiCostUsd ?? 0}`,
+      imagesGenerated: sql`${workspaceUsageMonthly.imagesGenerated} + ${delta.imagesGenerated ?? 0}`,
+      videosGenerated: sql`${workspaceUsageMonthly.videosGenerated} + ${delta.videosGenerated ?? 0}`,
+      leadsCaptured: sql`${workspaceUsageMonthly.leadsCaptured} + ${delta.leadsCaptured ?? 0}`,
       updatedAt: new Date(),
     })
     .where(eq(workspaceUsageMonthly.id, usage.id))

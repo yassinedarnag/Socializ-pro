@@ -2,8 +2,11 @@ import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { and, count, eq, gt, lt, ne, or } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { localAuthAccounts, localAuthSessions, users, workspaces } from '../db/schema.ts';
+import { auditLogs, localAuthAccounts, localAuthSessions, users, workspaces } from '../db/schema.ts';
 import { ensureUserWorkspace, seedWorkspaceIfNeeded } from '../db/seed.ts';
+import { broadcastWorkspaceEvent } from './realtimeBus.ts';
+import { HttpError } from '../middleware/security.ts';
+import { findInvite, hasLocalAccount, registerFromInvite } from '../services/teamService.ts';
 import {
   createOpaqueSessionToken,
   hashPassword,
@@ -15,7 +18,10 @@ import {
   verifyPassword,
 } from '../utils/passwordHash.ts';
 
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Customers stay signed in for a week after their last visit. The platform owner signs in daily. */
+const sessionTtlMs = (role: string) => (role === 'customer' ? 7 * DAY_MS : DAY_MS);
+const SESSION_COOKIE = 'mv_session';
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 
@@ -69,13 +75,13 @@ function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(digest(a), digest(b));
 }
 
-export async function createLocalSession(uid: string): Promise<{ token: string; expiresAt: string }> {
+export async function createLocalSession(uid: string, role: string): Promise<{ token: string; expiresAt: string }> {
   // Opportunistic expired-session cleanup
   await db.delete(localAuthSessions).where(lt(localAuthSessions.expiresAt, new Date())).catch(() => {});
 
   const rawToken = createOpaqueSessionToken();
   const tokenHash = hashSessionToken(rawToken);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const expiresAt = new Date(Date.now() + sessionTtlMs(role));
 
   await db.insert(localAuthSessions).values({
     tokenHash,
@@ -84,6 +90,27 @@ export async function createLocalSession(uid: string): Promise<{ token: string; 
   });
 
   return { token: rawToken, expiresAt: expiresAt.toISOString() };
+}
+
+/**
+ * Lets a page reload pick up the session. Page scripts cannot read this cookie, the browser never
+ * sends it with requests from other sites, and only /api/auth uses it: every other route still
+ * needs the Authorization header, so it cannot be used to act on someone's behalf.
+ */
+function setSessionCookie(res: Response, session: { token: string; expiresAt: string }): void {
+  res.cookie(SESSION_COOKIE, session.token, { ...sessionCookieOptions(), expires: new Date(session.expiresAt) });
+}
+
+const sessionCookieOptions = () => ({
+  httpOnly: true,
+  sameSite: 'strict' as const,
+  secure: process.env.NODE_ENV === 'production',
+  path: '/api/auth',
+});
+
+function readSessionCookie(req: Request): string {
+  const pair = (req.headers.cookie || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${SESSION_COOKIE}=`));
+  return pair ? pair.slice(SESSION_COOKIE.length + 1) : '';
 }
 
 export async function verifyLocalSessionToken(rawToken: string): Promise<VerifiedLocalUser | null> {
@@ -150,7 +177,7 @@ export async function authenticateLocalAccount(identifierRaw: string, password: 
     .set({ lastLoginAt: new Date(), updatedAt: new Date() })
     .where(eq(localAuthAccounts.id, account.id));
 
-  const session = await createLocalSession(account.uid);
+  const session = await createLocalSession(account.uid, account.role);
   return {
     token: session.token,
     expiresAt: session.expiresAt,
@@ -234,6 +261,15 @@ export async function upsertLocalOwnerAccount(input: {
   return toPublicUser(account);
 }
 
+function sendAuthError(res: Response, error: unknown, fallback: string): void {
+  if (error instanceof HttpError) {
+    res.status(error.statusCode).json({ error: error.message });
+    return;
+  }
+  console.error(fallback, error);
+  res.status(500).json({ error: fallback });
+}
+
 export async function registerPublicAuthRoutes(
   app: Express,
   applyRateLimit: (bucket: string, maxPerMin: number) => (req: Request, res: Response, next: () => void) => void,
@@ -270,6 +306,7 @@ export async function registerPublicAuthRoutes(
         return;
       }
 
+      setSessionCookie(res, result);
       res.json(result);
     } catch (error) {
       console.error('POST /api/auth/login error:', error);
@@ -335,7 +372,8 @@ export async function registerPublicAuthRoutes(
         password,
         role: 'owner',
       });
-      const session = await createLocalSession(user.uid);
+      const session = await createLocalSession(user.uid, user.role);
+      setSessionCookie(res, session);
       res.status(201).json({
         token: session.token,
         expiresAt: session.expiresAt,
@@ -436,7 +474,8 @@ export async function registerPublicAuthRoutes(
       await ensureWorkspaceSubscription(wsId, 'starter', 'trialing');
       await ensureCustomerBrandKit(wsId, businessName);
 
-      const session = await createLocalSession(account.uid);
+      const session = await createLocalSession(account.uid, account.role);
+      setSessionCookie(res, session);
       res.status(201).json({
         token: session.token,
         expiresAt: session.expiresAt,
@@ -449,6 +488,66 @@ export async function registerPublicAuthRoutes(
     }
   });
 
+  app.post('/api/auth/restore', applyRateLimit('auth_restore', 120), async (req: Request, res: Response) => {
+    try {
+      const token = readSessionCookie(req);
+      const user = token ? await verifyLocalSessionToken(token) : null;
+      if (!user) {
+        if (token) res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+        res.json({ user: null });
+        return;
+      }
+      if (user.role === 'customer') {
+        const expiresAt = new Date(Date.now() + sessionTtlMs(user.role));
+        await db.update(localAuthSessions).set({ expiresAt }).where(eq(localAuthSessions.tokenHash, hashSessionToken(token)));
+        setSessionCookie(res, { token, expiresAt: expiresAt.toISOString() });
+      }
+      const { name, ...rest } = user;
+      res.json({ token, user: { ...rest, displayName: name } satisfies LocalPublicUser });
+    } catch (error) {
+      console.error('POST /api/auth/restore error:', error);
+      res.status(500).json({ error: 'Could not restore your session.' });
+    }
+  });
+
+  // Invitations. The key is sent in the body, so it never ends up in access logs.
+  app.post('/api/auth/invitation', applyRateLimit('auth_invitation', 30), async (req: Request, res: Response) => {
+    try {
+      const { email, displayName, role, workspaceName } = await findInvite(String(req.body?.token || ''));
+      res.json({ email, displayName, role, workspaceName, hasAccount: await hasLocalAccount(email) });
+    } catch (error) {
+      sendAuthError(res, error, 'Could not open this invitation.');
+    }
+  });
+
+  app.post('/api/auth/invitation/register', applyRateLimit('auth_invitation_register', 8), async (req: Request, res: Response) => {
+    try {
+      const displayName = String(req.body?.displayName || '').trim().slice(0, 80);
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (!displayName) throw new HttpError(400, 'Please enter your name.');
+      if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+        throw new HttpError(400, `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      }
+      const { account, member } = await registerFromInvite(String(req.body?.token || ''), { displayName, password });
+      await db.insert(auditLogs).values({
+        id: `aud-${crypto.randomUUID().slice(0, 18)}`,
+        workspaceId: member.workspaceId,
+        actorUid: account.uid,
+        actorName: displayName,
+        action: 'customer.team_joined',
+        entityType: 'workspace_member',
+        entityId: member.id,
+        details: `${account.email} joined as ${member.role}.`,
+      });
+      broadcastWorkspaceEvent({ type: 'team_updated', workspaceId: member.workspaceId, entityId: member.id, summary: `${displayName} joined the team.` });
+      const session = await createLocalSession(account.uid, account.role);
+      setSessionCookie(res, session);
+      res.status(201).json({ ...session, workspaceId: member.workspaceId, user: toPublicUser(account) });
+    } catch (error) {
+      sendAuthError(res, error, 'Could not create your account.');
+    }
+  });
+
   app.post('/api/auth/logout', async (req: Request, res: Response) => {
     try {
       const authHeader = req.headers.authorization;
@@ -456,6 +555,8 @@ export async function registerPublicAuthRoutes(
         const token = authHeader.slice('Bearer '.length).trim();
         await revokeLocalSessionToken(token);
       }
+      await revokeLocalSessionToken(readSessionCookie(req));
+      res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
       res.json({ ok: true });
     } catch (error) {
       console.error('POST /api/auth/logout error:', error);

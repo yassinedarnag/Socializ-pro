@@ -19,6 +19,8 @@ interface StripeSubscription {
   id: string;
   status: string;
   customer: string;
+  cancel_at?: number | null;
+  cancel_at_period_end?: boolean;
   metadata: Record<string, string>;
   items: { data: Array<{ id: string; current_period_start: number; current_period_end: number; price: { product: string } }> };
 }
@@ -160,6 +162,8 @@ export async function syncStripeSubscription(stripeSubscriptionId: string): Prom
   if (local.stripeSubscriptionId && local.stripeSubscriptionId !== remote.id && status !== 'active') return false;
 
   const item = remote.items.data[0];
+  // Stripe reports a planned cancellation in either of these, depending on how it was made.
+  const cancelAt = remote.cancel_at ?? (remote.cancel_at_period_end ? item?.current_period_end : null);
   await db
     .update(workspaceSubscriptions)
     .set({
@@ -169,6 +173,7 @@ export async function syncStripeSubscription(stripeSubscriptionId: string): Prom
       aiCostBudgetUsd: Math.max(5, Math.round(plan.monthlyPriceUsd * 0.25)),
       stripeCustomerId: remote.customer,
       stripeSubscriptionId: remote.id,
+      cancelsOn: cancelAt ? new Date(cancelAt * 1000) : null,
       ...(item
         ? {
             currentPeriodStart: new Date(item.current_period_start * 1000),

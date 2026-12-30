@@ -15,7 +15,8 @@ export interface LocalSessionUser {
   authProvider: 'local';
 }
 
-// Keep custom session Bearer tokens strictly in JS memory (never localStorage/sessionStorage)
+// Keep session tokens in memory, never in localStorage or sessionStorage. A cookie that scripts
+// cannot read survives a reload: see restoreLocalSession.
 let inMemoryLocalToken: string | null = null;
 let inMemoryLocalUser: LocalSessionUser | null = null;
 const localListeners = new Set<(user: LocalSessionUser | null) => void>();
@@ -42,6 +43,17 @@ export function subscribeLocalSession(cb: (user: LocalSessionUser | null) => voi
   return () => {
     localListeners.delete(cb);
   };
+}
+
+/** After a page reload: picks up the session from the browser's protected cookie, if there is one. */
+export async function restoreLocalSession(): Promise<void> {
+  try {
+    const res = await fetch('/api/auth/restore', { method: 'POST' });
+    const body = res.ok ? await res.json() : null;
+    if (body?.token && !inMemoryLocalToken) setLocalSession(body.token as string, body.user as LocalSessionUser);
+  } catch {
+    // Offline or server unavailable: the sign-in form is shown instead.
+  }
 }
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);

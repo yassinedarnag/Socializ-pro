@@ -6,6 +6,7 @@ import {
   getActiveBearerToken,
   getLocalSessionUser,
   logOut,
+  restoreLocalSession,
   subscribeLocalSession,
   type LocalSessionUser,
 } from './lib/firebase.ts';
@@ -37,10 +38,27 @@ import { DataImportModal } from './components/modules/DataImportModal.tsx';
 import { KnowledgeRagHub } from './components/modules/KnowledgeRagModule.tsx';
 import { CustomerPortal } from './components/customer/CustomerPortal.tsx';
 import { PublicApprovalBoardPage } from './components/customer/PublicApprovalBoardPage.tsx';
+import { InvitePage } from './components/customer/InvitePage.tsx';
 import { ReturnPage } from './components/customer/ReturnPage.tsx';
 import { PublicLeadFormPage } from './components/customer/PublicLeadFormPage.tsx';
 import { OwnerSaasConsole } from './components/modules/OwnerSaasConsole.tsx';
 import type { ImportEntityType } from './utils/importExport.ts';
+
+const LAST_WORKSPACE_KEY = 'mv_last_workspace';
+function readLastWorkspace(): string {
+  try {
+    return window.localStorage.getItem(LAST_WORKSPACE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+function saveLastWorkspace(id: string): void {
+  try {
+    window.localStorage.setItem(LAST_WORKSPACE_KEY, id);
+  } catch {
+    // Storage is blocked: the first workspace opens next time.
+  }
+}
 
 export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -71,6 +89,8 @@ export default function App() {
   const [reviewApprovalId, setReviewApprovalId] = useState<string | null>(null);
   const [customerPreviewWsId, setCustomerPreviewWsId] = useState<string | null>(null);
   const [dbReady, setDbReady] = useState<boolean | null>(null);
+  // The key sits after the # so it is never sent to a server or saved in its logs.
+  const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('invite') || '');
   const [liveRefreshTick, setLiveRefreshTick] = useState(0);
   const [toast, setToast] = useState<{ msg: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
@@ -111,9 +131,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const readyTimer = window.setTimeout(() => {
-      setAuthReady(true);
-    }, 450);
+    // Wait for the reload check too, or a signed-in person would briefly see the sign-in form.
+    const restored = restoreLocalSession();
+    const markReady = () => void restored.then(() => setAuthReady(true));
+    const readyTimer = window.setTimeout(markReady, 450);
     const unsubLocal = subscribeLocalSession((user) => {
       setLocalUser(user);
       if (user) setAuthReady(true);
@@ -126,7 +147,7 @@ export default function App() {
     const unsubFb = onAuthStateChanged(auth, (user) => {
       window.clearTimeout(readyTimer);
       setFirebaseUser(user);
-      setAuthReady(true);
+      markReady();
       if (!user && !getLocalSessionUser()) {
         setData(null);
         setActiveWorkspaceId('');
@@ -161,6 +182,7 @@ export default function App() {
         const payload = (await apiCall(url)) as BosBootstrapPayload;
         setData(payload);
         setActiveWorkspaceId(payload.activeWorkspaceId);
+        saveLastWorkspace(payload.activeWorkspaceId);
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : 'Unable to load workspace from PostgreSQL.');
       } finally {
@@ -171,10 +193,11 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (authReady && authUser && !data) {
-      void loadBootstrap();
+    // An open invitation comes first: loading would give a new teammate a workspace of their own.
+    if (authReady && authUser && !data && !inviteToken) {
+      void loadBootstrap(readLastWorkspace());
     }
-  }, [authReady, authUser, data, loadBootstrap]);
+  }, [authReady, authUser, data, inviteToken, loadBootstrap]);
 
   useEffect(() => {
     if (!authUser) return;
@@ -273,6 +296,23 @@ export default function App() {
     );
   }
 
+  if (inviteToken) {
+    return (
+      <ErrorBoundary>
+        <InvitePage
+          token={inviteToken}
+          signedInEmail={authUser?.email ?? null}
+          onDone={(wsId) => {
+            window.history.replaceState(null, '', '/');
+            if (wsId) saveLastWorkspace(wsId);
+            setData(null);
+            setInviteToken('');
+          }}
+        />
+      </ErrorBoundary>
+    );
+  }
+
   if (!authUser) {
     return <AuthGate errorMessage={errorMsg} />;
   }
@@ -311,7 +351,10 @@ export default function App() {
     return (
       <ErrorBoundary>
         <CustomerPortal
+          key={customerPreviewWsId || data.activeWorkspaceId}
           workspaceId={customerPreviewWsId || data.activeWorkspaceId}
+          workspaces={isCustomerRole ? data.workspaces : []}
+          onSwitchWorkspace={(wsId) => void loadBootstrap(wsId)}
           user={data.user}
           apiCall={apiCall}
           notify={notify}

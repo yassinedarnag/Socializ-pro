@@ -1,55 +1,69 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  Share2,
-  Trash2,
-  UserPlus,
-} from 'lucide-react';
+import { Copy, ExternalLink, Link2, RefreshCw, Trash2, UserPlus } from 'lucide-react';
+import { INVITABLE_ROLES, ROLE_SUMMARY, roleCan, type CustomerRole } from '../../config/customerRoles.ts';
+import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
-interface TeamMember {
+interface Member {
   id: string;
   email: string;
   displayName: string;
-  role: string;
+  role: CustomerRole;
   status: string;
+  isYou: boolean;
+  inviteExpired: boolean;
+}
+interface Team {
+  owner: { displayName: string; email: string; isYou: boolean };
+  members: Member[];
+  seats: { used: number; limit: number; remaining: number };
+}
+interface Activity {
+  id: string;
+  actorName: string;
+  details: string;
   createdAt: string;
 }
 
 interface TeamWorkspaceProps {
   workspaceId: string;
-  planName: string;
+  role: CustomerRole;
+  liveRefreshTick: number;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onCopy: (text: string) => Promise<void>;
 }
 
-const INTEGRATIONS_STATUS = [
-  { name: 'AI Copy, Plans & Coaching (Gemini / Router)', state: 'Operational', note: 'Live when provider key or local Ollama endpoint is active; honest 0-credit template fallback otherwise.' },
-  { name: 'Public Lead-Capture & Client Approval Links', state: 'Operational', note: 'Live on this app with rate limits and real-time workspace updates.' },
-  { name: '1080×1080 PNG Carousel Studio', state: 'Operational', note: 'Renders and exports locally in your browser with zero external GPU dependency.' },
-  { name: 'LinkedIn Publishing', state: 'Operational', note: 'Connect your profile in the Calendar tab. Text posts only.' },
-  { name: 'Instagram, TikTok, Facebook, YouTube and X Publishing', state: 'Not Available', note: 'Copy these posts and share them yourself.' },
-  { name: 'Paid Ads Sync (Meta/Google)', state: 'Not Available', note: 'Log spend and revenue yourself, or let won leads add revenue.' },
-  { name: 'Teammate Sign-In & Email Invites', state: 'Not Available', note: 'Only the account owner can sign in to this workspace.' },
-] as const;
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function TeamWorkspace({
-  workspaceId,
-  planName,
-  apiCall,
-  notify,
-  onCopy,
-}: TeamWorkspaceProps) {
-  const [members, setMembers] = useState<TeamMember[]>([]);
-  const [seats, setSeats] = useState({ used: 1, limit: 2, remaining: 1 });
+export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, notify, onCopy }: TeamWorkspaceProps) {
+  const [data, setData] = useState<{ team: Team; activity: Activity[] } | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
-  const [role, setRole] = useState<'admin' | 'manager' | 'editor' | 'viewer'>('editor');
-  const [busy, setBusy] = useState(false);
-
+  const [newRole, setNewRole] = useState<CustomerRole>('editor');
+  /** Shown once: the server keeps only a fingerprint of the key. */
+  const [inviteLink, setInviteLink] = useState<{ memberId: string; url: string; name: string } | null>(null);
   const [approvalUrl, setApprovalUrl] = useState('');
+
+  const mayManage = roleCan(role, 'team');
+  const mayApprove = roleCan(role, 'approve');
+  const mayManageMember = (m: Member) => mayManage && (role === 'owner' || m.role !== 'admin');
+  const roles = INVITABLE_ROLES.filter((r) => role === 'owner' || r !== 'admin');
+
+  const load = useCallback(async () => {
+    setError('');
+    const query = `?workspaceId=${encodeURIComponent(workspaceId)}`;
+    try {
+      const [team, log] = await Promise.all([apiCall(`/api/customer/team${query}`), apiCall(`/api/customer/activity${query}`)]);
+      setData({ team, activity: log.activity });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load your team.');
+    }
+  }, [apiCall, workspaceId]);
+  useEffect(() => {
+    void load();
+  }, [load, liveRefreshTick]);
 
   const loadApprovalLink = useCallback(
     async (rotate: boolean) => {
@@ -63,94 +77,186 @@ export function TeamWorkspace({
     },
     [apiCall, notify, workspaceId],
   );
-
   useEffect(() => {
-    void loadApprovalLink(false);
-  }, [loadApprovalLink]);
+    if (mayApprove) void loadApprovalLink(false);
+  }, [loadApprovalLink, mayApprove]);
 
-  const loadTeam = useCallback(async () => {
-    try {
-      const res = await apiCall(`/api/customer/team?workspaceId=${encodeURIComponent(workspaceId)}`);
-      setMembers(Array.isArray(res.members) ? res.members : []);
-      if (res.seats) setSeats(res.seats);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to load team roster.', 'error');
-    }
-  }, [apiCall, notify, workspaceId]);
-
-  useEffect(() => {
-    void loadTeam();
-  }, [loadTeam]);
-
-  const handleInvite = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.trim()) return;
+  const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
-      const res = await apiCall('/api/customer/team', {
-        method: 'POST',
-        body: JSON.stringify({
-          workspaceId,
-          email: email.trim(),
-          displayName: displayName.trim() || undefined,
-          role,
-        }),
-      });
+      await fn();
+      await load();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Something went wrong.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const showLink = (res: { memberId: string; inviteToken: string }, name: string) => setInviteLink({ memberId: res.memberId, url: `${window.location.origin}/#invite=${res.inviteToken}`, name });
+
+  const invite = (e: React.FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      showLink(
+        await apiCall('/api/customer/team', { method: 'POST', body: JSON.stringify({ workspaceId, email: email.trim(), displayName: displayName.trim() || undefined, role: newRole }) }),
+        displayName.trim() || email.trim(),
+      );
       setEmail('');
       setDisplayName('');
-      notify(res.notice || 'Team member added.', 'success');
-      await loadTeam();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not invite teammate.', 'error');
-    } finally {
-      setBusy(false);
-    }
+    });
+  };
+  const renew = (m: Member) => run(async () => showLink(await apiCall(`/api/customer/team/${m.id}/invite-link`, { method: 'POST', body: JSON.stringify({ workspaceId }) }), m.displayName));
+  const changeRole = (m: Member, r: string) =>
+    run(async () => {
+      await apiCall(`/api/customer/team/${m.id}`, { method: 'PATCH', body: JSON.stringify({ workspaceId, role: r }) });
+      notify(`${m.displayName} is now ${r}.`, 'success');
+    });
+  const remove = (m: Member) => {
+    if (!window.confirm(`Remove ${m.displayName}? They lose access right away.${roleCan(m.role, 'approve') ? ' They may know the approval link for clients, so replace that link too.' : ''}`)) return;
+    void run(async () => {
+      await apiCall(`/api/customer/team/${m.id}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' });
+      if (inviteLink?.memberId === m.id) setInviteLink(null);
+      notify(`${m.displayName} was removed.`, 'success');
+    });
   };
 
-  const handleRemove = async (id: string) => {
-    setBusy(true);
-    try {
-      await apiCall(`/api/customer/team/${id}?workspaceId=${encodeURIComponent(workspaceId)}`, {
-        method: 'DELETE',
-      });
-      notify('Team member removed.', 'success');
-      await loadTeam();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not remove member.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const header = (
+    <div>
+      <h1 className="font-display text-2xl font-bold tracking-tight">Team &amp; Approvals</h1>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Work together: some people write, others approve. Everyone on the team can see all pages, including leads and sales.</p>
+    </div>
+  );
+  if (!data) {
+    return (
+      <div className="space-y-5">
+        {header}
+        {error ? (
+          <div role="alert" className={`${cardCls} text-center space-y-3`}>
+            <p className="text-sm">{error}</p>
+            <button type="button" onClick={() => void load()} className={secondaryBtnCls}>
+              <RefreshCw className="h-3.5 w-3.5" /> Try again
+            </button>
+          </div>
+        ) : (
+          <div role="status" className={`${cardCls} text-center text-sm text-slate-500`}>
+            Loading your team…
+          </div>
+        )}
+      </div>
+    );
+  }
 
-  const cardCls = 'rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5';
-  const inputCls =
-    'w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500';
-  const primaryBtnCls =
-    'inline-flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap cursor-pointer';
-  const secondaryBtnCls =
-    'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer';
-
+  const { team, activity } = data;
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight">Team &amp; Client Approvals</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Manage seats on your {planName} plan and share a no-login approval link so stakeholders can sign off on scheduled content.
-        </p>
-      </div>
-
-      {/* Shareable Client Approval Board */}
-      <div className={`${cardCls} space-y-3`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Share2 className="h-4 w-4 text-orange-500" />
-            <h2 className="font-display text-base font-semibold">Shareable Client Approval Board</h2>
+      {header}
+      {inviteLink && (
+        <section className={`${cardCls} space-y-2 !border-orange-500/60`} aria-label="Invitation link">
+          <h2 className="font-display text-base font-semibold">Send this link to {inviteLink.name}</h2>
+          <p className="break-all rounded-lg bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs">{inviteLink.url}</p>
+          <p className={mutedCls}>We do not send emails yet, so please send it yourself. It works once, for 7 days, and is shown only now.</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => void onCopy(inviteLink.url)} className={primaryBtnCls}>
+              <Copy className="h-3.5 w-3.5" /> Copy link
+            </button>
+            <button type="button" onClick={() => setInviteLink(null)} className={secondaryBtnCls}>
+              Done
+            </button>
           </div>
+        </section>
+      )}
+
+      <section className={`${cardCls} space-y-4`}>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-base font-semibold">People</h2>
+          <span className={mutedCls}>
+            {team.seats.used} of {team.seats.limit} seats
+          </span>
+        </div>
+        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          <li className="py-3">
+            <div className="text-sm font-medium">
+              {team.owner.displayName} {team.owner.isYou && <span className={mutedCls}>(you)</span>}
+            </div>
+            <div className={mutedCls}>{team.owner.email} · Owner</div>
+          </li>
+          {team.members.map((m) => (
+            <li key={m.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium">
+                  {m.displayName} {m.isYou && <span className={mutedCls}>(you)</span>}
+                </div>
+                <div className={mutedCls}>
+                  {m.email} · {capital(m.role)}
+                  {m.status === 'invited' && (m.inviteExpired ? ' · Invitation expired' : ' · Has not joined yet')}
+                </div>
+              </div>
+              {mayManageMember(m) && (
+                <span className="flex items-center gap-1.5">
+                  {m.status === 'invited' && (
+                    <button type="button" disabled={busy} onClick={() => void renew(m)} className={secondaryBtnCls}>
+                      <Link2 className="h-3.5 w-3.5" /> New link
+                    </button>
+                  )}
+                  <select aria-label={`Role of ${m.displayName}`} disabled={busy} value={m.role} onChange={(e) => void changeRole(m, e.target.value)} className={`${inputCls} !w-auto`}>
+                    {roles.map((r) => (
+                      <option key={r} value={r}>
+                        {capital(r)}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" disabled={busy} aria-label={`Remove ${m.displayName}`} onClick={() => remove(m)} className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer">
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+        {team.members.length === 0 && <p className={mutedCls}>Nobody else yet.</p>}
+        {mayManage && (
+          <form onSubmit={invite} className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
+            <h3 className="text-sm font-medium">Invite someone</h3>
+            {team.seats.remaining === 0 ? (
+              <p className={mutedCls}>All seats on your plan are taken. Choose a bigger plan under Plan &amp; Usage to invite more people.</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input aria-label="Email" type="email" required maxLength={160} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className={inputCls} />
+                  <input aria-label="Name" maxLength={80} value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Name (optional)" className={inputCls} />
+                  <select aria-label="Role" value={newRole} onChange={(e) => setNewRole(e.target.value as CustomerRole)} className={inputCls}>
+                    {roles.map((r) => (
+                      <option key={r} value={r}>
+                        {capital(r)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button type="submit" disabled={busy} className={primaryBtnCls}>
+                    <UserPlus className="h-3.5 w-3.5" /> Create invitation
+                  </button>
+                  <span className={mutedCls}>
+                    {capital(newRole)}: {ROLE_SUMMARY[newRole]}.
+                  </span>
+                </div>
+              </>
+            )}
+          </form>
+        )}
+      </section>
+
+      {mayApprove && (
+        <section className={`${cardCls} space-y-3`}>
+          <h2 className="font-display text-base font-semibold">Approval link for clients</h2>
+          <p className="truncate rounded-lg bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs">{approvalUrl || '…'}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!approvalUrl} onClick={() => void onCopy(approvalUrl)} className={secondaryBtnCls}>
-              <Copy className="h-3.5 w-3.5" />
-              Copy Link
+              <Copy className="h-3.5 w-3.5" /> Copy link
             </button>
+            <a href={approvalUrl || undefined} target="_blank" rel="noreferrer" className={secondaryBtnCls}>
+              <ExternalLink className="h-3.5 w-3.5" /> Preview
+            </a>
             <button
               type="button"
               onClick={() => {
@@ -158,133 +264,30 @@ export function TeamWorkspace({
               }}
               className={secondaryBtnCls}
             >
-              New Link
+              Replace link
             </button>
-            <a href={approvalUrl} target="_blank" rel="noreferrer" className={secondaryBtnCls}>
-              <ExternalLink className="h-3.5 w-3.5" />
-              Preview Board
-            </a>
           </div>
-        </div>
-        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-xs text-slate-600 dark:text-slate-300 truncate">
-          {approvalUrl}
-        </div>
-        <p className="text-xs text-slate-500">
-          Anyone with this link can see your brand name and draft or scheduled posts, and approve them. Approved LinkedIn posts are published on their date. Share it only with people you trust to decide.
-        </p>
-      </div>
-
-      {/* Team Seat Usage & Invite Form */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <form onSubmit={handleInvite} className={`${cardCls} lg:col-span-5 space-y-3`}>
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-semibold">Add Team Member</h2>
-            <span className="font-mono text-xs tabular-nums text-slate-500">
-              {seats.used}/{seats.limit} seats
-            </span>
-          </div>
-          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-            <div
-              className="h-full bg-orange-500 transition-all"
-              style={{ width: `${Math.min(100, Math.round((seats.used / Math.max(1, seats.limit)) * 100))}%` }}
-            />
-          </div>
-          <div>
-            <label className="block text-xs text-slate-500 mb-1">Email address</label>
-            <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="editor@brand.com" className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-xs text-slate-500 mb-1">Display name</label>
-            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Alex Rivera" className={inputCls} />
-          </div>
-          <div>
-            <label className="block text-xs text-slate-500 mb-1">Role</label>
-            <select value={role} onChange={(e) => setRole(e.target.value as typeof role)} className={inputCls}>
-              <option value="editor">Editor (content &amp; calendar)</option>
-              <option value="manager">Manager (content, leads &amp; ROI)</option>
-              <option value="viewer">Viewer (read-only)</option>
-              <option value="admin">Admin</option>
-            </select>
-          </div>
-          <button type="submit" disabled={busy || seats.remaining <= 0} className={`${primaryBtnCls} w-full`}>
-            <UserPlus className="h-3.5 w-3.5" />
-            {seats.remaining <= 0 ? 'Seat Limit Reached' : 'Add to Workspace Roster'}
-          </button>
-          <p className="text-[11px] text-slate-500">
-            This keeps a list of your team. Teammates cannot sign in to this workspace yet: use the approval link above to get their sign-off.
+          <p className={mutedCls}>
+            For people without an account. Anyone with this link can see and approve your drafts and scheduled posts, and approved LinkedIn posts are published on their date. Share it only with people you trust to decide.
+            If someone who saw this link leaves the team, replace it.
           </p>
-        </form>
+        </section>
+      )}
 
-        <div className={`${cardCls} lg:col-span-7 overflow-x-auto p-0`}>
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 font-display text-base font-semibold">
-            Workspace Roster ({members.length} invited)
-          </div>
-          {members.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              No teammates invited yet. You currently occupy 1 of {seats.limit} seat(s).
-            </div>
-          ) : (
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-                <tr>
-                  <th className="py-2.5 px-4 font-medium">Name</th>
-                  <th className="py-2.5 px-4 font-medium">Email</th>
-                  <th className="py-2.5 px-4 font-medium">Role</th>
-                  <th className="py-2.5 px-4 font-medium">Status</th>
-                  <th className="py-2.5 px-4 font-medium text-right">Remove</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {members.map((m) => (
-                  <tr key={m.id}>
-                    <td className="py-2.5 px-4 font-medium">{m.displayName || '—'}</td>
-                    <td className="py-2.5 px-4 text-xs text-slate-500">{m.email}</td>
-                    <td className="py-2.5 px-4 capitalize text-xs">{m.role}</td>
-                    <td className="py-2.5 px-4 capitalize text-xs">{m.status}</td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        type="button"
-                        aria-label={`Remove ${m.email}`}
-                        onClick={() => void handleRemove(m.id)}
-                        className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-
-      {/* Honest Integration Status Matrix */}
-      <div className={`${cardCls} space-y-3`}>
-        <div className="flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-          <h2 className="font-display text-base font-semibold">Platform Capability Transparency</h2>
-        </div>
-        <div className="divide-y divide-slate-200 dark:divide-slate-800">
-          {INTEGRATIONS_STATUS.map((item) => (
-            <div key={item.name} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-              <div>
-                <div className="font-semibold text-slate-900 dark:text-white">{item.name}</div>
-                <div className="text-slate-500 dark:text-slate-400 mt-0.5">{item.note}</div>
-              </div>
-              <span
-                className={`font-mono whitespace-nowrap px-2.5 py-1 rounded-md border text-[11px] self-start sm:self-center ${
-                  item.state === 'Operational'
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                    : 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                }`}
-              >
-                {item.state}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <section className={`${cardCls} space-y-3`}>
+        <h2 className="font-display text-base font-semibold">Recent activity</h2>
+        {activity.length === 0 ? (
+          <p className={mutedCls}>Nothing yet. Changes your team makes appear here.</p>
+        ) : (
+          <ul className="max-h-80 overflow-y-auto space-y-2 text-sm">
+            {activity.map((a) => (
+              <li key={a.id}>
+                <span className="font-medium">{a.actorName}</span>: {a.details} <span className={mutedCls}>{new Date(a.createdAt).toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

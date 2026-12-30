@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
+import { getWorkspaceRole } from '../services/teamService.ts';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
@@ -183,7 +184,10 @@ export function registerEnterpriseRoutes(
   // 1. Real-Time SSE Push Stream (authenticated via standard Bearer header / query guarded)
   app.get('/api/events/stream', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    // Customer teammates use this route too, so it checks the team and not only the owner.
+    if (!req.user?.uid || !(await getWorkspaceRole(workspaceId, req.user.uid))) {
+      return res.status(403).json({ error: 'You do not have access to this workspace.' });
+    }
 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -192,7 +196,7 @@ export function registerEnterpriseRoutes(
     res.write(`event: connected\ndata: ${JSON.stringify({ workspaceId, ok: true })}\n\n`);
 
     const clientId = `sse-${crypto.randomBytes(6).toString('hex')}`;
-    const cleanup = registerSseClient(clientId, workspaceId, res);
+    const cleanup = registerSseClient(clientId, workspaceId, req.user.uid, res);
     req.on('close', cleanup);
   });
 

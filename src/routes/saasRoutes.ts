@@ -57,7 +57,9 @@ import { isPlatformStaffRole } from '../config/features.ts';
 import { HttpError, type RequestWithMeta } from '../middleware/security.ts';
 import { buildLinkedInAuthUrl, encryptToken, exchangeLinkedInCode, isValidState } from '../services/linkedin.ts';
 import { newId, recordActivity } from '../services/businessIntelligenceService.ts';
-import { createWorkspaceGuards, sendError, type RouteHelpers } from './workspaceGuards.ts';
+import { roleCan } from '../config/customerRoles.ts';
+import { getSeats } from '../services/teamService.ts';
+import { requirePaidWs, requireWs, sendError, type RouteHelpers } from './workspaceGuards.ts';
 import { publishPost } from '../services/postPublisher.ts';
 import {
   createBillingPortalUrl,
@@ -301,6 +303,8 @@ export function registerPublicApprovalBoardRoutes(
   });
 }
 
+const POST_STATUS_LABEL: Record<string, string> = { draft: 'a draft', pending_review: 'waiting for review', scheduled: 'approved', published: 'published' };
+
 export function registerSaasRoutes(
   app: Express,
   helpers: RouteHelpers,
@@ -312,8 +316,6 @@ export function registerSaasRoutes(
     }
     return true;
   };
-
-  const { requireWs, requirePaidWs } = createWorkspaceGuards(helpers);
 
   // =========================================================
   // OWNER SAAS CONSOLE ROUTES (strictly owner/admin only)
@@ -463,10 +465,11 @@ export function registerSaasRoutes(
 
   app.get('/api/customer/overview', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    const role = await requireWs(req, res, workspaceId, 'view');
+    if (!role) return;
     try {
       const overview = await getCustomerPortalOverview(workspaceId);
-      return res.json(overview);
+      return res.json({ ...overview, role });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load customer dashboard.' });
     }
@@ -475,7 +478,7 @@ export function registerSaasRoutes(
   app.put('/api/customer/brand-kit', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'settings'))) return;
     try {
       const existing = await ensureCustomerBrandKit(workspaceId);
       const businessName = assertNonEmptyString(b.businessName, 'businessName', { maxLen: 120 });
@@ -525,7 +528,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/onboarding/scan-website', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'settings'))) return;
     try {
       const websiteUrl = assertNonEmptyString(b.websiteUrl, 'websiteUrl', { maxLen: 300 });
       const result = await scanWebsiteForBrandKit(workspaceId, websiteUrl);
@@ -538,7 +541,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/growth-plan/generate', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
     try {
       const days = b.days !== undefined ? assertFiniteNumber(b.days, 'days', { min: 1, max: 14, integer: true }) : 7;
       const saveToCalendar = b.saveToCalendar !== false;
@@ -553,7 +556,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/posts/quick-create', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
     try {
       const overview = await getCustomerPortalOverview(workspaceId);
       if (overview.quotas.posts.remaining <= 0) {
@@ -632,7 +635,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/leads', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'leads'))) return;
     try {
       const name = assertNonEmptyString(b.name, 'name', { maxLen: 120 });
       const id = `cli-${crypto.randomUUID().slice(0, 10)}`;
@@ -670,7 +673,7 @@ export function registerSaasRoutes(
 
   app.get('/api/customer/roi', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'view'))) return;
     const rows = await db
       .select()
       .from(customerCampaignMetrics)
@@ -682,7 +685,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/roi', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'results'))) return;
     try {
       const [created] = await db
         .insert(customerCampaignMetrics)
@@ -710,7 +713,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/repurpose', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
     try {
       const sourceContent = assertNonEmptyString(b.sourceContent, 'sourceContent', { maxLen: 4000 });
       const saveDrafts = b.saveDrafts !== false;
@@ -814,7 +817,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/ad-variations', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
     try {
       const offer = assertNonEmptyString(b.offer, 'offer', { maxLen: 240 });
       const goal = assertEnumValue(b.goal, 'goal', ['Leads', 'Sales', 'Bookings', 'Traffic'], 'Leads');
@@ -881,7 +884,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/utm-link', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'content'))) return;
     try {
       const baseUrl = assertNonEmptyString(b.baseUrl, 'baseUrl', { maxLen: 500 });
       const campaignName = assertNonEmptyString(b.campaignName, 'campaignName', { maxLen: 120 });
@@ -900,7 +903,8 @@ export function registerSaasRoutes(
   app.patch('/api/customer/posts/:id', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    const role = await requireWs(req, res, workspaceId, 'content');
+    if (!role) return;
     try {
       const postId = String(req.params.id || '').trim();
       const patch: Record<string, unknown> = {};
@@ -920,8 +924,15 @@ export function registerSaasRoutes(
       if (existing.status === 'publishing' || existing.externalPostId) {
         return res.status(409).json({ error: 'This post is already on LinkedIn or on its way, so it can no longer be changed here.' });
       }
-      // Approval covers the exact text and channel that was approved.
-      const contentChanged = (['platform', 'caption', 'hashtags'] as const).some((f) => patch[f] !== undefined && patch[f] !== existing[f]);
+      const mayApprove = roleCan(role, 'approve');
+      if (!mayApprove && (patch.status === 'scheduled' || patch.status === 'published')) {
+        if (patch.status !== existing.status) return res.status(403).json({ error: `Your role (${role}) cannot approve posts. Send it for review instead.` });
+        delete patch.status; // the edit form repeats the current status: that is not a new approval
+      }
+      // Approval covers the exact text and channel that was approved. For people who cannot
+      // approve it covers the date as well, or they could move when it goes out.
+      const approvedFields = ['platform', 'caption', 'hashtags', ...(mayApprove ? [] : ['scheduledFor' as const])] as const;
+      const contentChanged = approvedFields.some((f) => patch[f] !== undefined && patch[f] !== existing[f]);
       if (patch.status === 'scheduled') {
         if (contentChanged || !existing.approvedAt || existing.status !== 'scheduled') patch.approvedAt = new Date();
         patch.publishError = null;
@@ -940,6 +951,8 @@ export function registerSaasRoutes(
         .where(and(wherePost, eq(posts.status, existing.status)))
         .returning();
       if (!updated) return res.status(409).json({ error: 'This post just changed. Refresh and try again.' });
+      const newStatus = updated.status !== existing.status ? ` It is now ${POST_STATUS_LABEL[updated.status] ?? updated.status}.` : '';
+      await helpers.writeAudit(workspaceId, req, 'customer.post_updated', 'post', updated.id, `Changed a ${updated.platform} post.${newStatus}`);
       broadcastWorkspaceEvent({
         type: 'post_updated',
         workspaceId,
@@ -955,13 +968,15 @@ export function registerSaasRoutes(
 
   app.delete('/api/customer/posts/:id', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || (req.body as Record<string, unknown> | undefined)?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    const role = await requireWs(req, res, workspaceId, 'content');
+    if (!role) return;
     const postId = String(req.params.id || '').trim();
     const [deleted] = await db
       .delete(posts)
-      .where(and(eq(posts.id, postId), eq(posts.workspaceId, workspaceId), ne(posts.status, 'publishing')))
+      .where(and(eq(posts.id, postId), eq(posts.workspaceId, workspaceId), roleCan(role, 'approve') ? ne(posts.status, 'publishing') : inArray(posts.status, ['draft', 'pending_review'])))
       .returning();
-    if (!deleted) return res.status(404).json({ error: 'Post not found, or it is being published right now.' });
+    if (!deleted) return res.status(404).json({ error: 'Post not found, or it can no longer be deleted by you.' });
+    await helpers.writeAudit(workspaceId, req, 'customer.post_deleted', 'post', deleted.id, `Deleted a ${deleted.platform} post.`);
     broadcastWorkspaceEvent({
       type: 'post_deleted',
       workspaceId,
@@ -974,7 +989,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/posts/bulk-approve', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'approve'))) return;
     try {
       const rawIds = Array.isArray(b.postIds)
         ? b.postIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 100)
@@ -988,6 +1003,7 @@ export function registerSaasRoutes(
         .set({ status: 'scheduled', approvedAt: new Date(), publishError: null })
         .where(condition)
         .returning({ id: posts.id });
+      if (updated.length > 0) await helpers.writeAudit(workspaceId, req, 'customer.posts_approved', 'post', updated[0].id, `Approved ${updated.length} post(s).`);
       broadcastWorkspaceEvent({
         type: 'posts_bulk_approved',
         workspaceId,
@@ -1002,7 +1018,7 @@ export function registerSaasRoutes(
   app.patch('/api/customer/leads/:id', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'leads'))) return;
     try {
       const leadId = String(req.params.id || '').trim();
       const patch: Record<string, unknown> = {};
@@ -1054,13 +1070,14 @@ export function registerSaasRoutes(
 
   app.delete('/api/customer/leads/:id', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || (req.body as Record<string, unknown> | undefined)?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'leads'))) return;
     const leadId = String(req.params.id || '').trim();
     const [deleted] = await db
       .delete(clients)
       .where(and(eq(clients.id, leadId), eq(clients.workspaceId, workspaceId)))
       .returning();
     if (!deleted) return res.status(404).json({ error: 'Lead not found.' });
+    await helpers.writeAudit(workspaceId, req, 'customer.lead_deleted', 'client', deleted.id, `Deleted the lead ${deleted.name}.`);
     broadcastWorkspaceEvent({
       type: 'lead_deleted',
       workspaceId,
@@ -1073,7 +1090,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/leads/:id/ai-followup', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'leads'))) return;
     try {
       const leadId = String(req.params.id || '').trim();
       const channel = assertEnumValue(b.channel, 'channel', ['email', 'dm', 'whatsapp'], 'email');
@@ -1137,7 +1154,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/leads/:id/convert-to-revenue', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'leads'))) return;
     try {
       const leadId = String(req.params.id || '').trim();
       const revenueUsd = assertFiniteNumber(b.revenueUsd, 'revenueUsd', { min: 1, max: 50_000_000 });
@@ -1209,7 +1226,7 @@ export function registerSaasRoutes(
 
   app.delete('/api/customer/roi/:id', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || (req.body as Record<string, unknown> | undefined)?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'results'))) return;
     const id = String(req.params.id || '').trim();
     const [deleted] = await db
       .delete(customerCampaignMetrics)
@@ -1223,7 +1240,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/upgrade-plan', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'billing'))) return;
     try {
       const planSlug = assertNonEmptyString(b.planSlug, 'planSlug', { maxLen: 40 });
       const cycle = assertEnumValue(b.billingCycle, 'billingCycle', ['monthly', 'annual'], 'monthly');
@@ -1233,6 +1250,10 @@ export function registerSaasRoutes(
         .where(and(eq(saasPlans.slug, planSlug), eq(saasPlans.isActive, true)))
         .limit(1);
       if (!plan) return res.status(404).json({ error: 'Selected plan not found.' });
+      const seats = await getSeats(workspaceId);
+      if (seats.used > plan.maxTeamSeats) {
+        return res.status(409).json({ error: `${plan.name} includes ${plan.maxTeamSeats} seats, and your team has ${seats.used}. Remove ${seats.used - plan.maxTeamSeats} first.` });
+      }
 
       const subscription = await ensureWorkspaceSubscription(workspaceId);
       const result = await startPlanPurchase({ workspaceId, plan, cycle, subscription, email: req.user?.email });
@@ -1245,7 +1266,7 @@ export function registerSaasRoutes(
 
   app.post('/api/customer/billing-portal', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.body?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'billing'))) return;
     try {
       return res.json({ url: await createBillingPortalUrl(await ensureWorkspaceSubscription(workspaceId)) });
     } catch (err) {
@@ -1256,7 +1277,7 @@ export function registerSaasRoutes(
   // LinkedIn: connect, disconnect, publish
   app.post('/api/customer/linkedin/start', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.body?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'settings'))) return;
     try {
       return res.json({ url: buildLinkedInAuthUrl(req.user!.uid, workspaceId) });
     } catch (err) {
@@ -1266,7 +1287,7 @@ export function registerSaasRoutes(
 
   app.post('/api/customer/linkedin/complete', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.body?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'settings'))) return;
     try {
       const code = assertNonEmptyString(req.body?.code, 'code', { maxLen: 2000 });
       const state = assertNonEmptyString(req.body?.state, 'state', { maxLen: 2000 });
@@ -1294,17 +1315,19 @@ export function registerSaasRoutes(
 
   app.delete('/api/customer/linkedin', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'settings'))) return;
     await db.delete(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin')));
+    await helpers.writeAudit(workspaceId, req, 'customer.linkedin_disconnected', 'social_connection', 'linkedin', 'Disconnected LinkedIn.');
     return res.json({ ok: true });
   });
 
   app.post('/api/customer/posts/:id/publish', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.body?.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'approve'))) return;
     try {
       const post = await publishPost(workspaceId, String(req.params.id));
       if (post.status !== 'published') return res.status(502).json({ error: post.publishError, post });
+      await helpers.writeAudit(workspaceId, req, 'customer.post_published', 'post', post.id, 'Published a post to LinkedIn.');
       return res.json({ post });
     } catch (err) {
       return sendError(res, err, 'Could not publish this post.');
@@ -1314,7 +1337,7 @@ export function registerSaasRoutes(
   // The private link clients use to approve posts. Rotating it cuts off the old link.
   app.post('/api/customer/approval-link', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.body?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
+    if (!(await requireWs(req, res, workspaceId, 'approve'))) return;
     const byId = eq(workspaces.id, workspaceId);
     const fresh = { approvalBoardToken: newApprovalToken() };
     if (req.body?.rotate === true) await db.update(workspaces).set(fresh).where(byId);
@@ -1327,7 +1350,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/roi/ai-coach', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'results'))) return;
     try {
       const overview = await getCustomerPortalOverview(workspaceId);
       const campaigns = overview.campaigns;
@@ -1396,7 +1419,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/studio/storyboard', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
     try {
       const topic = assertNonEmptyString(b.topic, 'topic', { maxLen: 260 });
       const durationSec = b.durationSec !== undefined
@@ -1457,7 +1480,7 @@ export function registerSaasRoutes(
   app.post('/api/customer/competitors/analyze', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requirePaidWs(req, res, workspaceId))) return;
+    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
     try {
       const rawUrl = assertNonEmptyString(b.url, 'url', { maxLen: 400 });
       const check = validatePublicWebsiteUrl(rawUrl);
@@ -1556,92 +1579,5 @@ export function registerSaasRoutes(
       const status = (err as { statusCode?: number }).statusCode ?? 400;
       return res.status(status).json({ error: err instanceof Error ? err.message : 'Competitor analysis failed.' });
     }
-  });
-
-  // Phase 4: Team Members CRUD (enforcing subscription maxTeamSeats)
-  app.get('/api/customer/team', async (req: AuthReq, res: Response) => {
-    const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    try {
-      const [sub, members, plans] = await Promise.all([
-        ensureWorkspaceSubscription(workspaceId),
-        db.select().from(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId)).orderBy(desc(workspaceMembers.createdAt)),
-        db.select().from(saasPlans),
-      ]);
-      const plan = plans.find((p) => p.id === sub.planId) ?? plans[0];
-      const maxSeats = plan?.maxTeamSeats ?? 2;
-      return res.json({
-        members,
-        seats: { used: members.length + 1, limit: maxSeats, remaining: Math.max(0, maxSeats - (members.length + 1)) },
-      });
-    } catch (err) {
-      return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load team.' });
-    }
-  });
-
-  app.post('/api/customer/team', async (req: AuthReq, res: Response) => {
-    const b = (req.body ?? {}) as Record<string, unknown>;
-    const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    try {
-      const email = assertNonEmptyString(b.email, 'email', { maxLen: 160 }).toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ error: 'Please enter a valid email address.' });
-      }
-      const displayName = optionalString(b.displayName, 'displayName', { maxLen: 80 }) ?? email.split('@')[0];
-      const role = assertEnumValue(b.role, 'role', ['admin', 'manager', 'editor', 'viewer'], 'editor');
-
-      const [sub, existingMembers, plans] = await Promise.all([
-        ensureWorkspaceSubscription(workspaceId),
-        db.select().from(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId)),
-        db.select().from(saasPlans),
-      ]);
-      const plan = plans.find((p) => p.id === sub.planId) ?? plans[0];
-      const maxSeats = plan?.maxTeamSeats ?? 2;
-      if (existingMembers.length + 1 >= maxSeats) {
-        return res.status(402).json({
-          error: `Seat limit reached (${existingMembers.length + 1}/${maxSeats} seats including owner). Upgrade your plan to invite more teammates.`,
-        });
-      }
-      if (existingMembers.some((m) => m.email.toLowerCase() === email)) {
-        return res.status(409).json({ error: 'This email is already on your team list.' });
-      }
-
-      const [created] = await db
-        .insert(workspaceMembers)
-        .values({
-          id: `mem-${crypto.randomUUID().slice(0, 10)}`,
-          workspaceId,
-          email,
-          displayName,
-          role,
-          status: 'invited',
-          invitedByUid: req.user?.uid ?? null,
-        })
-        .returning();
-
-      await helpers.writeAudit(workspaceId, req, 'customer.team_invited', 'workspace_member', created.id, `Recorded team invite for ${email} (${role}). Outbound email delivery requires SMTP credentials.`);
-      broadcastWorkspaceEvent({ type: 'team_updated', workspaceId, entityId: created.id, summary: `Invited ${email}` });
-      return res.status(201).json({
-        member: created,
-        notice: 'Saved to your list. Teammates cannot sign in to this workspace yet.',
-      });
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode ?? 400;
-      return res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to invite team member.' });
-    }
-  });
-
-  app.delete('/api/customer/team/:id', async (req: AuthReq, res: Response) => {
-    const workspaceId = String(req.query.workspaceId || (req.body as Record<string, unknown> | undefined)?.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    const memberId = String(req.params.id || '').trim();
-    const [deleted] = await db
-      .delete(workspaceMembers)
-      .where(and(eq(workspaceMembers.id, memberId), eq(workspaceMembers.workspaceId, workspaceId)))
-      .returning();
-    if (!deleted) return res.status(404).json({ error: 'Team member not found.' });
-    broadcastWorkspaceEvent({ type: 'team_updated', workspaceId, entityId: deleted.id, summary: `Removed ${deleted.email}` });
-    return res.json({ ok: true, deletedId: deleted.id });
   });
 }

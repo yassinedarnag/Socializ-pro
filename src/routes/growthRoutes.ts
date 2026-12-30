@@ -1,9 +1,8 @@
-import type { Express, Response } from 'express';
+import type { Express } from 'express';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { businessActions, businessGoals, businessTransactions, healthLimits } from '../db/schema.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
-import type { AuthRequest } from '../middleware/auth.ts';
 import { HttpError } from '../middleware/security.ts';
 import { assertEnumValue, assertFiniteNumber, assertNonEmptyString, optionalString } from '../middleware/validate.ts';
 import {
@@ -17,34 +16,20 @@ import {
 } from '../services/businessIntelligenceService.ts';
 import { explainHealth, getBusinessHealth, getRadar } from '../services/businessHealthService.ts';
 import { GOAL_METRICS, isValidPastDate } from '../utils/businessIntelligence.ts';
-import { createWorkspaceGuards, sendError, type RouteHelpers } from './workspaceGuards.ts';
+import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
 
 /** Business intelligence layer, Monthly Business Review, Business Health and Opportunity Radar. */
 export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
-  const { requireWs, requirePaidWs } = createWorkspaceGuards(helpers);
-
-  /** Checks access, runs the handler and turns errors into clean responses. */
-  const handle =
-    (guard: typeof requireWs, fn: (req: AuthRequest, res: Response, workspaceId: string) => Promise<unknown>) =>
-    async (req: AuthRequest, res: Response) => {
-      const workspaceId = String(req.body?.workspaceId || req.query.workspaceId || '').trim();
-      try {
-        if (await guard(req, res, workspaceId)) await fn(req, res, workspaceId);
-      } catch (err) {
-        sendError(res, err, 'Something went wrong. Please try again.');
-      }
-    };
-
   app.get(
     '/api/customer/intelligence',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('view', async (req, res, workspaceId) => {
       res.json(await getBusinessIntelligence(workspaceId, requirePeriod(String(req.query.period || ''))));
     }),
   );
 
   app.put(
     '/api/customer/goals',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const metric = assertEnumValue(req.body.metric, 'metric', GOAL_METRICS);
       const period = requirePeriod(String(req.body.period || ''));
       if (period.isClosed) throw new HttpError(409, 'This month is over, so its goals can no longer change.');
@@ -64,7 +49,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.delete(
     '/api/customer/goals/:id',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const byId = and(eq(businessGoals.id, String(req.params.id)), eq(businessGoals.workspaceId, workspaceId));
       const [goal] = await db.select().from(businessGoals).where(byId).limit(1);
       if (!goal) throw new HttpError(404, 'Goal not found.');
@@ -77,7 +62,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.post(
     '/api/customer/transactions',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const occurredOn = String(req.body.occurredOn || '');
       if (!isValidPastDate(occurredOn)) throw new HttpError(400, 'Choose a valid date that is not in the future.');
       const kind = assertEnumValue(req.body.kind, 'kind', ['sale', 'refund'], 'sale');
@@ -103,7 +88,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
   // Kept in the database as voided, so the history stays complete.
   app.delete(
     '/api/customer/transactions/:id',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const [row] = await db
         .update(businessTransactions)
         .set({ voidedAt: new Date() })
@@ -118,7 +103,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
   // The title and goal come from the server's own finding, not from the browser.
   app.post(
     '/api/customer/actions',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const period = requirePeriod(String(req.body.period || ''));
       const findingKey = assertNonEmptyString(req.body.findingKey, 'findingKey', { maxLen: 200 });
       const status = assertEnumValue(req.body.status, 'status', ['open', 'dismissed'], 'open');
@@ -160,7 +145,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.patch(
     '/api/customer/actions/:id',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const status = assertEnumValue(req.body.status, 'status', ['open', 'done', 'dismissed']);
       const [action] = await db
         .update(businessActions)
@@ -175,14 +160,14 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/health',
-    handle(requireWs, async (_req, res, workspaceId) => {
+    workspaceRoute('view', async (_req, res, workspaceId) => {
       res.json(await getBusinessHealth(workspaceId));
     }),
   );
 
   app.put(
     '/api/customer/health/limits',
-    handle(requireWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const limits = {
         leadWaitDays: assertFiniteNumber(req.body.leadWaitDays, 'Days a lead may wait', { min: 1, max: 60, integer: true }),
         postGapDays: assertFiniteNumber(req.body.postGapDays, 'Days between posts', { min: 1, max: 90, integer: true }),
@@ -198,14 +183,14 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.post(
     '/api/customer/health/explain',
-    handle(requirePaidWs, async (_req, res, workspaceId) => {
+    workspaceRoute('results', async (_req, res, workspaceId) => {
       res.json(await explainHealth(workspaceId));
-    }),
+    }, { paid: true }),
   );
 
   app.get(
     '/api/customer/radar',
-    handle(requireWs, async (_req, res, workspaceId) => {
+    workspaceRoute('view', async (_req, res, workspaceId) => {
       const radar = await getRadar(workspaceId);
       res.json({ ...radar, opportunities: radar.opportunities.slice(0, 20), total: radar.opportunities.length });
     }),
@@ -213,10 +198,10 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.post(
     '/api/customer/reviews/generate',
-    handle(requirePaidWs, async (req, res, workspaceId) => {
+    workspaceRoute('results', async (req, res, workspaceId) => {
       const review = await generateBusinessReview(workspaceId, requirePeriod(String(req.body.period || '')));
       await helpers.writeAudit(workspaceId, req, 'customer.review_generated', 'business_review', review.id, `Wrote the business review for ${review.periodYm} (${review.summarySource}).`);
       res.json({ review });
-    }),
+    }, { paid: true }),
   );
 }
