@@ -57,7 +57,7 @@ signed webhooks.
 - Business Review actions cannot be assigned to a person.
 - The team tool in the owner's company area still matches people by email. It is for the owner's staff only.
 - Health changes are shown in the app only. Email alerts are not built yet.
-- "Campaigns & ROI" and "Today's Growth" still show campaign revenue typed in by the customer. It is separate from the
+- "Campaigns & ROI" still shows campaign revenue typed in by the customer. It is separate from the
   recorded sales in Business Review, and the two can differ.
 - Reports use UTC months and US dollars only.
 - One server process, with scheduling and limits in memory. Sending messages at volume needs a real job queue first.
@@ -193,6 +193,7 @@ Creative & Offer Lab was replaced.
 | `GET /pictures`, `POST /pictures`, `PATCH`, `DELETE /pictures/:id` | Library with use, results and advice; add, rename, delete |
 | `POST /pictures/slides` | Texts for a series of graphics. Saves nothing |
 | `PUT /brand-look` | Logo and colors |
+| `GET /home` | Tasks of today for the person's role, this month's numbers, next posts, and which pages have enough data |
 | `GET /what-if`, `POST /what-if/explain`, `POST /what-if/plans`, `POST /what-if/plans/:id/start`, `DELETE /what-if/plans/:id` | Usual numbers and plans; explain; save, start and delete a plan |
 | `GET /forecast`, `POST /forecast/explain` | Forecasts, goals, earlier forecasts and advice; the same in plain words |
 | `GET /experiments`, `POST /experiments`, `PUT`, `DELETE /experiments/:id` | Tests with counts, plan and advice; write version B; delete |
@@ -418,6 +419,15 @@ months, two months after launch.
 - The server calculates saved plans again from its own records.
 - Not included: profit, repeat purchases after the period, ads getting more expensive, delays until a change works. "Answer leads
   faster" is not offered as a question, because the records cannot tell how much it changes closing.
+
+**Home page and menu rules**
+- Order of tasks: someone waits or something is broken, then actions the team chose, then ideas. At most one idea per module and
+  five in total. Ideas for goals that are behind come first. The order is in `src/utils/todayTasks.ts`.
+- People only see tasks their role may do. A new module adds its findings in `homeService.ts`.
+- A module that fails is logged and left out; the page still opens.
+- The numbers are recorded sales, won leads and new leads of this month. Campaign revenue typed in by hand is not used here.
+- The menu has Home and five groups. Page Tests, Forecast and What If stay behind "more, once you have more data" until they can
+  show something. They can always be opened.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

@@ -1,0 +1,90 @@
+import { and, asc, eq, gte, inArray, ne, or } from 'drizzle-orm';
+import type { CustomerRole } from '../config/customerRoles.ts';
+import { db } from '../db/index.ts';
+import { businessActions, clients, posts, socialConnections } from '../db/schema.ts';
+import { daysBetween } from '../utils/businessHealth.ts';
+import type { Finding } from '../utils/businessIntelligence.ts';
+import { buildTodayTasks, sectionOfAction } from '../utils/todayTasks.ts';
+import { getRadar } from './businessHealthService.ts';
+import { computeBusinessFacts, requirePeriod } from './businessIntelligenceService.ts';
+import { getCompetitorFindings } from './competitorService.ts';
+import { getCreativeFindings } from './creativeService.ts';
+import { getEmailFindings } from './emailService.ts';
+import { getTests } from './experimentService.ts';
+import { getForecast } from './forecastService.ts';
+import { getLoyaltyFindings } from './loyaltyService.ts';
+import { getReviewFindings } from './reviewService.ts';
+import { getSeoFindings } from './seoService.ts';
+import { getShopFindings } from './shopService.ts';
+import { getWebsiteFindings, listUndecided } from './websiteService.ts';
+import { getWhatIf } from './whatIfService.ts';
+
+const HOME_METRICS = ['revenue', 'new_customers', 'new_leads'];
+
+/** One module with a problem must not take the home page down. The error is logged, its ideas are left out. */
+const orNull = <T>(module: string, work: Promise<T>): Promise<T | null> =>
+  work.catch((err) => {
+    console.error('Home page: a module failed', { module, err });
+    return null;
+  });
+
+export async function getHome(workspaceId: string, role: CustomerRole, now = new Date()) {
+  const today = now.toISOString().slice(0, 10);
+  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, ...lists] = await Promise.all([
+    computeBusinessFacts(workspaceId, requirePeriod(today.slice(0, 7), now), now),
+    db.select({ name: clients.name, createdAt: clients.createdAt }).from(clients).where(and(eq(clients.workspaceId, workspaceId), eq(clients.pipelineStage, 'new_lead'))),
+    db
+      .select({ id: posts.id, status: posts.status, platform: posts.platform, scheduledFor: posts.scheduledFor, caption: posts.caption })
+      .from(posts)
+      .where(and(eq(posts.workspaceId, workspaceId), ne(posts.status, 'published'), or(gte(posts.scheduledFor, today), inArray(posts.status, ['pending_review', 'scheduled', 'failed']))))
+      .orderBy(asc(posts.scheduledFor)),
+    db.select({ expiresAt: socialConnections.expiresAt }).from(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin'))),
+    db.select().from(businessActions).where(and(eq(businessActions.workspaceId, workspaceId), eq(businessActions.status, 'open'))).orderBy(asc(businessActions.createdAt)),
+    orNull('experiments', getTests(workspaceId)),
+    orNull('forecast', getForecast(workspaceId, now)),
+    orNull('whatif', getWhatIf(workspaceId, now)),
+    orNull('radar', getRadar(workspaceId)),
+    orNull('website', getWebsiteFindings(workspaceId, now)),
+    orNull('email', getEmailFindings(workspaceId, now)),
+    orNull('loyalty', getLoyaltyFindings(workspaceId)),
+    orNull('reviews', getReviewFindings(workspaceId)),
+    orNull('shop', getShopFindings(workspaceId)),
+    orNull('seo', getSeoFindings(workspaceId)),
+    orNull('competitors', getCompetitorFindings(workspaceId)),
+    orNull('creative', getCreativeFindings(workspaceId)),
+  ]);
+  const found: Finding[] = [
+    ...facts.findings,
+    ...lists.flatMap((l) => l ?? []),
+    ...(tests?.findings ?? []),
+    ...(forecast?.findings ?? []),
+    ...(whatIf?.findings ?? []),
+    ...(radar?.opportunities ?? []).map((o): Finding => ({ key: o.key, goalMetric: o.goalMetric, title: o.title, detail: o.evidence, section: o.section })),
+  ];
+  // An action from an earlier month is still open, so its suggestion is not new.
+  const findings = (await listUndecided(workspaceId, found)).filter((f) => !actions.some((a) => a.findingKey === f.key));
+
+  return {
+    period: facts.period,
+    metrics: facts.metrics.filter((m) => HOME_METRICS.includes(m.key)).map((m) => ({ ...m, goal: facts.goals.find((g) => g.metric === m.key) ?? null })),
+    tasks: buildTodayTasks({
+      role,
+      today,
+      newLeads: leads.map((l) => ({ name: l.name, days: daysBetween(l.createdAt, now) })),
+      posts: postRows,
+      linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired',
+      findings,
+      behind: facts.goals.filter((g) => g.status === 'behind').map((g) => g.metric),
+      actions: actions.map((a) => ({ id: a.id, findingKey: a.findingKey, title: a.title, detail: a.detail, section: sectionOfAction(a.findingKey) })),
+    }),
+    upcoming: postRows.filter((p) => p.scheduledFor >= today && p.status !== 'failed').slice(0, 4),
+    newLeads: leads.length,
+    /** Pages that need a history of records. The menu keeps them apart until they can say something. */
+    ready: {
+      experiments: Boolean(tests && (tests.tests.length > 0 || tests.pages.some((p) => p.plan.source === 'history'))),
+      forecast: Boolean(forecast?.forecasts.some((f) => f.status === 'ready')),
+      whatif: Boolean(whatIf && (whatIf.plans.length > 0 || whatIf.base.leads.value !== null)),
+    },
+  };
+}
+export type HomeData = Awaited<ReturnType<typeof getHome>>;

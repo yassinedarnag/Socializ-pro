@@ -1,24 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  LayoutDashboard,
-  Palette,
-  Gift,
-  Search,
-  Binoculars,
-  ShoppingCart,
-  Star,
-  Mail,
-  PanelsTopLeft,
-  Route,
   PenTool,
-  Calculator,
   Calendar,
-  ClipboardList,
-  FlaskConical,
-  HeartPulse,
-  Users,
-  TrendingUp,
-  CreditCard,
   Sun,
   Moon,
   LogOut,
@@ -31,16 +14,14 @@ import {
   Copy,
   Menu,
   X,
-  Trash2,
-  Link2,
   Repeat2,
   Target,
-  Telescope,
-  Layers,
-  ShieldCheck,
 } from 'lucide-react';
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
+import type { HomeData } from '../../services/homeService.ts';
+import { CustomerMenu, tabLabel, type CustomerTab } from './CustomerMenu.tsx';
+import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
@@ -65,8 +46,6 @@ import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
 import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
 import { PicturePicker } from './PicturePicker.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
-
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'whatif' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -174,31 +153,6 @@ interface CustomerOverview {
   checklist: Array<{ id: string; label: string; done: boolean; section: CustomerTab }>;
 }
 
-const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'today', label: "Today's Growth", icon: LayoutDashboard },
-  { id: 'brand', label: 'Brand Kit', icon: Palette },
-  { id: 'studio', label: 'Post & Ad Studio', icon: PenTool },
-  { id: 'creative', label: 'Brand & Creative Studio', icon: Layers },
-  { id: 'calendar', label: 'Content Calendar', icon: Calendar },
-  { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
-  { id: 'experiments', label: 'Page Tests', icon: FlaskConical },
-  { id: 'seo', label: 'Search Engines', icon: Search },
-  { id: 'competitors', label: 'Competitors', icon: Binoculars },
-  { id: 'email', label: 'Email Marketing', icon: Mail },
-  { id: 'leads', label: 'Leads Inbox', icon: Users },
-  { id: 'shop', label: 'Online Shop', icon: ShoppingCart },
-  { id: 'loyalty', label: 'Loyalty', icon: Gift },
-  { id: 'reviews', label: 'Reviews', icon: Star },
-  { id: 'journey', label: 'Sources & Journeys', icon: Route },
-  { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
-  { id: 'forecast', label: 'Forecast', icon: Telescope },
-  { id: 'whatif', label: 'What If', icon: Calculator },
-  { id: 'health', label: 'Health & Opportunities', icon: HeartPulse },
-  { id: 'review', label: 'Business Review', icon: ClipboardList },
-  { id: 'team', label: 'Team & Approvals', icon: ShieldCheck },
-  { id: 'billing', label: 'Plan & Usage', icon: CreditCard },
-];
-
 /** What someone needs to change things on a page. Pages without an entry hide their own buttons. */
 const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission>> = {
   brand: 'settings',
@@ -214,11 +168,6 @@ const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission>> = {
 
 /** Pages that are only forms: everything on them is switched off without permission. */
 const WRITE_ONLY_TABS: readonly CustomerTab[] = ['brand', 'studio'];
-
-const fmtMoney = (n: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(
-    Number.isFinite(n) ? n : 0,
-  );
 
 interface CustomerPortalProps {
   workspaceId: string;
@@ -253,6 +202,8 @@ export function CustomerPortal({
   const [overview, setOverview] = useState<CustomerOverview | null>(null);
   const role: CustomerRole = overview?.role ?? 'viewer';
   const may = (permission: CustomerPermission) => roleCan(role, permission);
+  const [home, setHome] = useState<HomeData | null>(null);
+  const [homeError, setHomeError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -339,6 +290,23 @@ export function CustomerPortal({
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  // Also feeds the menu. A slow answer for an earlier request must not replace a newer one.
+  const homeRequest = useRef(0);
+  const loadHome = useCallback(async () => {
+    const request = ++homeRequest.current;
+    setHomeError('');
+    try {
+      const res = (await apiCall(`/api/customer/home?workspaceId=${encodeURIComponent(workspaceId)}`)) as HomeData;
+      if (request === homeRequest.current) setHome(res);
+    } catch (err) {
+      if (request === homeRequest.current) setHomeError(err instanceof Error ? err.message : 'Could not load your tasks.');
+    }
+  }, [apiCall, workspaceId]);
+  useEffect(() => setHome(null), [workspaceId]);
+  useEffect(() => {
+    if (overview) void loadHome();
+  }, [overview, tab === 'today', loadHome]);
 
   useEffect(() => {
     if (liveRefreshTick > 0) {
@@ -698,7 +666,6 @@ export function CustomerPortal({
   const cardCls =
     'rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5';
 
-  const completedSteps = overview ? overview.checklist.filter((c) => c.done).length : 0;
   const filteredPosts = (overview?.posts ?? []).filter((p) => calendarFilter === 'all' || p.status === calendarFilter);
 
   const renderSidebar = () => (
@@ -720,30 +687,15 @@ export function CustomerPortal({
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Customer Navigation">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setTab(item.id);
-                setMobileNavOpen(false);
-              }}
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-left text-sm font-medium transition-colors whitespace-nowrap cursor-pointer ${
-                active
-                  ? 'bg-orange-500 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      <CustomerMenu
+        tab={tab}
+        ready={home?.ready ?? {}}
+        newLeads={home?.newLeads ?? 0}
+        onSelect={(next) => {
+          setTab(next);
+          setMobileNavOpen(false);
+        }}
+      />
 
       <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
         {workspaces.length > 1 && (
@@ -839,7 +791,7 @@ export function CustomerPortal({
               <span className="mx-2" aria-hidden="true">
                 /
               </span>
-              <span>{NAV_ITEMS.find((n) => n.id === tab)?.label}</span>
+              <span>{tabLabel(tab)}</span>
             </div>
           </div>
 
@@ -873,147 +825,22 @@ export function CustomerPortal({
             </div>
           ) : (
             <fieldset disabled={WRITE_ONLY_TABS.includes(tab) && !may(TAB_PERMISSION[tab]!)} className="min-w-0 space-y-6">
-              {/* TAB 1: Today's Growth */}
               {tab === 'today' && (
-                <div className="space-y-6">
-                  <div>
-                    <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">
-                      Turn social media into predictable revenue
-                    </h1>
-                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                      {overview.subscription.plan.name} plan · {overview.quotas.posts.remaining} posts left this month · {overview.posts.length} total drafts and scheduled items
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className={cardCls}>
-                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Revenue tracked</div>
-                      <div className="mt-2 font-mono text-2xl font-bold tabular-nums">{fmtMoney(overview.roi.totalRevenueUsd)}</div>
-                      <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        {overview.roi.roas !== null ? `${overview.roi.roas}x ROAS` : 'Log a campaign to measure'}
-                      </div>
-                    </div>
-                    <div className={cardCls}>
-                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Net profit after ads</div>
-                      <div className={`mt-2 font-mono text-2xl font-bold tabular-nums ${overview.roi.netProfitUsd < 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                        {fmtMoney(overview.roi.netProfitUsd)}
-                      </div>
-                      <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        Spend {fmtMoney(overview.roi.totalSpendUsd)}
-                      </div>
-                    </div>
-                    <div className={cardCls}>
-                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Customer leads</div>
-                      <div className="mt-2 font-mono text-2xl font-bold tabular-nums">{overview.leads.length}</div>
-                      <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        {overview.roi.cplUsd !== null ? `$${overview.roi.cplUsd} avg cost/lead` : 'From your leads inbox'}
-                      </div>
-                    </div>
-                    <div className={cardCls}>
-                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Monthly post quota</div>
-                      <div className="mt-2 font-mono text-2xl font-bold tabular-nums">
-                        {overview.quotas.posts.used}/{overview.quotas.posts.limit}
-                      </div>
-                      <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        {overview.quotas.aiCredits.used}/{overview.quotas.aiCredits.limit} AI credits
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                    <div className={`${cardCls} lg:col-span-5 flex flex-col justify-between`}>
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <h2 className="font-display text-lg font-semibold">Launch checklist</h2>
-                          <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                            {completedSteps}/{overview.checklist.length} done
-                          </span>
-                        </div>
-                        <ul className="mt-4 divide-y divide-slate-200 dark:divide-slate-800">
-                          {overview.checklist.map((item) => (
-                            <li key={item.id} className="py-3 flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <span
-                                  className={`h-5 w-5 rounded-full flex items-center justify-center border shrink-0 ${
-                                    item.done
-                                      ? 'bg-emerald-600 border-emerald-600 text-white'
-                                      : 'border-slate-300 dark:border-slate-700'
-                                  }`}
-                                >
-                                  {item.done && <Check className="h-3 w-3" />}
-                                </span>
-                                <span className={`text-sm truncate ${item.done ? 'line-through text-slate-400' : ''}`}>
-                                  {item.label}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setTab(item.section)}
-                                className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline whitespace-nowrap cursor-pointer"
-                              >
-                                {item.done ? 'Review' : 'Open'}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleGenerate7DayPlan()}
-                        className={`${primaryBtnCls} mt-4 w-full`}
-                      >
-                        {busy ? 'Generating plan…' : 'Generate 7-Day Social Plan'}
-                      </button>
-                    </div>
-
-                    <div className={`${cardCls} lg:col-span-7 flex flex-col`}>
-                      <div className="flex items-center justify-between">
-                        <h2 className="font-display text-lg font-semibold">Upcoming content</h2>
-                        <button
-                          type="button"
-                          onClick={() => setTab('calendar')}
-                          className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
-                        >
-                          Open calendar
-                        </button>
-                      </div>
-                      {overview.posts.length === 0 ? (
-                        <div className="flex-1 flex flex-col items-center justify-center py-10 text-center">
-                          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm">
-                            No posts yet. Generate a 7-day social plan tailored to your Brand Kit to get started fast.
-                          </p>
-                          <button type="button" onClick={() => setTab('brand')} className={`${secondaryBtnCls} mt-4`}>
-                            Set up Brand Kit
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
-                          {overview.posts.slice(0, 5).map((p) => (
-                            <div key={p.id} className="py-3 flex items-start justify-between gap-4">
-                              <div className="min-w-0">
-                                <div className="text-xs text-slate-500 dark:text-slate-400">
-                                  {p.platform} · {p.scheduledFor || 'Unscheduled'} · {p.status}
-                                </div>
-                                <p className="mt-1 text-sm text-slate-800 dark:text-slate-200 line-clamp-2">
-                                  {p.caption}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => void copyCaption(`${p.caption}\n\n${p.hashtags}`)}
-                                className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
-                                aria-label="Copy caption"
-                              >
-                                <Copy className="h-4 w-4" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <HomeWorkspace
+                  workspaceId={workspaceId}
+                  role={role}
+                  businessName={overview.brandKit.businessName || overview.workspace.name}
+                  home={home}
+                  error={homeError}
+                  checklist={overview.checklist}
+                  hasPosts={overview.posts.length > 0}
+                  planBusy={busy}
+                  apiCall={apiCall}
+                  notify={notify}
+                  onReload={loadHome}
+                  onGeneratePlan={() => void handleGenerate7DayPlan()}
+                  onOpenSection={setTab}
+                />
               )}
 
               {/* TAB 2: Brand Kit & 3-Minute Website Auto-Onboarding */}

@@ -1967,6 +1967,57 @@ test('what if: own numbers, saved plan, real results after the start', { skip },
   assert.equal((await pool.query('SELECT 1 FROM what_if_plans WHERE workspace_id = $1', [u.ws])).rowCount, 0);
 });
 
+test('home: the tasks of today, for the person who looks', { skip }, async () => {
+  const u = await register('homely', { 'X-Forwarded-For': '10.11.0.1' });
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const get = async () => {
+    const r = await api('GET', '/api/customer/home');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body;
+  };
+  const kinds = (d: any) => d.tasks.filter((t: any) => t.kind !== 'idea').map((t: any) => t.key);
+  const month = new Date().toISOString().slice(0, 7);
+  const today = new Date().toISOString().slice(0, 10);
+
+  assert.equal((await api('GET', '/api/customer/home', undefined, other.token)).status, 403);
+  let d = await get();
+  assert.deepEqual([kinds(d), d.upcoming, d.newLeads, d.ready], [[], [], 0, { experiments: false, forecast: false, whatif: false }]);
+  assert.deepEqual(d.metrics.map((m: any) => [m.key, m.value]), [['revenue', null], ['new_customers', null], ['new_leads', 0]]);
+
+  // A lead and a post for today are waiting.
+  const { lead } = (await api('POST', '/api/customer/leads', { name: 'Ann Lee', leadSource: 'Web' })).body;
+  const post = await createPost(u, 'Instagram', { scheduledFor: today });
+  await pool.query(`UPDATE posts SET status = 'draft', approved_at = NULL WHERE id = $1`, [post.id]);
+  d = await get();
+  assert.deepEqual([kinds(d), d.tasks[0].title, d.newLeads, d.upcoming.length], [['now:leads', 'now:approve'], 'Answer Ann Lee', 1, 1]);
+
+  // Approved, but this app cannot post to Instagram: the person has to.
+  await pool.query(`UPDATE posts SET status = 'scheduled', approved_at = now() WHERE id = $1`, [post.id]);
+  assert.deepEqual(kinds(await get()), ['now:leads', 'now:post']);
+  await pool.query(`UPDATE posts SET status = 'published', published_at = now() WHERE id = $1`, [post.id]);
+  await pool.query(`UPDATE clients SET pipeline_stage = 'contacted' WHERE id = $1`, [lead.id]);
+  d = await get();
+  assert.deepEqual([kinds(d), d.newLeads], [[], 0], 'handled tasks disappear');
+
+  // An idea can be hidden, or accepted, and then it is a plan until it is done.
+  const ideas = d.tasks.filter((t: any) => t.kind === 'idea');
+  assert.ok(ideas.length >= 2, JSON.stringify(d.tasks));
+  assert.equal((await api('POST', '/api/customer/actions', { period: month, findingKey: ideas[0].key, status: 'dismissed' })).status, 201);
+  assert.equal((await api('POST', '/api/customer/actions', { period: month, findingKey: ideas[1].key, status: 'open' })).status, 201);
+  d = await get();
+  assert.ok(!d.tasks.some((t: any) => t.key === ideas[0].key));
+  const plan = d.tasks.filter((t: any) => t.key === ideas[1].key);
+  assert.deepEqual(plan.map((t: any) => t.kind), ['chosen']);
+  assert.equal((await api('PATCH', `/api/customer/actions/${plan[0].actionId}`, { status: 'done' })).status, 200);
+  assert.ok(!(await get()).tasks.some((t: any) => t.key === ideas[1].key));
+
+  // Goals show next to this month's numbers.
+  await api('PUT', '/api/customer/goals', { metric: 'new_leads', period: month, targetValue: 1 });
+  d = await get();
+  assert.deepEqual([d.metrics[2].value, d.metrics[2].goal.status], [1, 'reached']);
+});
+
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
   const u = earlyAccount;
   const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });

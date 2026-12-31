@@ -351,12 +351,13 @@ export async function getCustomerPortalOverview(workspaceId: string) {
   const entitlement = evaluateEntitlement(sub);
 
   const checklist = [
-    { id: 'brand', label: 'Complete your Brand Kit & audience', done: brandKit.onboardingCompleted, section: 'brand' },
-    { id: 'plan', label: 'Generate your first 7-day social plan', done: postRows.length >= 3, section: 'studio' },
-    { id: 'linkedin', label: 'Connect LinkedIn', done: Boolean(linkedin), section: 'calendar' },
-    { id: 'calendar', label: 'Approve at least 1 scheduled post', done: postRows.some((p) => p.status === 'scheduled' || p.status === 'published'), section: 'calendar' },
-    { id: 'leads', label: 'Add or capture your first customer lead', done: leadRows.length > 0, section: 'leads' },
-    { id: 'roi', label: 'Log a campaign to track real ROAS & profit', done: metricRows.length > 0, section: 'roi' },
+    { id: 'brand', label: 'Tell us about your business in the Brand Kit', done: brandKit.onboardingCompleted, section: 'brand' },
+    { id: 'plan', label: 'Create your first 3 posts', done: postRows.length >= 3, section: 'studio' },
+    // Without the app's own LinkedIn keys this step could never be finished.
+    ...(linkedin || isLinkedInConfigured() ? [{ id: 'linkedin', label: 'Connect LinkedIn', done: Boolean(linkedin), section: 'calendar' }] : []),
+    { id: 'calendar', label: 'Approve your first post', done: postRows.some((p) => p.status === 'scheduled' || p.status === 'published'), section: 'calendar' },
+    { id: 'leads', label: 'Add your first lead', done: leadRows.length > 0, section: 'leads' },
+    { id: 'roi', label: 'Enter what you spend on ads', done: metricRows.length > 0, section: 'roi' },
   ];
 
   return {
