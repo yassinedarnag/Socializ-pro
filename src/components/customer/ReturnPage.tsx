@@ -36,7 +36,7 @@ export function ReturnPage() {
         <button
           type="button"
           onClick={() => window.close()}
-          className="rounded-lg bg-orange-500 hover:bg-orange-400 px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+          className="btn-main px-4 py-2 text-sm font-semibold cursor-pointer"
         >
           Close this tab
         </button>

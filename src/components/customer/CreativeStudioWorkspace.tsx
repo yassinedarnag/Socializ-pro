@@ -90,7 +90,7 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
         </div>
         <div className="flex flex-wrap lg:flex-nowrap shrink-0 items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 self-start lg:self-auto">
           {MODES.filter((m) => mayWork || m.id === 'library').map((m) => (
-            <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => setMode(m.id)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${mode === m.id ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-400'}`}>
+            <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => setMode(m.id)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap cursor-pointer ${mode === m.id ? 'seg-on' : 'text-slate-600 dark:text-slate-400'}`}>
               <m.icon className="h-3.5 w-3.5" /> {m.label}
             </button>
           ))}

@@ -77,7 +77,7 @@ export function LinkedInConnection({ workspaceId, linkedin, apiCall, notify, onR
         : 'LinkedIn publishing is not available on this server yet. You can still copy posts and share them yourself.';
 
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="panel p-4 flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 className="font-display text-sm font-semibold">LinkedIn</h2>
         <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{text}</p>
@@ -87,7 +87,7 @@ export function LinkedInConnection({ workspaceId, linkedin, apiCall, notify, onR
           type="button"
           disabled={busy}
           onClick={() => void connect()}
-          className="rounded-lg bg-orange-500 hover:bg-orange-400 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+          className="btn-main disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
         >
           {linkedin.displayName ? 'Reconnect LinkedIn' : 'Connect LinkedIn'}
         </button>

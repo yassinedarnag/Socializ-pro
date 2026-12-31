@@ -12,7 +12,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { setLocalSession, signInWithGoogle, type LocalSessionUser } from '../lib/firebase.ts';
-import { EarthHorizonGraphic, MultiverseLogo } from './MultiverseBranding.tsx';
+import { MultiverseLogo } from './MultiverseBranding.tsx';
 
 export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
   const [identifier, setIdentifier] = useState('');
@@ -136,10 +136,10 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
   };
 
   return (
-    <div className="min-h-screen cockpit-bg flex items-center justify-center p-6 relative overflow-hidden">
-      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-slate-700/50 bg-[#0b1220]/90 backdrop-blur-xl shadow-2xl overflow-hidden">
+    <div className="dark portal min-h-screen !bg-[#0f1010] flex items-center justify-center p-6 relative overflow-hidden">
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-white/10 bg-[#181a1a] shadow-2xl overflow-hidden">
         {/* Left Brand Panel */}
-        <div className="order-2 lg:order-1 lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between relative border-t lg:border-t-0 lg:border-r border-slate-800/80">
+        <div className="order-2 lg:order-1 lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between relative border-t lg:border-t-0 lg:border-r border-slate-800">
           <div>
             <div className="flex items-center gap-3">
               <MultiverseLogo className="h-10 w-10" />
@@ -158,33 +158,31 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               Plan your content, get it signed off by you or your client, publish to LinkedIn, and keep your leads and results in the same place.
             </p>
 
+          </div>
+          <div>
             <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
+              <div className="rounded-xl border border-slate-800 bg-[#202323] p-3.5">
                 <PenTool className="h-4 w-4 text-orange-400 mb-2" />
                 <div className="text-xs font-semibold text-white">Write</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">AI drafts in your brand voice</div>
+                <div className="text-xs text-slate-400 mt-0.5">AI drafts in your brand voice</div>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
-                <CheckCheck className="h-4 w-4 text-purple-400 mb-2" />
+              <div className="rounded-xl border border-slate-800 bg-[#202323] p-3.5">
+                <CheckCheck className="h-4 w-4 text-orange-400 mb-2" />
                 <div className="text-xs font-semibold text-white">Approve</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Nothing goes out without a yes</div>
+                <div className="text-xs text-slate-400 mt-0.5">Nothing goes out without a yes</div>
               </div>
-              <div className="rounded-xl border border-slate-800 bg-[#0f172a]/80 p-3.5">
-                <Send className="h-4 w-4 text-sky-400 mb-2" />
+              <div className="rounded-xl border border-slate-800 bg-[#202323] p-3.5">
+                <Send className="h-4 w-4 text-orange-400 mb-2" />
                 <div className="text-xs font-semibold text-white">Publish</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">Straight to LinkedIn on the day</div>
+                <div className="text-xs text-slate-400 mt-0.5">Straight to LinkedIn on the day</div>
               </div>
             </div>
           </div>
 
-          <div className="h-6" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 overflow-hidden opacity-85">
-            <EarthHorizonGraphic className="w-full h-full" />
-          </div>
         </div>
 
         {/* Right Sign-In Panel */}
-        <div className="order-1 lg:order-2 lg:col-span-5 p-8 sm:p-10 flex flex-col justify-center bg-[#070b15]/85">
+        <div className="order-1 lg:order-2 lg:col-span-5 p-8 sm:p-10 flex flex-col justify-center bg-[#131414]">
           <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-400 mb-3">
             <ShieldCheck className="h-4 w-4" />
             {setupRequired ? 'First-Run Owner Setup' : 'Private workspace'}
@@ -214,7 +212,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                 }}
                 className={`py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   authMode === 'signin'
-                    ? 'bg-orange-500 text-white'
+                    ? 'seg-on'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -228,7 +226,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                 }}
                 className={`py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                   authMode === 'signup'
-                    ? 'bg-orange-500 text-white'
+                    ? 'seg-on'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -251,7 +249,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label htmlFor="setup-name" className="block text-[11px] font-medium text-slate-300 mb-1">
+                    <label htmlFor="setup-name" className="block text-xs font-medium text-slate-300 mb-1">
                       Full Name
                     </label>
                     <input
@@ -260,11 +258,11 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                       value={setupDisplayName}
                       onChange={(e) => setSetupDisplayName(e.target.value)}
                       placeholder="Your Name"
-                      className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                      className="w-full field px-3 py-2.5 text-xs text-white placeholder-slate-500 "
                     />
                   </div>
                   <div>
-                    <label htmlFor="setup-username" className="block text-[11px] font-medium text-slate-300 mb-1">
+                    <label htmlFor="setup-username" className="block text-xs font-medium text-slate-300 mb-1">
                       Username
                     </label>
                     <input
@@ -273,13 +271,13 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                       value={setupUsername}
                       onChange={(e) => setSetupUsername(e.target.value)}
                       placeholder="yourhandle"
-                      className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                      className="w-full field px-3 py-2.5 text-xs text-white placeholder-slate-500 "
                     />
                   </div>
                 </div>
                 {authMode === 'signup' && !setupRequired && (
                   <div>
-                    <label htmlFor="signup-business" className="block text-[11px] font-medium text-slate-300 mb-1">
+                    <label htmlFor="signup-business" className="block text-xs font-medium text-slate-300 mb-1">
                       Business / Brand Name
                     </label>
                     <input
@@ -288,7 +286,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                       value={setupBusinessName}
                       onChange={(e) => setSetupBusinessName(e.target.value)}
                       placeholder="e.g. Atlas Coffee Roasters"
-                      className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-xs text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                      className="w-full field px-3 py-2.5 text-xs text-white placeholder-slate-500 "
                     />
                   </div>
                 )}
@@ -296,7 +294,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             )}
 
             <div>
-              <label htmlFor="login-identifier" className="block text-[11px] font-medium text-slate-300 mb-1">
+              <label htmlFor="login-identifier" className="block text-xs font-medium text-slate-300 mb-1">
                 {setupRequired ? 'Owner Email' : authMode === 'signup' ? 'Work Email' : 'Email or Username'}
               </label>
               <div className="relative">
@@ -310,13 +308,13 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder={setupRequired ? 'you@company.com' : 'Email or username'}
                   required
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/40 focus:outline-none transition-colors"
+                  className="w-full field pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 "
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="login-password" className="block text-[11px] font-medium text-slate-300 mb-1">
+              <label htmlFor="login-password" className="block text-xs font-medium text-slate-300 mb-1">
                 Password
               </label>
               <div className="relative">
@@ -330,7 +328,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
                   required
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] pl-9 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/40 focus:outline-none transition-colors"
+                  className="w-full field pl-9 pr-10 py-2.5 text-sm text-white placeholder-slate-500 "
                 />
                 <button
                   type="button"
@@ -345,7 +343,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
 
             {setupRequired && setupTokenRequired && (
               <div>
-                <label htmlFor="setup-token" className="block text-[11px] font-medium text-slate-300 mb-1">
+                <label htmlFor="setup-token" className="block text-xs font-medium text-slate-300 mb-1">
                   Owner Setup Token
                 </label>
                 <input
@@ -356,14 +354,14 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                   onChange={(e) => setSetupToken(e.target.value)}
                   placeholder="OWNER_SETUP_TOKEN from the server settings"
                   required
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                  className="w-full field px-3 py-2.5 text-sm text-white placeholder-slate-500 "
                 />
               </div>
             )}
 
             {(setupRequired || authMode === 'signup') && (
               <div>
-                <label htmlFor="setup-confirm" className="block text-[11px] font-medium text-slate-300 mb-1">
+                <label htmlFor="setup-confirm" className="block text-xs font-medium text-slate-300 mb-1">
                   Confirm Password
                 </label>
                 <input
@@ -374,7 +372,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                   onChange={(e) => setSetupConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"
                   required
-                  className="w-full rounded-xl border border-slate-700/80 bg-[#0b1220] px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-orange-500 focus:outline-none"
+                  className="w-full field px-3 py-2.5 text-sm text-white placeholder-slate-500 "
                 />
               </div>
             )}
@@ -382,7 +380,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             <button
               type="submit"
               disabled={submitting || googleSigningIn}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 disabled:opacity-60 text-white font-semibold text-sm py-2.5 px-4 transition-all shadow-lg shadow-orange-500/20 cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 btn-main disabled:opacity-60 font-semibold text-sm py-2.5 px-4 cursor-pointer"
             >
               {setupRequired || authMode === 'signup' ? <UserPlus className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
               {submitting
@@ -402,7 +400,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
 
           <div className="my-4 flex items-center gap-3">
             <div className="h-px flex-1 bg-slate-800" />
-            <span className="text-[11px] uppercase tracking-wider text-slate-500">or optional</span>
+            <span className="text-xs text-slate-500">or</span>
             <div className="h-px flex-1 bg-slate-800" />
           </div>
 
@@ -410,7 +408,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             type="button"
             onClick={handleGoogleSignIn}
             disabled={googleSigningIn || submitting}
-            className="w-full flex items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-[#0f172a]/80 hover:bg-slate-800/90 hover:border-slate-600 disabled:opacity-60 text-slate-200 font-medium text-xs py-2.5 px-4 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center gap-2.5 btn-quiet disabled:opacity-60 font-medium text-xs py-2.5 px-4 transition-colors cursor-pointer"
           >
             <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -421,7 +419,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             {googleSigningIn ? 'Opening Google Sign-In…' : 'Continue with Google'}
           </button>
 
-          <p className="mt-4 text-[11px] text-slate-500 leading-relaxed">
+          <p className="mt-4 text-xs text-slate-500 leading-relaxed">
             Your password is stored as a one-way hash, never as text.
           </p>
         </div>

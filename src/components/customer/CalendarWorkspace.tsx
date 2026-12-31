@@ -244,13 +244,13 @@ export function CalendarWorkspace({
     notify('Calendar CSV downloaded.', 'success');
   };
 
-  const cardCls = 'rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90';
+  const cardCls = 'panel';
   const inputCls =
-    'w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500';
+    'w-full field px-3 py-2 text-sm text-slate-900 dark:text-slate-100';
   const btnSecondaryCls =
-    'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer disabled:opacity-50';
+    'inline-flex items-center justify-center gap-1.5 btn-quiet px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer disabled:opacity-50';
   const btnPrimaryCls =
-    'inline-flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap cursor-pointer disabled:opacity-50';
+    'inline-flex items-center justify-center gap-1.5 btn-main px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50';
 
   const statusTone = (st: string) =>
     st === 'scheduled'
@@ -323,7 +323,7 @@ export function CalendarWorkspace({
             type="button"
             onClick={() => setViewMode('grid')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
-              viewMode === 'grid' ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-400'
+              viewMode === 'grid' ? 'seg-on' : 'text-slate-600 dark:text-slate-400'
             }`}
           >
             <CalendarIcon className="h-3.5 w-3.5" />
@@ -333,7 +333,7 @@ export function CalendarWorkspace({
             type="button"
             onClick={() => setViewMode('list')}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer ${
-              viewMode === 'list' ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-400'
+              viewMode === 'list' ? 'seg-on' : 'text-slate-600 dark:text-slate-400'
             }`}
           >
             <List className="h-3.5 w-3.5" />

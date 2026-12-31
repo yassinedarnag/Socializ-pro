@@ -101,8 +101,8 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
     </span>
   );
   const item = ({ id, label, icon: Icon }: Item, nested = true) => (
-    <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-5 pr-1' : 'py-2.5 px-3'} ${tab === id ? 'bg-orange-500 text-white' : idleCls}`}>
-      <Icon className="h-4 w-4 shrink-0" />
+    <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-6 pr-1' : 'py-2.5 px-3'} ${tab === id ? 'seg-on' : idleCls}`}>
+      <Icon className={`h-4 w-4 shrink-0 ${tab === id ? 'text-orange-700 dark:text-orange-400' : ''}`} />
       <span className="truncate">{label}</span>
       {id === 'leads' && tab !== 'leads' && badge}
     </button>

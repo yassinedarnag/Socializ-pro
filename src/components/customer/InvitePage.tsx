@@ -78,7 +78,7 @@ export function InvitePage({ token, signedInEmail, onDone }: InvitePageProps) {
 
   const matches = invite && signedInEmail?.toLowerCase() === invite.email;
   return (
-    <div className="min-h-screen flex items-center justify-center p-5 bg-slate-50 dark:bg-[#050811] text-slate-900 dark:text-slate-100">
+    <div className="portal min-h-screen flex items-center justify-center p-5 text-slate-900 dark:text-slate-100">
       <div className={`${cardCls} w-full max-w-md space-y-4`}>
         <MultiverseLogo className="h-9 w-9" />
         {!invite ? (

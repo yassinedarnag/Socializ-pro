@@ -84,3 +84,148 @@
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.4);
 }
+
+/* ------------------------------------------------------------------------------------------------
+   Growth Studio, the customer side: graphite instead of blue-black, one font, one accent color.
+   Buttons and fields look like real material: light falls from above, pressing pushes them in.
+   .portal shifts the slate colors, so every module follows without changes of its own.
+   ------------------------------------------------------------------------------------------------ */
+@layer base {
+  .portal {
+    --font-display: 'Geist', system-ui, sans-serif;
+    --font-body: 'Geist', system-ui, sans-serif;
+    --color-slate-50: #f7f7f6;
+    --color-slate-100: #eeeeec;
+    --color-slate-200: #dededb;
+    --color-slate-300: #c4c4c0;
+    --color-slate-400: #8b8c8a;
+    --color-slate-500: #62645f;
+    --color-slate-600: #4b4d49;
+    --color-slate-700: #363835;
+    --color-slate-900: #171816;
+    --color-orange-400: #e8692a;
+    --color-orange-500: #d9560f;
+    --color-orange-600: #bd3f04;
+    --color-orange-700: #a83803;
+    font-family: var(--font-body);
+    font-feature-settings: 'cv11', 'ss01';
+    background-color: #f2f2f0;
+  }
+  body:has(.portal) {
+    background-color: #f2f2f0;
+  }
+  .dark body:has(.portal) {
+    background-color: #0f1010;
+  }
+  .dark .portal,
+  .dark.portal {
+    --color-slate-950: #0d0e0e;
+    --color-slate-900: #171919;
+    --color-slate-800: #2a2d2d;
+    --color-slate-700: #3c4040;
+    --color-slate-600: #565b5b;
+    --color-slate-500: #8a908f;
+    --color-slate-400: #a7adac;
+    --color-slate-300: #cfd3d2;
+    --color-slate-200: #e2e5e4;
+    --color-slate-100: #f1f3f2;
+    --color-orange-400: #f58a55;
+    background-color: #0f1010;
+  }
+}
+
+@layer components {
+  .panel {
+    border-radius: 14px;
+    border: 1px solid rgb(20 22 20 / 0.09);
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(20 22 20 / 0.05), 0 8px 24px -16px rgb(20 22 20 / 0.18);
+  }
+  .dark .panel {
+    border-color: rgb(255 255 255 / 0.07);
+    background: #181a1a;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 12px 28px -18px rgb(0 0 0 / 0.8);
+  }
+
+  .btn-main,
+  .btn-quiet {
+    border-radius: 9px;
+    border: 1px solid;
+    transition: background-color 0.12s, box-shadow 0.12s, transform 0.06s, filter 0.12s;
+  }
+  .btn-main {
+    color: #fff;
+    border-color: #a33604;
+    background: linear-gradient(180deg, #d94f0b, #bd3f04);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(60 20 0 / 0.35), 0 5px 12px -6px rgb(120 40 0 / 0.55);
+  }
+  .btn-main:hover:not(:disabled) {
+    background: linear-gradient(180deg, #d14a08, #b03a03);
+  }
+  .btn-quiet {
+    color: #232522;
+    border-color: #d0d0cc;
+    background: linear-gradient(180deg, #fff, #f5f5f3);
+    box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgb(20 22 20 / 0.08);
+  }
+  .btn-quiet:hover:not(:disabled) {
+    background: #efefec;
+  }
+  .dark .btn-quiet {
+    color: #eceeed;
+    border-color: #0a0b0b;
+    background: linear-gradient(180deg, #303333, #272a2a);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.5);
+  }
+  .dark .btn-quiet:hover:not(:disabled) {
+    background: linear-gradient(180deg, #3a3e3e, #2f3333);
+  }
+  .btn-main:active:not(:disabled),
+  .btn-quiet:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.28);
+  }
+  .portal :is(button, a, select, summary):focus-visible,
+  .btn-main:focus-visible,
+  .btn-quiet:focus-visible {
+    outline: 2px solid #e8692a;
+    outline-offset: 2px;
+  }
+
+  .field {
+    border-radius: 9px;
+    border: 1px solid #cfcfca;
+    background: #fff;
+    box-shadow: inset 0 1px 2px rgb(20 22 20 / 0.07);
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  .dark .field {
+    border-color: #3a3e3e;
+    background: #0f1111;
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.5);
+  }
+  .field:focus {
+    outline: none;
+    border-color: #d9560f;
+    box-shadow: 0 0 0 3px rgb(217 86 15 / 0.22);
+  }
+
+  /* The chosen one of several buttons, and the open page in the menu. */
+  .seg-on {
+    color: #171816;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(20 22 20 / 0.16), 0 0 0 1px rgb(20 22 20 / 0.07);
+  }
+  .dark .seg-on {
+    color: #fff;
+    background: #303434;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.5);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .btn-main,
+    .btn-quiet,
+    .field {
+      transition: none;
+    }
+  }
+}

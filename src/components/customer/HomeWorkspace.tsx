@@ -105,6 +105,8 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
       {guide?.open && (
         <GuidedStart workspaceId={workspaceId} guide={guide} kit={brandKit} linkedin={linkedin} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onRefresh={onRefresh} onReload={onReload} onCopy={onCopy} />
       )}
+      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]' : 'space-y-6'}>
+      <div className="space-y-6 min-w-0">
       {!guiding && setupFirst && setup}
       {home && (!guiding || tasks.length > 0) && (
         <section aria-label="Tasks for today" className="space-y-3">
@@ -144,27 +146,27 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
       )}
 
       {!guiding && !setupFirst && setup}
+      </div>
 
       {home && !guiding && (
+      <div className="space-y-6 min-w-0">
         <section aria-label="This month" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-base font-semibold">This month so far</h2>
             <button type="button" onClick={() => onOpenSection('review')} className="text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline cursor-pointer">Business Review</button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
             {home.metrics.map((m) => (
               <div key={m.key} className={cardCls}>
                 <p className={mutedCls}>{m.label}</p>
-                <p className={`mt-1 font-bold tabular-nums ${m.value === null ? 'text-base text-slate-500' : 'text-2xl'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
+                <p className={`mt-1 font-bold tabular-nums ${m.value === null ? 'text-base text-slate-500 dark:text-slate-400' : 'text-3xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
                 <p className={`mt-1 ${mutedCls}`}>{m.previous === null ? 'No record of last month' : `${format(m.previous, m.unit)} in all of last month`}</p>
                 {m.goal && <p className="mt-1 text-xs font-medium">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}
               </div>
             ))}
           </div>
         </section>
-      )}
 
-      {home && !guiding && (
         <section aria-label="Next posts" className={`${cardCls} space-y-3`}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-base font-semibold">Next posts</h2>
@@ -186,7 +188,9 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
             </ul>
           )}
         </section>
+      </div>
       )}
+      </div>
     </div>
   );
 }

@@ -243,13 +243,13 @@ export function RoiAnalyticsWorkspace({
     notify('Executive ROI report (.md) downloaded.', 'success');
   };
 
-  const cardCls = 'rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5';
+  const cardCls = 'panel p-5';
   const inputCls =
-    'w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-orange-500';
+    'w-full field px-3 py-2 text-sm text-slate-900 dark:text-slate-100';
   const primaryBtnCls =
-    'inline-flex items-center justify-center gap-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap cursor-pointer';
+    'inline-flex items-center justify-center gap-1.5 btn-main disabled:opacity-50 px-4 py-2 text-xs font-semibold whitespace-nowrap cursor-pointer';
   const secondaryBtnCls =
-    'inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer disabled:opacity-50';
+    'inline-flex items-center justify-center gap-1.5 btn-quiet px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap cursor-pointer disabled:opacity-50';
 
   const maxPeriodVal = Math.max(1, ...series.points.map((p) => Math.max(p.spendUsd, p.revenueUsd)));
 
