@@ -19,7 +19,7 @@ your screen can differ from the ones here.
 | Google AI Studio | AI writing | Step 5 |
 | Stripe | Card payments. **Check now that Stripe supports your country** | Step 6 |
 | LinkedIn developer account | Publishing. Needs a LinkedIn company page | Step 7 |
-| Resend | New-lead alerts and email marketing | Step 8 |
+| Resend | "Forgot password", new-lead alerts and email marketing | Step 8 |
 
 Use a paid plan for the app and the database. On free plans an app usually goes to sleep, and then planned posts and
 alerts do not go out. Free databases are often deleted after some weeks and have no backups.
@@ -141,7 +141,7 @@ Stripe's test card `4242 4242 4242 4242`. The plan changes within a few seconds.
 3. Set `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` and `EMAIL_FROM_ADDRESS` (for example `news@mail.yourdomain.com`).
    Leave `EMAIL_PROVIDER` empty.
 
-**Check:** turn on new-lead emails in Leads Inbox, confirm, and send your own form from a phone. The email arrives, and
+**Check:** sign out, use "Forgot password?" with your own account and choose a new password. Then turn on new-lead emails in Leads Inbox, confirm, and send your own form from a phone. The email arrives, and
 not in spam.
 
 ## 9. Before you let customers in

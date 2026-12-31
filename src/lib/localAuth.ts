@@ -2,10 +2,11 @@ import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { and, count, eq, gt, lt, ne, or } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { auditLogs, localAuthAccounts, localAuthSessions, users, workspaces } from '../db/schema.ts';
+import { auditLogs, localAuthAccounts, localAuthSessions, passwordResets, users, workspaces } from '../db/schema.ts';
 import { ensureUserWorkspace, seedWorkspaceIfNeeded } from '../db/seed.ts';
 import { broadcastWorkspaceEvent } from './realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
+import { canResetPasswords, requestPasswordReset, resetPassword } from '../services/passwordReset.ts';
 import { findInvite, hasLocalAccount, registerFromInvite } from '../services/teamService.ts';
 import {
   createOpaqueSessionToken,
@@ -283,6 +284,7 @@ export async function registerPublicAuthRoutes(
         // The setup form is only offered through /?setup=owner, so customers see the normal sign-in.
         ownerSetupAvailable: !hasOwner,
         ownerSetupTokenRequired: isSetupTokenRequired(),
+        passwordResetAvailable: canResetPasswords(),
       });
     } catch (error) {
       console.error('GET /api/auth/config error:', error);
@@ -548,6 +550,28 @@ export async function registerPublicAuthRoutes(
     }
   });
 
+  app.post('/api/auth/password/forgot', applyRateLimit('auth_forgot', 5), (req: Request, res: Response) => {
+    const identifier = typeof req.body?.identifier === 'string' ? req.body.identifier.trim().slice(0, 200) : '';
+    if (!identifier) return void res.status(400).json({ error: 'Please enter your email or username.' });
+    if (!canResetPasswords()) return void res.status(503).json({ error: 'Password emails are not switched on yet. Please contact the person who runs this site.' });
+    // Answered before looking anything up: neither the words nor the time tell whether there is an account.
+    res.json({ ok: true });
+    requestPasswordReset(identifier).catch((error) => console.error('Password reset request failed:', error));
+  });
+
+  app.post('/api/auth/password/reset', applyRateLimit('auth_reset', 10), async (req: Request, res: Response) => {
+    try {
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+        throw new HttpError(400, `Password must be ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`);
+      }
+      await resetPassword(String(req.body?.token || ''), password);
+      res.json({ ok: true });
+    } catch (error) {
+      sendAuthError(res, error, 'Could not change your password.');
+    }
+  });
+
   app.post('/api/auth/logout', async (req: Request, res: Response) => {
     try {
       const authHeader = req.headers.authorization;
@@ -609,6 +633,7 @@ export function registerProtectedAuthRoutes(app: Express) {
         .update(localAuthAccounts)
         .set({ passwordHash: hashPassword(newPassword), updatedAt: new Date() })
         .where(eq(localAuthAccounts.id, account.id));
+      await db.delete(passwordResets).where(eq(passwordResets.uid, account.uid)); // an old emailed link must not undo this
 
       // Keep only the caller's current session token active
       const authHeader = req.headers.authorization || '';

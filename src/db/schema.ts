@@ -1026,6 +1026,16 @@ export const localAuthSessions = pgTable('local_auth_sessions', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+/** Links from "Forgot password" emails. Only a fingerprint of the key is kept. */
+export const passwordResets = pgTable('password_resets', {
+  tokenHash: text('token_hash').primaryKey(),
+  uid: text('uid')
+    .references(() => users.uid, { onDelete: 'cascade' })
+    .notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => [index('password_resets_uid_idx').on(t.uid)]);
+
 // 39. Persistent Agent Episodic & Semantic Memory (Mem0 / Letta pattern)
 export const agentMemories = pgTable('agent_memories', {
   id: text('id').primaryKey(),

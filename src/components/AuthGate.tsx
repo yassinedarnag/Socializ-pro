@@ -12,6 +12,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { setLocalSession, signInWithGoogle, type LocalSessionUser } from '../lib/firebase.ts';
+import { ForgotPasswordPage } from './PasswordPages.tsx';
 import { MultiverseLogo } from './MultiverseBranding.tsx';
 
 export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
@@ -29,6 +30,8 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
   const [setupBusinessName, setSetupBusinessName] = useState('');
   const [setupConfirmPassword, setSetupConfirmPassword] = useState('');
 
+  const [forgot, setForgot] = useState(false);
+  const [resetAvailable, setResetAvailable] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [googleSigningIn, setGoogleSigningIn] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -38,6 +41,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
     fetch('/api/auth/config')
       .then((res) => (res.ok ? res.json() : null))
       .then((cfg) => {
+        if (active && cfg) setResetAvailable(cfg.passwordResetAvailable !== false);
         if (active && cfg && new URLSearchParams(window.location.search).get('setup') === 'owner') {
           setSetupRequired(Boolean(cfg.ownerSetupAvailable));
           setSetupTokenRequired(Boolean(cfg.ownerSetupTokenRequired));
@@ -134,6 +138,8 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
       setGoogleSigningIn(false);
     }
   };
+
+  if (forgot) return <ForgotPasswordPage available={resetAvailable} identifier={identifier} onBack={() => setForgot(false)} />;
 
   return (
     <div className="dark portal min-h-screen flex items-center justify-center p-6 relative overflow-hidden">
@@ -294,9 +300,14 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             </div>
 
             <div>
-              <label htmlFor="login-password" className="block text-xs font-medium text-slate-300 mb-1">
-                Password
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <label htmlFor="login-password" className="text-xs font-medium text-slate-300">
+                  Password
+                </label>
+                {!setupRequired && authMode === 'signin' && (
+                  <button type="button" onClick={() => setForgot(true)} className="-my-2 min-h-9 cursor-pointer text-xs font-semibold text-white underline underline-offset-2">Forgot password?</button>
+                )}
+              </div>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                 <input

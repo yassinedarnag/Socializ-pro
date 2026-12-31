@@ -46,8 +46,8 @@ export function launchItems(env: NodeJS.ProcessEnv, visitor: { ip: string; forwa
 
   const email = getEmailMode(env);
   if (email === 'live') add('email', 'Sending email', 'ready', 'Emails are really sent.');
-  else if (email === 'test') add('email', 'Sending email', 'look', 'Test mode: nothing is sent, new-lead alerts included.');
-  else add('email', 'Sending email', 'missing', 'Set RESEND_API_KEY, RESEND_WEBHOOK_SECRET, EMAIL_FROM_ADDRESS and APP_URL.');
+  else if (email === 'test') add('email', 'Sending email', 'look', 'Test mode: nothing is sent. New-lead alerts and "Forgot password" do not work.');
+  else add('email', 'Sending email', 'missing', 'Set RESEND_API_KEY, RESEND_WEBHOOK_SECRET, EMAIL_FROM_ADDRESS and APP_URL. Until then nobody can use "Forgot password".');
 
   if (has('OWNER_SETUP_TOKEN')) add('token', 'Owner setup code', 'look', 'Your owner account exists. Remove OWNER_SETUP_TOKEN from the server settings.');
   return items;

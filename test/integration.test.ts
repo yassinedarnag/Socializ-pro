@@ -910,6 +910,51 @@ const until = async <T>(what: string, fn: () => Promise<T | undefined | false>):
   throw new Error(`Timed out: ${what}\n${serverLog.slice(-1500)}`);
 };
 
+test('forgot password: a link by email that works once, and tells nobody who has an account', { skip }, async () => {
+  const from = (n: number) => ({ 'X-Forwarded-For': `10.18.0.${n}` });
+  const u = await register('forgetful', from(1));
+  const email = `forgetful-${run}@example.com`;
+  const ask = (identifier: string, n: number) => call('POST', '/api/auth/password/forgot', { headers: from(n), body: { identifier } });
+  const reset = (token: string, password: string, n = 5) => call('POST', '/api/auth/password/reset', { headers: from(n), body: { token, password } });
+  const login = (password: string) => call('POST', '/api/auth/login', { headers: from(6), body: { identifier: email, password } });
+  const mails = (subject: RegExp) => [...mailbox.values()].filter((m) => m.mail.to[0] === email && subject.test(m.mail.subject));
+  const links = async (n: number) => {
+    const found = await until(`email ${n}`, async () => { const m = mails(/Choose a new/); return m.length >= n && m; });
+    return found.map((m) => /https:\/\/app\.example\.com\/#reset=([a-f0-9]{64})/.exec(m.mail.text)![1]);
+  };
+  assert.equal((await call('GET', '/api/auth/config')).body.passwordResetAvailable, true);
+
+  const [known, unknown] = [await ask(` ${email.toUpperCase()} `, 2), await ask(`nobody-${run}@example.com`, 2)];
+  assert.deepEqual([known.status, known.body], [unknown.status, unknown.body], 'the same answer with and without an account');
+  assert.equal((await ask(' ', 2)).status, 400);
+  const [first] = await links(1);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM password_resets WHERE token_hash = $1', [first])).rows[0].n, 0, 'the key itself is not stored');
+  assert.ok(!serverLog.includes(first), 'nor logged');
+
+  // By username too, and three emails an hour at most.
+  await ask(`forgetful-${run}`, 3);
+  await links(2);
+  await ask(email, 3);
+  const [, second, third] = await links(3);
+  await ask(email, 3);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(mails(/Choose a new/).length, 3);
+
+  await pool.query(`UPDATE password_resets SET expires_at = now() AT TIME ZONE 'UTC' - interval '1 minute' WHERE token_hash = $1`, [crypto.createHash('sha256').update(third).digest('hex')]);
+  assert.equal((await reset(third, 'brand new pass 1')).status, 410, 'too old');
+  assert.equal((await reset('f'.repeat(64), 'brand new pass 1')).status, 410);
+  assert.equal((await reset(first, 'short')).status, 400);
+  assert.equal((await login('correct horse 9')).status, 200, 'the old password works until a new one is chosen');
+
+  // Two clicks at once: one wins.
+  assert.deepEqual((await Promise.all([reset(first, 'brand new pass 1'), reset(first, 'brand new pass 2')])).map((r) => r.status).sort(), [200, 410]);
+  assert.equal((await reset(second, 'brand new pass 3')).status, 410, 'the other links die with it');
+  assert.equal((await login('correct horse 9')).status, 401);
+  assert.deepEqual([(await login('brand new pass 1')).status, (await login('brand new pass 2')).status].sort(), [200, 401]);
+  assert.equal((await call('GET', '/api/auth/me', { token: u.token })).status, 401, 'signed out everywhere');
+  await until('the notice', async () => mails(/was changed/).length === 1);
+});
+
 test('email marketing: consent, approval, sending, reports, unsubscribe and results', { skip }, async () => {
   const u = earlyAccount;
   const other = await stranger();
@@ -2267,6 +2312,8 @@ test('email marketing: a sudden stop, many bounces, and the stand-in', { skip },
   await pool.query(`UPDATE email_campaigns SET send_at = now() AT TIME ZONE 'UTC' WHERE id = $1`, [waiting]);
   const before = calls.filter((c) => c.path.startsWith('/api.resend.com')).length;
   await startServer({ EMAIL_PROVIDER: 'test' });
+  assert.equal((await call('GET', '/api/auth/config')).body.passwordResetAvailable, false);
+  assert.equal((await call('POST', '/api/auth/password/forgot', { body: { identifier: 'anyone' } })).status, 503, 'says so instead of promising an email');
   assert.match((await until('the switch to be noticed', async () => { const c = await campaignOf(waiting); return c.status === 'stopped' && c; })).stopReason, /switched/);
   const used = (await api('GET', '/api/customer/email')).body.usage.used;
   const trial = await save('Trial run');

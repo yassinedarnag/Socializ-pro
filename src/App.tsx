@@ -38,6 +38,7 @@ import { DataImportModal } from './components/modules/DataImportModal.tsx';
 import { KnowledgeRagHub } from './components/modules/KnowledgeRagModule.tsx';
 import { CustomerPortal } from './components/customer/CustomerPortal.tsx';
 import { PublicApprovalBoardPage } from './components/customer/PublicApprovalBoardPage.tsx';
+import { ResetPasswordPage } from './components/PasswordPages.tsx';
 import { InvitePage } from './components/customer/InvitePage.tsx';
 import { ReturnPage } from './components/customer/ReturnPage.tsx';
 import { PublicLeadFormPage } from './components/customer/PublicLeadFormPage.tsx';
@@ -91,6 +92,7 @@ export default function App() {
   const [dbReady, setDbReady] = useState<boolean | null>(null);
   // The key sits after the # so it is never sent to a server or saved in its logs.
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('invite') || '');
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('reset') || '');
   const [liveRefreshTick, setLiveRefreshTick] = useState(0);
   const [toast, setToast] = useState<{ msg: string; tone: 'success' | 'error' | 'info' } | null>(null);
 
@@ -194,10 +196,10 @@ export default function App() {
 
   useEffect(() => {
     // An open invitation comes first: loading would give a new teammate a workspace of their own.
-    if (authReady && authUser && !data && !inviteToken) {
+    if (authReady && authUser && !data && !inviteToken && !resetToken) {
       void loadBootstrap(readLastWorkspace());
     }
-  }, [authReady, authUser, data, inviteToken, loadBootstrap]);
+  }, [authReady, authUser, data, inviteToken, resetToken, loadBootstrap]);
 
   useEffect(() => {
     if (!authUser) return;
@@ -293,6 +295,22 @@ export default function App() {
       <div className="min-h-screen cockpit-bg flex items-center justify-center text-slate-300 text-sm">
         Loading…
       </div>
+    );
+  }
+
+  if (resetToken) {
+    return (
+      <ErrorBoundary>
+        <ResetPasswordPage
+          token={resetToken}
+          signedIn={Boolean(authUser)}
+          onDone={() => {
+            window.history.replaceState(null, '', '/');
+            setData(null);
+            setResetToken('');
+          }}
+        />
+      </ErrorBoundary>
     );
   }
 

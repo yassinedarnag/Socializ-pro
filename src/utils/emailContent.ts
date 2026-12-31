@@ -220,6 +220,26 @@ export function renderAlertConfirm(f: { businessName: string; color: string; con
   };
 }
 
+const ACCOUNT_COLOR = '#1c4b80';
+
+export function renderPasswordReset(f: { url: string; minutes: number }): { subject: string; html: string; text: string } {
+  const paragraphs = ['Someone asked for a new password for your account at MULTIVERSE ADVANCE.', `If that was you, choose a new one now. The link works once, for ${f.minutes} minutes.`, 'If it was not you, ignore this email. Your password stays the same.'];
+  return {
+    subject: 'Choose a new password',
+    html: layout({ title: 'Choose a new password', color: ACCOUNT_COLOR, preheader: '', paragraphs, button: { label: 'Choose a new password', url: f.url }, footer: 'We never ask for your password by email.' }),
+    text: [...paragraphs, `Choose a new password: ${f.url}`].join('\n\n'),
+  };
+}
+
+export function renderPasswordChanged(f: { appUrl: string }): { subject: string; html: string; text: string } {
+  const paragraphs = ['The password of your account at MULTIVERSE ADVANCE was changed. You were signed out on all devices.', 'If that was not you, open the sign-in page and use "Forgot password?" right away.'];
+  return {
+    subject: 'Your password was changed',
+    html: layout({ title: 'Your password was changed', color: ACCOUNT_COLOR, preheader: '', paragraphs, button: { label: 'Go to sign in', url: f.appUrl }, footer: 'We never ask for your password by email.' }),
+    text: [...paragraphs, `Go to sign in: ${f.appUrl}`].join('\n\n'),
+  };
+}
+
 /** Small public page for confirming and unsubscribing. Links are often opened by scanners, so the button decides. */
 export function renderEmailChoicePage(p: { nonce: string; title: string; text: string; button?: string }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(p.title)}</title>
