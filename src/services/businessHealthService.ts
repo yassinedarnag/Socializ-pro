@@ -14,7 +14,7 @@ const EXPLAIN_AI_CREDITS = 2;
 /** A handled opportunity stays hidden this long, then may be suggested again. */
 const RADAR_REST_DAYS = 30;
 
-async function runChecks(workspaceId: string, now = new Date()) {
+export async function runChecks(workspaceId: string, now = new Date()) {
   const [records, limits, [linkedin]] = await Promise.all([
     loadRecords(workspaceId),
     getHealthLimits(workspaceId),

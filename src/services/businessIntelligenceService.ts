@@ -26,6 +26,8 @@ import {
   buildRuleSummary,
   computeContributions,
   computeMetrics,
+  computePipeline,
+  computeSameDaysBefore,
   computeTrend,
   evaluateGoals,
   getReportingPeriod,
@@ -95,6 +97,8 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
     goals,
     contributions: computeContributions(records, period),
     trend: computeTrend(records, period.ym, now),
+    pipeline: computePipeline(records),
+    sameDaysBefore: computeSameDaysBefore(records, now),
     findings: buildFindings(records, period, metrics, goals, now, limits.leadWaitDays),
   };
 }

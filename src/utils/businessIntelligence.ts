@@ -156,6 +156,28 @@ export function computeTrend(records: BusinessRecords, ym: string, now: Date, mo
 
 const OPEN_STAGES = new Set(['new_lead', 'contacted', 'qualified', 'proposal', 'negotiation']);
 
+/** Open leads per stage, in the order a deal moves, as it stands now. */
+export function computePipeline(records: BusinessRecords) {
+  const open = records.leads.filter((l) => OPEN_STAGES.has(l.pipelineStage));
+  return [...OPEN_STAGES].map((stage) => {
+    const leads = open.filter((l) => l.pipelineStage === stage);
+    return { stage, leads: leads.length, valueUsd: round2(leads.reduce((sum, l) => sum + l.monthlyValueUsd, 0)) };
+  });
+}
+
+/** Last month up to the same day and hour, because a month that is not over cannot be compared with a full one. */
+export function computeSameDaysBefore(records: BusinessRecords, now: Date): Record<GoalMetric, number | null> {
+  const ym = shiftPeriod(now.toISOString().slice(0, 7), -1);
+  const full = getReportingPeriod(ym, now)!;
+  const day = Math.min(now.getUTCDate(), full.daysTotal);
+  const end = new Date(Math.min(full.end.getTime(), full.start.getTime() + (now.getTime() - Date.parse(`${now.toISOString().slice(0, 7)}-01T00:00:00Z`))));
+  const lastDay = `${ym}-${String(day).padStart(2, '0')}`;
+  const part = countsFor({ ...records, transactions: records.transactions.filter((t) => t.occurredOn <= lastDay) }, { ...full, end });
+  const whole = countsFor(records, full);
+  // Sales came later that month: the answer for these days is 0, not "not recorded".
+  return { revenue: part.revenue ?? (whole.revenue === null ? null : 0), new_customers: part.new_customers, new_leads: part.new_leads, posts_published: part.posts_published };
+}
+
 export function computeMetrics(records: BusinessRecords, period: ReportingPeriod, previous: ReportingPeriod | null): Metric[] {
   const now = countsFor(records, period);
   const before = previous ? countsFor(records, previous) : null;

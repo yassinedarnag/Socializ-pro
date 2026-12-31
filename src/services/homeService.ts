@@ -5,7 +5,7 @@ import { businessActions, clients, posts, socialConnections } from '../db/schema
 import { daysBetween } from '../utils/businessHealth.ts';
 import type { Finding } from '../utils/businessIntelligence.ts';
 import { buildTodayTasks, sectionOfAction } from '../utils/todayTasks.ts';
-import { getRadar } from './businessHealthService.ts';
+import { getRadar, runChecks } from './businessHealthService.ts';
 import { computeBusinessFacts, requirePeriod } from './businessIntelligenceService.ts';
 import { getCompetitorFindings } from './competitorService.ts';
 import { getCreativeFindings } from './creativeService.ts';
@@ -31,7 +31,7 @@ const orNull = <T>(module: string, work: Promise<T>): Promise<T | null> =>
 
 export async function getHome(workspaceId: string, role: CustomerRole, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
-  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, guide, ...lists] = await Promise.all([
+  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, health, guide, ...lists] = await Promise.all([
     computeBusinessFacts(workspaceId, requirePeriod(today.slice(0, 7), now), now),
     db.select({ name: clients.name, createdAt: clients.createdAt }).from(clients).where(and(eq(clients.workspaceId, workspaceId), eq(clients.pipelineStage, 'new_lead'))),
     db
@@ -45,6 +45,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     orNull('forecast', getForecast(workspaceId, now)),
     orNull('whatif', getWhatIf(workspaceId, now)),
     orNull('radar', getRadar(workspaceId)),
+    orNull('health', runChecks(workspaceId, now)),
     orNull('guide', getGuide(workspaceId, now)),
     orNull('website', getWebsiteFindings(workspaceId, now)),
     orNull('email', getEmailFindings(workspaceId, now)),
@@ -68,8 +69,14 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
 
   return {
     period: facts.period,
-    metrics: facts.metrics.filter((m) => HOME_METRICS.includes(m.key)).map((m) => ({ ...m, goal: facts.goals.find((g) => g.metric === m.key) ?? null })),
+    metrics: facts.metrics.filter((m) => HOME_METRICS.includes(m.key)).map((m) => ({ ...m, goal: facts.goals.find((g) => g.metric === m.key) ?? null, sameDaysBefore: facts.sameDaysBefore[m.key as keyof typeof facts.sameDaysBefore] })),
     trend: facts.trend,
+    pipeline: facts.pipeline,
+    health: health?.checks.map(({ key, label, status }) => ({ key, label, status })) ?? null,
+    week: Array.from({ length: 7 }, (_, i) => {
+      const day = new Date(Date.parse(today) + i * 86_400_000).toISOString().slice(0, 10);
+      return { day, posts: postRows.filter((p) => p.status !== 'failed' && p.scheduledFor.startsWith(day)).length };
+    }),
     leadSources: facts.contributions.filter((c) => c.leads > 0).map((c) => ({ label: c.source, value: c.leads })),
     tasks: buildTodayTasks({
       role,

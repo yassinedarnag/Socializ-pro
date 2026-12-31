@@ -2002,6 +2002,7 @@ test('home: the tasks of today, for the person who looks', { skip }, async () =>
   assert.deepEqual([kinds(d), d.upcoming, d.newLeads, d.ready], [[], [], 0, { experiments: false, forecast: false, whatif: false }]);
   assert.deepEqual(d.metrics.map((m: any) => [m.key, m.value]), [['revenue', null], ['new_customers', null], ['new_leads', 0]]);
   assert.deepEqual([d.trend.revenue.length, d.trend.revenue.at(-1), d.leadSources], [6, { ym: month, value: null, open: true }, []]);
+  assert.deepEqual([d.week.length, d.week[0], d.pipeline.map((s: any) => s.leads), d.health.length > 0], [7, { day: today, posts: 0 }, [0, 0, 0, 0, 0], true]);
 
   // A lead and a post for today are waiting.
   const { lead } = (await api('POST', '/api/customer/leads', { name: 'Ann Lee', leadSource: 'Web' })).body;

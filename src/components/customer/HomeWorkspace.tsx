@@ -37,6 +37,32 @@ const METRIC_ICON: Record<string, Icon3dName> = { revenue: 'roi', new_customers:
 const KIND: Record<TodayTask['kind'], string> = { now: 'Waiting for you', chosen: 'You planned this', idea: 'Idea' };
 const GOAL_TEXT = { no_data: 'Nothing recorded yet', reached: 'Goal reached', on_track: 'On track', behind: 'Behind', missed: 'Missed', too_early: 'Too early to say' };
 const POST_STATUS: Record<string, string> = { draft: 'Draft', pending_review: 'Waiting for approval', scheduled: 'Approved', publishing: 'Publishing' };
+const STAGE: Record<string, string> = { new_lead: 'New', contacted: 'Contacted', qualified: 'Qualified', proposal: 'Offer sent', negotiation: 'Negotiating' };
+const HEALTH = { problem: ['Problem', '#e0454f'], watch: ['Watch', '#dd9a1c'], good: ['Good', '#1fa877'], unknown: ['Not enough data', '#8496a6'] } as const;
+const HEALTH_ORDER = ['problem', 'watch', 'good', 'unknown'];
+const METRIC_PAGE: Record<string, CustomerTab> = { revenue: 'review', new_customers: 'journey', new_leads: 'leads' };
+
+type HomeMetric = HomeData['metrics'][number];
+
+/** Against the same days of last month. In words, so it never depends on color or an arrow. */
+function changeText(m: HomeMetric): string {
+  if (m.sameDaysBefore === null) return 'No record of last month';
+  const diff = Math.round(((m.value ?? 0) - m.sameDaysBefore) * 100) / 100;
+  if (diff === 0) return 'Same as this day last month';
+  return `${format(Math.abs(diff), m.unit)} ${diff > 0 ? 'more' : 'less'} than this day last month`;
+}
+
+/** Six months as small glass columns. The exact numbers are on the big screen below. */
+function MiniColumns({ points, color }: { points: HomeData['trend']['revenue']; color: string }) {
+  const max = Math.max(...points.map((p) => p.value ?? 0));
+  if (max <= 0) return null;
+  return (
+    <div aria-hidden="true" className="flex h-14 items-end gap-1 sm:h-20 sm:gap-1.5">
+      {points.map((p) => <span key={p.ym} className={`mini ${p.open ? '' : 'opacity-60'}`} style={{ height: `${Math.max(4, ((p.value ?? 0) / max) * 100)}%`, '--mini': color } as React.CSSProperties} />)}
+    </div>
+  );
+}
+
 const greeting = (hour: number) => (hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon');
 const dayName = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : date);
 
@@ -68,6 +94,8 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
   const tasks = (home?.tasks ?? []).filter((t) => !guiding || (t.kind === 'now' && t.section !== 'calendar'));
   const first = tasks[0];
   const goals = (home?.metrics ?? []).filter((m) => m.goal);
+  const openLeads = home?.pipeline.reduce((n, s) => n + s.leads, 0) ?? 0;
+  const pipelineValue = home?.pipeline.reduce((n, s) => n + s.valueUsd, 0) ?? 0;
   const waiting = tasks.filter((t) => t.kind === 'now').length;
   const shown = showAll ? tasks : tasks.slice(0, SHOWN);
 
@@ -98,9 +126,10 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
 
   return (
     <div className="space-y-6">
-      <section aria-label="Welcome" className="hero flex min-h-60 flex-col justify-center gap-4 p-6 pb-32 sm:p-9 sm:pb-40 md:pb-9">
-        <div className="md:max-w-[46%]">
-          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">{guiding ? `Welcome, ${firstName}!` : `${greeting(new Date().getHours())}, ${firstName}!`}</h1>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      <section aria-label="Welcome" className={`hero flex min-h-60 flex-col justify-center gap-4 p-6 pb-44 sm:p-9 sm:pb-40 md:pb-9 ${home && !guiding ? 'xl:col-span-8' : 'xl:col-span-12'}`}>
+        <div className="md:max-w-[52%]">
+          <h1 className="font-display text-3xl 2xl:text-4xl font-bold tracking-tight text-balance">{guiding ? `Welcome, ${firstName}!` : `${greeting(new Date().getHours())}, ${firstName}!`}</h1>
           <p className="mt-2 text-base">{guiding ? 'Three steps: your business, a page that collects leads, and your first post.' : first ? `First for ${businessName}: ${first.title}.` : home ? `Nothing is waiting for you at ${businessName}.` : businessName}</p>
         </div>
         {!guiding && first && (
@@ -109,6 +138,24 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
           </div>
         )}
       </section>
+      {home && !guiding && (
+          <section aria-label="Goals" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-semibold">Goals this month</h2>
+              <button type="button" onClick={() => onOpenSection('review')} className={secondaryBtnCls}>{goals.length > 0 ? 'Change' : 'Set a goal'}</button>
+            </div>
+            <div className="my-auto flex items-start justify-center gap-4">
+              {goals.length > 0 ? (
+                goals.map((m) => (
+                  <Ring3d key={m.key} label={m.label} pct={m.value === null ? null : Math.max(0, (m.value / m.goal!.target) * 100)} center={m.value === null ? '—' : `${Math.max(0, Math.round((m.value / m.goal!.target) * 100))}%`} note={`${format(m.value, m.unit)} of ${format(m.goal!.target, m.unit)}`} color={RING_COLOR[m.key] ?? '#3987e5'} />
+                ))
+              ) : (
+                <Ring3d label="Setup steps done" pct={((checklist.length - steps.length) / Math.max(1, checklist.length)) * 100} center={`${checklist.length - steps.length} of ${checklist.length}`} note="No goals yet. Set one to see here how far you are." color="#199e70" />
+              )}
+            </div>
+          </section>
+      )}
+      </div>
 
       {error && (
         <div role="alert" className={`${cardCls} flex flex-wrap items-center justify-between gap-3`}>
@@ -127,58 +174,31 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
             <h2 className="font-display text-lg font-semibold">This month so far</h2>
             <button type="button" onClick={() => onOpenSection('review')} className={secondaryBtnCls}>Business Review</button>
           </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
             {home.metrics.map((m) => (
-              <div key={m.key} data-area={METRIC_AREA[m.key] ?? 'home'} className="stat p-4 sm:p-5">
-                <span className="tile h-12 w-12"><Icon3d name={METRIC_ICON[m.key] ?? 'review'} className="" /></span>
-                <p className="mt-3 text-sm font-semibold">{m.label}</p>
-                <p className={`mt-0.5 font-bold tabular-nums ${m.value === null ? 'text-base' : 'text-3xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
-                <p className="mt-0.5 text-xs">{m.previous === null ? 'No record of last month' : `${format(m.previous, m.unit)} in all of last month`}</p>
-                {m.goal && <p className="mt-1 text-xs font-semibold">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}
+              <div key={m.key} data-area={METRIC_AREA[m.key] ?? 'home'} className="stat stat-link flex flex-col p-4 sm:p-5">
+                <div className="flex min-h-14 items-start justify-between gap-3 sm:min-h-20">
+                  <span className="tile h-12 w-12"><Icon3d name={METRIC_ICON[m.key] ?? 'review'} className="" /></span>
+                  <MiniColumns points={home.trend[m.key as keyof HomeData['trend']]} color={RING_COLOR[m.key] ?? '#3987e5'} />
+                </div>
+                <button type="button" onClick={() => onOpenSection(METRIC_PAGE[m.key] ?? 'review')} className="mt-3 text-left text-sm font-semibold cursor-pointer after:absolute after:inset-0 after:rounded-[22px]">{m.label}</button>
+                <p className={`mt-0.5 font-bold tabular-nums ${m.value === null ? 'text-base' : 'text-3xl 2xl:text-4xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
+                <p className="mt-1 text-xs">{changeText(m)}</p>
+                {m.goal && <p className="mt-auto pt-2 text-xs font-semibold">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}
               </div>
             ))}
-            <div data-area="home" className="stat p-4 sm:p-5">
-              <span className="tile h-12 w-12"><Icon3d name="bell" className="" /></span>
+            <div data-area="home" className="stat flex flex-col p-4 sm:p-5">
+              <div className="min-h-14 sm:min-h-20"><span className="tile h-12 w-12"><Icon3d name="bell" className="" /></span></div>
               <p className="mt-3 text-sm font-semibold">Waiting for you</p>
-              <p className="mt-0.5 text-3xl font-bold tracking-tight tabular-nums">{waiting}</p>
-              <p className="mt-0.5 text-xs">{waiting === 1 ? 'task today' : 'tasks today'}</p>
+              <p className="mt-0.5 text-3xl 2xl:text-4xl font-bold tracking-tight tabular-nums">{waiting}</p>
+              <p className="mt-1 text-xs">{waiting === 1 ? 'task today' : 'tasks today'}</p>
+              <p className="mt-auto pt-2 text-xs font-semibold">{tasks.filter((t) => t.kind === 'chosen').length} planned, {tasks.filter((t) => t.kind === 'idea').length} ideas</p>
             </div>
           </div>
         </section>
       )}
 
-      {home && !guiding && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          <TrendScreen trend={home.trend} className="xl:col-span-7 xl:row-span-2 2xl:col-span-6 2xl:row-span-1" />
-          <section aria-label="Goals" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-5 2xl:col-span-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-lg font-semibold">Goals this month</h2>
-              <button type="button" onClick={() => onOpenSection('review')} className={secondaryBtnCls}>{goals.length > 0 ? 'Change' : 'Set a goal'}</button>
-            </div>
-            <div className="my-auto flex items-start justify-center gap-4">
-              {goals.length > 0 ? (
-                goals.map((m) => (
-                  <Ring3d key={m.key} label={m.label} pct={m.value === null ? null : Math.max(0, (m.value / m.goal!.target) * 100)} center={m.value === null ? '—' : `${Math.max(0, Math.round((m.value / m.goal!.target) * 100))}%`} note={`${format(m.value, m.unit)} of ${format(m.goal!.target, m.unit)}`} color={RING_COLOR[m.key] ?? '#3987e5'} />
-                ))
-              ) : (
-                <Ring3d label="Setup steps done" pct={((checklist.length - steps.length) / Math.max(1, checklist.length)) * 100} center={`${checklist.length - steps.length} of ${checklist.length}`} note="No goals yet. Set one to see here how far you are." color="#199e70" />
-              )}
-            </div>
-          </section>
-          <section aria-label="Where leads come from" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-5 2xl:col-span-3">
-            <h2 className="font-display text-lg font-semibold">Where new leads come from</h2>
-            <div className="flex flex-1 items-center">
-              {home.leadSources.length > 0 ? (
-                <div className="w-full"><Donut3d title="New leads this month" unit="count" slices={home.leadSources} total={String(home.leadSources.reduce((n, s) => n + s.value, 0))} /></div>
-              ) : (
-                <p className="w-full text-center text-sm text-slate-300">No new leads this month yet.</p>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
-
-      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]' : 'space-y-6'}>
+      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'space-y-6'}>
       <div className="space-y-6 min-w-0">
       {!guiding && setupFirst && setup}
       {home && (!guiding || tasks.length > 0) && (
@@ -230,6 +250,15 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
             <h2 className="font-display text-base font-semibold">Next posts</h2>
             <button type="button" onClick={() => onOpenSection('calendar')} className={secondaryBtnCls}>Content Calendar</button>
           </div>
+          <ol aria-label="Posts in the next seven days" className="grid grid-cols-7 gap-1.5">
+            {home.week.map((d) => (
+              <li key={d.day} aria-label={`${dayName(d.day)}: ${d.posts} ${d.posts === 1 ? 'post' : 'posts'}`} className={`rounded-xl py-2 text-center text-xs ${d.posts > 0 ? 'seg-on font-semibold' : 'day-empty'}`}>
+                <span className="block">{dayName(d.day).slice(0, 2)}</span>
+                <span className="block text-base font-bold tabular-nums">{Number(d.day.slice(8))}</span>
+                <span className="block h-4">{d.posts > 0 ? `${d.posts}×` : ''}</span>
+              </li>
+            ))}
+          </ol>
           {home.upcoming.length === 0 ? (
             <div className="space-y-3">
               <p className="text-sm text-slate-500 dark:text-slate-400">{hasPosts ? 'Nothing is planned from today on.' : 'No posts yet. We can draft a week of posts from your Brand Kit. You check them before they go out.'}</p>
@@ -246,9 +275,58 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
             </ul>
           )}
         </section>
+          {home.health && (
+            <section aria-label="Business health" className={`${cardCls} flex flex-col gap-2`}>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="font-display text-lg font-semibold">Business health</h2>
+                <button type="button" onClick={() => onOpenSection('health')} className={secondaryBtnCls}>See why</button>
+              </div>
+              <ul className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-1">
+                {[...home.health].sort((a, b) => HEALTH_ORDER.indexOf(a.status) - HEALTH_ORDER.indexOf(b.status)).map((c) => (
+                  <li key={c.key} className="flex min-h-12 items-center gap-3 border-b border-slate-300/60 dark:border-slate-700/60 text-sm">
+                    <span aria-hidden="true" className="lamp" style={{ '--lamp': HEALTH[c.status][1] } as React.CSSProperties} />
+                    <span className="min-w-0 flex-1">{c.label}</span>
+                    <span className="text-xs font-semibold">{HEALTH[c.status][0]}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
       </div>
       )}
       </div>
+
+      {home && !guiding && (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <TrendScreen trend={home.trend} className="xl:col-span-8" />
+
+          <section aria-label="Where leads come from" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-4">
+            <h2 className="font-display text-lg font-semibold">Where new leads come from</h2>
+            <div className="flex flex-1 items-center">
+              {home.leadSources.length > 0 ? (
+                <div className="w-full"><Donut3d title="New leads this month" unit="count" slices={home.leadSources} total={String(home.leadSources.reduce((n, s) => n + s.value, 0))} /></div>
+              ) : (
+                <p className="w-full text-center text-sm text-slate-300">No new leads this month yet.</p>
+              )}
+            </div>
+          </section>
+          <section aria-label="Open leads" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-12">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-semibold">Open leads</h2>
+              <button type="button" onClick={() => onOpenSection('leads')} className={secondaryBtnCls}>Open</button>
+            </div>
+            <p className="flex flex-wrap items-baseline gap-x-2"><span className="text-4xl font-bold tracking-tight tabular-nums">{openLeads}</span><span className="text-sm text-slate-300">{pipelineValue > 0 ? `worth about ${format(pipelineValue, 'usd')}, your own estimate` : openLeads > 0 ? 'no expected value written yet' : 'no lead is open right now'}</span></p>
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-5 sm:gap-5">
+              {home.pipeline.map((s) => (
+                <li key={s.stage} className="space-y-1.5">
+                  <div className="flex justify-between gap-2 text-sm"><span>{STAGE[s.stage] ?? s.stage}</span><span className="font-semibold tabular-nums">{s.leads}</span></div>
+                  <div className="groove">{s.leads > 0 && <div className="tube bg-[#3987e5]" style={{ width: `${(s.leads / openLeads) * 100}%` }} />}</div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

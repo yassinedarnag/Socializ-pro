@@ -4,6 +4,8 @@ import {
   buildFindings,
   computeContributions,
   computeMetrics,
+  computePipeline,
+  computeSameDaysBefore,
   computeTrend,
   evaluateGoals,
   getReportingPeriod,
@@ -80,6 +82,21 @@ describe('trend', () => {
     ]);
     assert.deepEqual(t.revenue.map((p) => p.value), [null, null, 80, null]);
     assert.ok(computeTrend(empty, '2027-03', now).new_leads.every((p) => p.value === null));
+  });
+});
+
+describe('home page numbers', () => {
+  it('compares with the same days of last month, and knows "none yet" from "not recorded"', () => {
+    const sale = (amountUsd: number, occurredOn: string) => ({ clientId: null, kind: 'sale', amountUsd, occurredOn });
+    const r = { ...empty, transactions: [sale(10, '2027-02-11'), sale(500, '2027-02-12')], leads: [lead('a', { createdAt: new Date('2027-02-10T12:00:00Z') }), lead('b', { createdAt: new Date('2027-02-20T12:00:00Z') })] };
+    assert.deepEqual([computeSameDaysBefore(r, now).revenue, computeSameDaysBefore(r, now).new_leads], [10, 1]);
+    assert.equal(computeSameDaysBefore({ ...empty, transactions: [sale(500, '2027-02-25')] }, now).revenue, 0);
+    assert.equal(computeSameDaysBefore(empty, now).revenue, null);
+    assert.equal(computeSameDaysBefore(r, new Date('2027-03-31T12:00:00Z')).revenue, 510, 'a shorter month counts whole');
+  });
+  it('counts open leads per stage and leaves out won and lost', () => {
+    const r = { ...empty, leads: [lead('a', { monthlyValueUsd: 50 }), lead('b'), lead('c', { pipelineStage: 'proposal' }), lead('d', { pipelineStage: 'won' }), lead('e', { pipelineStage: 'lost' })] };
+    assert.deepEqual(computePipeline(r).map((s) => [s.stage, s.leads, s.valueUsd]), [['new_lead', 2, 50], ['contacted', 0, 0], ['qualified', 0, 0], ['proposal', 1, 0], ['negotiation', 0, 0]]);
   });
 });
 
