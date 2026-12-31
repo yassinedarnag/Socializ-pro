@@ -814,6 +814,7 @@ export function CustomerPortal({
             <fieldset disabled={WRITE_ONLY_TABS.includes(tab) && !may(TAB_PERMISSION[tab]!)} className="min-w-0 space-y-6">
               {tab === 'today' && (
                 <HomeWorkspace
+                  key={workspaceId}
                   workspaceId={workspaceId}
                   role={role}
                   businessName={overview.brandKit.businessName || overview.workspace.name}

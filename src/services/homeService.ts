@@ -69,6 +69,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
 
   return {
     period: facts.period,
+    hasNumbers: facts.hasNumbers,
     metrics: facts.metrics.filter((m) => HOME_METRICS.includes(m.key)).map((m) => ({ ...m, goal: facts.goals.find((g) => g.metric === m.key) ?? null, sameDaysBefore: facts.sameDaysBefore[m.key as keyof typeof facts.sameDaysBefore] })),
     trend: facts.trend,
     pipeline: facts.pipeline,

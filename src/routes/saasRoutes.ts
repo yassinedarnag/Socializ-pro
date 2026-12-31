@@ -667,7 +667,7 @@ export function registerSaasRoutes(
           contactName: optionalString(b.contactName, 'contactName', { maxLen: 100 }) ?? name,
           email: optionalString(b.email, 'email', { maxLen: 160 }) ?? '',
           phone: optionalString(b.phone, 'phone', { maxLen: 40 }) ?? '',
-          leadSource: optionalString(b.leadSource, 'leadSource', { maxLen: 60 }) ?? 'Instagram',
+          leadSource: optionalString(b.leadSource, 'leadSource', { maxLen: 60 }) ?? 'Direct',
           monthlyValueUsd: b.monthlyValueUsd !== undefined ? assertFiniteNumber(b.monthlyValueUsd, 'monthlyValueUsd', { min: 0, max: 1_000_000 }) : 0,
           status: 'prospect',
           pipelineStage: 'new_lead',

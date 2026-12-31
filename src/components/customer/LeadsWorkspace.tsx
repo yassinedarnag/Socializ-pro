@@ -19,7 +19,7 @@ interface LeadsWorkspaceProps {
 }
 
 const SOURCES = ['Instagram', 'TikTok', 'LinkedIn', 'Facebook', 'YouTube', 'Web Form', 'Direct'];
-const NEW_LEAD = { name: '', email: '', phone: '', leadSource: 'Instagram', value: '', nextAction: '' };
+const NEW_LEAD = { name: '', email: '', phone: '', leadSource: 'Direct', value: '', nextAction: '' };
 
 export function LeadsWorkspace({ workspaceId, brandName, canEdit, liveRefreshTick, apiCall, notify, onRefresh, onCopy }: LeadsWorkspaceProps) {
   const [board, setBoard] = useState<Board | null>(null);

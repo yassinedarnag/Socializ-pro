@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { ArrowRight, Check, RefreshCw } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
-import { STAGE_LABELS, type LeadStage } from '../../utils/leadBoard.ts';
 import { SECTION_PERMISSION, type TodayTask } from '../../utils/todayTasks.ts';
-import { Donut3d, Ring3d, TrendScreen } from './Charts3d.tsx';
+import { TrendScreen } from './Charts3d.tsx';
+import { GoalsCard, HealthCard, LeadPanels, MonthCards } from './HomeCards.tsx';
+import { HomeExample } from './HomeExample.tsx';
 import { GuidedStart, type GuideKit } from './GuidedStart.tsx';
 import type { LinkedInStatus } from './LinkedInConnection.tsx';
-import { AreaTile, areaOf, Icon3d, type Icon3dName, type CustomerTab } from './CustomerMenu.tsx';
-import { cardCls, format, METRIC_AREA, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import { AreaTile, areaOf, Icon3d, type CustomerTab } from './CustomerMenu.tsx';
+import { cardCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
 interface HomeWorkspaceProps {
   workspaceId: string;
@@ -33,42 +34,19 @@ interface HomeWorkspaceProps {
 }
 
 const SHOWN = 3;
-const RING_COLOR: Record<string, string> = { revenue: '#199e70', new_customers: '#9085e9', new_leads: '#3987e5' };
-const METRIC_ICON: Record<string, Icon3dName> = { revenue: 'roi', new_customers: 'loyalty', new_leads: 'leads' };
 const KIND: Record<TodayTask['kind'], string> = { now: 'Waiting for you', chosen: 'You planned this', idea: 'Idea' };
-const GOAL_TEXT = { no_data: 'Nothing recorded yet', reached: 'Goal reached', on_track: 'On track', behind: 'Behind', missed: 'Missed', too_early: 'Too early to say' };
 const POST_STATUS: Record<string, string> = { draft: 'Draft', pending_review: 'Waiting for approval', scheduled: 'Approved', publishing: 'Publishing' };
-const HEALTH = { problem: ['Problem', '#e0454f'], watch: ['Watch', '#dd9a1c'], good: ['Good', '#1fa877'], unknown: ['Not enough data', '#8496a6'] } as const;
-const HEALTH_ORDER = ['problem', 'watch', 'good', 'unknown'];
-const METRIC_PAGE: Record<string, CustomerTab> = { revenue: 'review', new_customers: 'journey', new_leads: 'leads' };
-
-type HomeMetric = HomeData['metrics'][number];
-
-/** Against the same days of last month. In words, so it never depends on color or an arrow. */
-function changeText(m: HomeMetric): string {
-  if (m.sameDaysBefore === null) return 'No record of last month';
-  const diff = Math.round(((m.value ?? 0) - m.sameDaysBefore) * 100) / 100;
-  if (diff === 0) return 'Same as this day last month';
-  return `${format(Math.abs(diff), m.unit)} ${diff > 0 ? 'more' : 'less'} than this day last month`;
-}
-
-/** Six months as small glass columns. The exact numbers are on the big screen below. */
-function MiniColumns({ points, color }: { points: HomeData['trend']['revenue']; color: string }) {
-  const max = Math.max(...points.map((p) => p.value ?? 0));
-  if (max <= 0) return null;
-  return (
-    <div aria-hidden="true" className="flex h-14 items-end gap-1 sm:h-20 sm:gap-1.5">
-      {points.map((p) => <span key={p.ym} className={`mini ${p.open ? '' : 'opacity-60'}`} style={{ height: `${Math.max(4, ((p.value ?? 0) / max) * 100)}%`, '--mini': color } as React.CSSProperties} />)}
-    </div>
-  );
-}
-
 const greeting = (hour: number) => (hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon');
 const dayName = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : date);
 
 export function HomeWorkspace({ workspaceId, role, businessName, firstName, home, error, checklist, hasPosts, planBusy, apiCall, notify, brandKit, linkedin, liveRefreshTick, onReload, onRefresh, onCopy, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [example, setExample] = useState(() => localStorage.getItem(`mv_example_${workspaceId}`) !== 'hidden');
+  const showExample = (on: boolean) => {
+    localStorage.setItem(`mv_example_${workspaceId}`, on ? 'shown' : 'hidden');
+    setExample(on);
+  };
   const mayDecide = roleCan(role, 'results');
 
   const decide = async (url: string, method: string, body: object, message: string) => {
@@ -93,9 +71,8 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
   // While someone gets started, only what cannot wait stands next to the steps.
   const tasks = (home?.tasks ?? []).filter((t) => !guiding || (t.kind === 'now' && t.section !== 'calendar'));
   const first = tasks[0];
-  const goals = (home?.metrics ?? []).filter((m) => m.goal);
-  const openLeads = home?.pipeline.reduce((n, s) => n + s.leads, 0) ?? 0;
-  const pipelineValue = home?.pipeline.reduce((n, s) => n + s.valueUsd, 0) ?? 0;
+  // The example takes the place of cards that would all be empty.
+  const noNumbers = home?.hasNumbers === false && example;
   const waiting = tasks.filter((t) => t.kind === 'now').length;
   const shown = showAll ? tasks : tasks.slice(0, SHOWN);
 
@@ -139,21 +116,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
         )}
       </section>
       {home && !guiding && (
-          <section aria-label="Goals" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-4">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-lg font-semibold">Goals this month</h2>
-              <button type="button" onClick={() => onOpenSection('review')} className={secondaryBtnCls}>{goals.length > 0 ? 'Change' : 'Set a goal'}</button>
-            </div>
-            <div className="my-auto flex items-start justify-center gap-4">
-              {goals.length > 0 ? (
-                goals.map((m) => (
-                  <Ring3d key={m.key} label={m.label} pct={m.value === null ? null : Math.max(0, (m.value / m.goal!.target) * 100)} center={m.value === null ? '—' : `${Math.max(0, Math.round((m.value / m.goal!.target) * 100))}%`} note={`${format(m.value, m.unit)} of ${format(m.goal!.target, m.unit)}`} color={RING_COLOR[m.key] ?? '#3987e5'} />
-                ))
-              ) : (
-                <Ring3d label="Setup steps done" pct={((checklist.length - steps.length) / Math.max(1, checklist.length)) * 100} center={`${checklist.length - steps.length} of ${checklist.length}`} note="No goals yet. Set one to see here how far you are." color="#199e70" />
-              )}
-            </div>
-          </section>
+          <GoalsCard metrics={home.metrics} setup={{ done: checklist.length - steps.length, total: checklist.length }} onOpen={onOpenSection} className="xl:col-span-4" />
       )}
       </div>
 
@@ -168,25 +131,8 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
       {guide?.open && (
         <GuidedStart workspaceId={workspaceId} guide={guide} kit={brandKit} linkedin={linkedin} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onRefresh={onRefresh} onReload={onReload} onCopy={onCopy} />
       )}
-      {home && !guiding && (
-        <section aria-label="This month" className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-lg font-semibold">This month so far</h2>
-            <button type="button" onClick={() => onOpenSection('review')} className={secondaryBtnCls}>Business Review</button>
-          </div>
-          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-            {home.metrics.map((m) => (
-              <div key={m.key} data-area={METRIC_AREA[m.key] ?? 'home'} className="stat stat-link flex flex-col p-4 sm:p-5">
-                <div className="flex min-h-14 items-start justify-between gap-3 sm:min-h-20">
-                  <span className="tile h-12 w-12"><Icon3d name={METRIC_ICON[m.key] ?? 'review'} className="" /></span>
-                  <MiniColumns points={home.trend[m.key as keyof HomeData['trend']]} color={RING_COLOR[m.key] ?? '#3987e5'} />
-                </div>
-                <button type="button" onClick={() => onOpenSection(METRIC_PAGE[m.key] ?? 'review')} className="mt-3 text-left text-sm font-semibold cursor-pointer after:absolute after:inset-0 after:rounded-[22px]">{m.label}</button>
-                <p className={`mt-0.5 font-bold tabular-nums ${m.value === null ? 'text-base' : 'text-3xl 2xl:text-4xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
-                <p className="mt-1 text-xs">{changeText(m)}</p>
-                {m.goal && <p className="mt-auto pt-2 text-xs font-semibold">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}
-              </div>
-            ))}
+      {home && !guiding && !noNumbers && (
+        <MonthCards data={home} onOpen={onOpenSection}>
             <div data-area="home" className="stat flex flex-col p-4 sm:p-5">
               <div className="min-h-14 sm:min-h-20"><span className="tile h-12 w-12"><Icon3d name="bell" className="" /></span></div>
               <p className="mt-3 text-sm font-semibold">Waiting for you</p>
@@ -194,8 +140,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
               <p className="mt-1 text-xs">{waiting === 1 ? 'task today' : 'tasks today'}</p>
               <p className="mt-auto pt-2 text-xs font-semibold">{tasks.filter((t) => t.kind === 'chosen').length} planned, {tasks.filter((t) => t.kind === 'idea').length} ideas</p>
             </div>
-          </div>
-        </section>
+        </MonthCards>
       )}
 
       <div className={home && !guiding ? 'grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'space-y-6'}>
@@ -241,7 +186,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
       )}
 
       {!guiding && !setupFirst && setup}
-      {home && !guiding && <TrendScreen trend={home.trend} className="flex-1" />}
+      {home && !guiding && !noNumbers && <TrendScreen trend={home.trend} className="flex-1" />}
       </div>
 
       {home && !guiding && (
@@ -276,57 +221,13 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
             </ul>
           )}
         </section>
-          {home.health && (
-            <section aria-label="Business health" className={`${cardCls} flex flex-1 flex-col gap-2`}>
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="font-display text-lg font-semibold">Business health</h2>
-                <button type="button" onClick={() => onOpenSection('health')} className={secondaryBtnCls}>See why</button>
-              </div>
-              <ul className="grid flex-1 grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-1">
-                {[...home.health].sort((a, b) => HEALTH_ORDER.indexOf(a.status) - HEALTH_ORDER.indexOf(b.status)).map((c) => (
-                  <li key={c.key} className="flex min-h-12 items-center gap-3 border-b border-slate-300/60 dark:border-slate-700/60 text-sm">
-                    <span aria-hidden="true" className="lamp" style={{ '--lamp': HEALTH[c.status][1] } as React.CSSProperties} />
-                    <span className="min-w-0 flex-1">{c.label}</span>
-                    <span className="text-xs font-semibold">{HEALTH[c.status][0]}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          {home.health && !noNumbers && <HealthCard health={home.health} onOpen={onOpenSection} className="flex-1" />}
       </div>
       )}
       </div>
 
-      {home && !guiding && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-
-          <section aria-label="Open leads" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-8">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-lg font-semibold">Open leads</h2>
-              <button type="button" onClick={() => onOpenSection('leads')} className={secondaryBtnCls}>Open</button>
-            </div>
-            <p className="flex flex-wrap items-baseline gap-x-2"><span className="text-4xl font-bold tracking-tight tabular-nums">{openLeads}</span><span className="text-sm text-slate-300">{pipelineValue > 0 ? `worth about ${format(pipelineValue, 'usd')}, your own estimate` : openLeads > 0 ? 'no expected value written yet' : 'no lead is open right now'}</span></p>
-            <ul className="my-auto grid grid-cols-1 gap-3 sm:grid-cols-5 sm:gap-5">
-              {home.pipeline.map((s) => (
-                <li key={s.stage} className="space-y-1.5">
-                  <div className="flex justify-between gap-2 text-sm"><span>{STAGE_LABELS[s.stage as LeadStage]}</span><span className="font-semibold tabular-nums">{s.leads}</span></div>
-                  <div className="groove">{s.leads > 0 && <div className="tube bg-[#3987e5]" style={{ width: `${(s.leads / openLeads) * 100}%` }} />}</div>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section aria-label="Where leads come from" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-4">
-            <h2 className="font-display text-lg font-semibold">Where new leads come from</h2>
-            <div className="flex flex-1 items-center">
-              {home.leadSources.length > 0 ? (
-                <div className="w-full"><Donut3d title="New leads this month" unit="count" slices={home.leadSources} total={String(home.leadSources.reduce((n, s) => n + s.value, 0))} /></div>
-              ) : (
-                <p className="w-full text-center text-sm text-slate-300">No new leads this month yet.</p>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
+      {home && !guiding && !noNumbers && <LeadPanels data={home} onOpen={onOpenSection} />}
+      {home && !home.hasNumbers && <HomeExample ym={home.period.ym} guiding={guiding} shown={example} mayOpen={mayDoStep} onShow={showExample} onOpen={onOpenSection} />}
     </div>
   );
 }

@@ -93,6 +93,8 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
   const goals = evaluateGoals(goalRows, metrics, period);
   return {
     period: { ym: period.ym, isClosed: period.isClosed, daysElapsed: period.daysElapsed, daysTotal: period.daysTotal, timezone: 'UTC' },
+    /** False until the first lead or sale is on record. */
+    hasNumbers: records.leads.length > 0 || records.transactions.length > 0,
     metrics,
     goals,
     contributions: computeContributions(records, period),

@@ -201,7 +201,7 @@ const TREND_LABEL = { revenue: 'Revenue', new_customers: 'New customers', new_le
 type TrendKey = keyof typeof TREND_COLOR;
 
 /** The last six months on one screen, one number at a time. */
-export function TrendScreen({ trend, className = '' }: { trend: Record<TrendKey, TrendPoint[]>; className?: string }) {
+export function TrendScreen({ trend, example = false, className = '' }: { trend: Record<TrendKey, TrendPoint[]>; example?: boolean; className?: string }) {
   const keys = Object.keys(TREND_LABEL) as TrendKey[];
   // Start with a number that has something to show.
   const [key, setKey] = useState<TrendKey>(() => keys.find((k) => trend[k].some((p) => (p.value ?? 0) > 0)) ?? 'revenue');
@@ -209,7 +209,7 @@ export function TrendScreen({ trend, className = '' }: { trend: Record<TrendKey,
   return (
     <section aria-label="Last six months" className={`dark screen min-w-0 flex flex-col gap-4 p-5 sm:p-6 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-lg font-semibold">Last six months</h2>
+        <h2 className="flex items-center gap-3 font-display text-lg font-semibold">Last six months{example && <span className="example-tag">Example</span>}</h2>
         <div role="group" aria-label="Number to show" className="flex max-w-full gap-1 rounded-xl bg-black/40 p-1">
           {keys.map((k) => (
             <button key={k} type="button" aria-pressed={k === key} onClick={() => setKey(k)} className={`min-h-9 rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap cursor-pointer sm:px-3 sm:text-[13px] ${k === key ? 'seg-on' : 'text-slate-300 hover:text-white'}`}>{TREND_LABEL[k]}</button>
@@ -221,7 +221,7 @@ export function TrendScreen({ trend, className = '' }: { trend: Record<TrendKey,
       ) : (
         <Columns3d title={TREND_LABEL[key]} unit={key === 'revenue' ? 'usd' : 'count'} points={trend[key]} color={TREND_COLOR[key]} />
       )}
-      <p className="text-xs text-slate-400">Actual numbers from your records. — means not recorded.</p>
+      <p className="text-xs text-slate-400">{example ? 'Made-up numbers of a shop that does not exist.' : 'Actual numbers from your records. — means not recorded.'}</p>
     </section>
   );
 }

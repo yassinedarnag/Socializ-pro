@@ -386,6 +386,20 @@
     transform: translateY(-2px);
   }
 
+  /* Made-up numbers. The striped frame and the tags keep them apart from real ones, also on a screenshot. */
+  .example {
+    border: 3px dashed #d9921a;
+    border-radius: 28px;
+    background: repeating-linear-gradient(-45deg, rgb(217 146 26 / 0.13) 0 14px, transparent 14px 28px);
+  }
+  .example-tag {
+    border-radius: 999px;
+    padding: 3px 10px;
+    font: 700 11px/1.4 var(--font-sans);
+    color: #2b1a00;
+    background: #f5b63f;
+  }
+
   /* A phone in a metal frame. Its screen looks like the network, so it is the same in both modes. */
   .phone {
     border-radius: 40px;

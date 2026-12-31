@@ -2005,17 +2005,20 @@ test('home: the tasks of today, for the person who looks', { skip }, async () =>
 
   assert.equal((await api('GET', '/api/customer/home', undefined, other.token)).status, 403);
   let d = await get();
-  assert.deepEqual([kinds(d), d.upcoming, d.newLeads, d.ready], [[], [], 0, { experiments: false, forecast: false, whatif: false }]);
+  assert.deepEqual([d.hasNumbers, kinds(d), d.upcoming, d.newLeads, d.ready], [false, [], [], 0, { experiments: false, forecast: false, whatif: false }]);
   assert.deepEqual(d.metrics.map((m: any) => [m.key, m.value]), [['revenue', null], ['new_customers', null], ['new_leads', 0]]);
   assert.deepEqual([d.trend.revenue.length, d.trend.revenue.at(-1), d.leadSources], [6, { ym: month, value: null, open: true }, []]);
   assert.deepEqual([d.week.length, d.week[0], d.pipeline.map((s: any) => s.leads), d.health.length > 0], [7, { day: today, posts: 0 }, [0, 0, 0, 0, 0], true]);
 
   // A lead and a post for today are waiting.
   const { lead } = (await api('POST', '/api/customer/leads', { name: 'Ann Lee', leadSource: 'Web' })).body;
+  const unknown = (await api('POST', '/api/customer/leads', { name: 'No Source' })).body.lead;
+  assert.equal(unknown.leadSource, 'Direct', 'no network gets a lead nobody gave it');
+  await pool.query('DELETE FROM clients WHERE id = $1', [unknown.id]);
   const post = await createPost(u, 'Instagram', { scheduledFor: today });
   await pool.query(`UPDATE posts SET status = 'draft', approved_at = NULL WHERE id = $1`, [post.id]);
   d = await get();
-  assert.deepEqual([kinds(d), d.tasks[0].title, d.newLeads, d.upcoming.length], [['now:leads', 'now:approve'], 'Answer Ann Lee', 1, 1]);
+  assert.deepEqual([d.hasNumbers, kinds(d), d.tasks[0].title, d.newLeads, d.upcoming.length], [true, ['now:leads', 'now:approve'], 'Answer Ann Lee', 1, 1]);
 
   // Approved, but this app cannot post to Instagram: the person has to.
   await pool.query(`UPDATE posts SET status = 'scheduled', approved_at = now() WHERE id = $1`, [post.id]);
