@@ -1650,6 +1650,12 @@ test('brand and creative studio: pictures in the brand, pages, posts and on Link
 
   // A post: the approval covers the picture.
   assert.equal((await api('POST', '/api/customer/posts/quick-create', { platform: 'LinkedIn', caption: 'Hi', imageId: 'img-1' })).status, 404);
+  // Writing gives back a text to read and change first. Nothing is saved, and no credits go to a template.
+  const written = (await api('POST', '/api/customer/posts/write', { platform: 'X', topic: 'Rose weekend' })).body;
+  assert.equal(written.source, 'template');
+  assert.match(written.caption, /^Rose weekend/);
+  assert.equal((await api('POST', '/api/customer/posts/write', { platform: 'X', topic: ' ' })).status, 400);
+  assert.equal((await api('POST', '/api/customer/posts/write', { platform: 'Myspace', topic: 'Hi' })).status, 400);
   const post = (await api('POST', '/api/customer/posts/quick-create', { platform: 'LinkedIn', caption: 'Roses today', useAi: false, imageId: photo })).body.post;
   const patch = (body: object) => api('PATCH', `/api/customer/posts/${post.id}`, body);
   assert.ok((await patch({ status: 'scheduled' })).body.post.approvedAt);

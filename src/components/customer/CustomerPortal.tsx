@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   PenTool,
-  Calendar,
   Sun,
   Moon,
   LogOut,
@@ -10,7 +9,6 @@ import {
   RefreshCw,
   Globe,
   Plus,
-  Send,
   Copy,
   Menu,
   X,
@@ -44,7 +42,8 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { BrandLook } from './BrandLook.tsx';
 import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
 import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
-import { PicturePicker } from './PicturePicker.tsx';
+import { EMPTY_POST, PostComposer } from './PostComposer.tsx';
+import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
 interface PlanRow {
@@ -224,11 +223,7 @@ export function CustomerPortal({
 
   // Post Studio state
   const [studioMode, setStudioMode] = useState<'quick' | 'repurpose' | 'ads'>('quick');
-  const [postPlatform, setPostPlatform] = useState('Instagram');
-  const [postFormat, setPostFormat] = useState('post');
-  const [postTopic, setPostTopic] = useState('');
-  const [postImageId, setPostImageId] = useState<string | null>(null);
-  const [postDate, setPostDate] = useState('');
+  const [postDraft, setPostDraft] = useState(EMPTY_POST);
 
   // 1-to-5 Repurposer state
   const [repurposeSource, setRepurposeSource] = useState('');
@@ -389,41 +384,6 @@ export function CustomerPortal({
       setTab('calendar');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to generate growth plan.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCreatePost = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!postTopic.trim()) return;
-    setBusy(true);
-    try {
-      const res = await apiCall('/api/customer/posts/quick-create', {
-        method: 'POST',
-        body: JSON.stringify({
-          workspaceId,
-          platform: postPlatform,
-          format: postFormat,
-          topic: postTopic.trim(),
-          scheduledFor: postDate || undefined,
-          useAi: true,
-          imageId: postImageId,
-        }),
-      });
-      setPostImageId(null);
-      setPostTopic('');
-      setPostDate('');
-      const sourceNote =
-        res?.generatedBy === 'smart_template'
-          ? 'from smart template (AI unavailable)'
-          : res?.generatedBy && res.generatedBy !== 'manual'
-            ? 'via live AI'
-            : 'manually';
-      notify(`Post created ${sourceNote} and saved to your calendar.`, 'success');
-      await loadOverview();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to create post.', 'error');
     } finally {
       setBusy(false);
     }
@@ -670,6 +630,12 @@ export function CustomerPortal({
   const cardCls =
     'panel p-5';
 
+  const previewBrand: PreviewBrand = {
+    name: overview?.brandKit.businessName || overview?.workspace.name || 'Your business',
+    logoId: overview?.brandKit.logoId ?? null,
+    color: overview?.brandKit.primaryColor || '#1c4b80',
+    linkedInName: (overview?.linkedin.connected && overview.linkedin.displayName) || null,
+  };
   const filteredPosts = (overview?.posts ?? []).filter((p) => calendarFilter === 'all' || p.status === calendarFilter);
 
   const firstName = (user.displayName || user.email.split('@')[0]!).split(' ')[0]!;
@@ -967,15 +933,13 @@ export function CustomerPortal({
               )}
 
               {/* TAB 3: AI Post & Ad Studio */}
-              {tab === 'studio' && (() => {
-                const liveScore = scoreConversionCopy(postTopic, postPlatform);
-                return (
+              {tab === 'studio' && (
                 <div className="space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                     <div>
                       <h1 className="font-display text-2xl font-bold tracking-tight">AI Post &amp; Ad Studio</h1>
                       <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                        Create high-converting posts, repurpose one idea into five channels, or test A/B ad angles.
+                        Write a post and see how it will look, turn one idea into five posts, or compare ads.
                       </p>
                     </div>
                     <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 lg:shrink-0">
@@ -1013,85 +977,20 @@ export function CustomerPortal({
                   </div>
 
                   {studioMode === 'quick' && (
-                    <form onSubmit={handleCreatePost} className={`${cardCls} space-y-4`}>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Platform</label>
-                          <select value={postPlatform} onChange={(e) => setPostPlatform(e.target.value)} className={inputCls}>
-                            <option>Instagram</option>
-                            <option>TikTok</option>
-                            <option>LinkedIn</option>
-                            <option>Facebook</option>
-                            <option>YouTube</option>
-                            <option>X</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Format</label>
-                          <select value={postFormat} onChange={(e) => setPostFormat(e.target.value)} className={inputCls}>
-                            <option value="post">Single post</option>
-                            <option value="carousel">Carousel outline</option>
-                            <option value="short_video">Short video / Reel script</option>
-                            <option value="ad_copy">Paid ad copy</option>
-                            <option value="thread">Thread</option>
-                            <option value="story">Story poll</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Schedule date (optional)</label>
-                          <input type="date" value={postDate} onChange={(e) => setPostDate(e.target.value)} className={inputCls} />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="block text-xs font-medium text-slate-500 dark:text-slate-400">
-                            What should this post promote or teach?
-                          </label>
-                          <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
-                            Conversion score: <strong className={liveScore.score >= 70 ? 'text-emerald-600 dark:text-emerald-400' : liveScore.score >= 45 ? 'text-amber-500' : 'text-slate-400'}>{liveScore.score}/100</strong>
-                          </span>
-                        </div>
-                        <textarea
-                          rows={3}
-                          required
-                          value={postTopic}
-                          onChange={(e) => setPostTopic(e.target.value)}
-                          placeholder="e.g. 3 mistakes slowing your morning routine? Get 20% off our starter bundle — DM us GLOW."
-                          className={inputCls}
-                        />
-                        {postTopic.trim().length > 0 && (
-                          <div className="mt-2 space-y-1.5">
-                            <div className="groove">
-                              <div
-                                className={`tube transition-all ${liveScore.score >= 75 ? 'bg-emerald-500' : liveScore.score >= 50 ? 'bg-amber-500' : 'bg-rose-500'}`}
-                                style={{ width: `${liveScore.score}%` }}
-                              />
-                            </div>
-                            {liveScore.tips[0] && (
-                              <p className="text-xs text-slate-500 dark:text-slate-400">Tip: {liveScore.tips[0]}</p>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <PicturePicker workspaceId={workspaceId} label="Picture (optional)" value={postImageId} apiCall={apiCall} onChange={(p) => setPostImageId(p?.id ?? null)} />
-
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <span className="text-xs text-slate-500 dark:text-slate-400">
-                          Saved as a draft in your calendar. Nothing is published until you approve it.
-                        </span>
-                        <div className="flex gap-2">
-                          <button type="button" disabled={busy} onClick={() => void handleGenerate7DayPlan()} className={secondaryBtnCls}>
-                            Build 7-Day Pack
-                          </button>
-                          <button type="submit" disabled={busy} className={primaryBtnCls}>
-                            <Send className="h-4 w-4" />
-                            {busy ? 'Generating…' : 'Generate & Save'}
-                          </button>
-                        </div>
-                      </div>
-                    </form>
+                    <PostComposer
+                      workspaceId={workspaceId}
+                      brand={previewBrand}
+                      draft={postDraft}
+                      setDraft={setPostDraft}
+                      creditsLeft={overview.quotas.aiCredits.remaining}
+                      postsLeft={overview.quotas.posts.remaining}
+                      planBusy={busy}
+                      apiCall={apiCall}
+                      notify={notify}
+                      onRefresh={loadOverview}
+                      onGeneratePlan={() => void handleGenerate7DayPlan()}
+                      onOpenCalendar={() => setTab('calendar')}
+                    />
                   )}
 
                   {studioMode === 'repurpose' && (
@@ -1120,7 +1019,7 @@ export function CustomerPortal({
                       </form>
 
                       {repurposeResults.length > 0 && (
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4">
                           {repurposeResults.map((d, idx) => (
                             <div key={`${d.platform}-${idx}`} className={`${cardCls} space-y-2`}>
                               <div className="flex items-center justify-between gap-2 text-xs">
@@ -1137,8 +1036,7 @@ export function CustomerPortal({
                                   </button>
                                 </div>
                               </div>
-                              <p className="text-sm whitespace-pre-wrap">{d.caption}</p>
-                              <p className="text-xs text-slate-500 dark:text-slate-400">{d.hashtags}</p>
+                              <PostPreview platform={d.platform} brand={previewBrand} caption={d.caption} hashtags={d.hashtags} imageId={null} />
                             </div>
                           ))}
                         </div>
@@ -1258,8 +1156,7 @@ export function CustomerPortal({
                     )}
                   </div>
                 </div>
-                );
-              })()}
+              )}
 
               {/* TAB 3B: Pictures, graphics and video scripts */}
               {tab === 'creative' && (
@@ -1300,7 +1197,7 @@ export function CustomerPortal({
                   )}
                   <CalendarWorkspace
                     workspaceId={workspaceId}
-                    brandName={overview.brandKit.businessName || overview.workspace.name}
+                    brand={previewBrand}
                     posts={overview.posts}
                     canPublishToLinkedIn={overview.linkedin.connected}
                     role={role}

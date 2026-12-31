@@ -19,7 +19,9 @@ import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import { pictureUrl } from '../../utils/pictures.ts';
 import { PageLinkPicker } from './PageLinkPicker.tsx';
 import { PicturePicker } from './PicturePicker.tsx';
+import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 import { PostDiscussion } from './PostDiscussion.tsx';
+import { checkPost } from '../../utils/postPreview.ts';
 import { buildCsv } from '../../utils/importExport.ts';
 import { scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
 
@@ -41,7 +43,7 @@ export interface CustomerPost {
 
 interface CalendarWorkspaceProps {
   workspaceId: string;
-  brandName: string;
+  brand: PreviewBrand;
   posts: CustomerPost[];
   canPublishToLinkedIn: boolean;
   role: CustomerRole;
@@ -56,7 +58,7 @@ const PLATFORMS = ['Instagram', 'TikTok', 'LinkedIn', 'Facebook', 'YouTube', 'X'
 
 export function CalendarWorkspace({
   workspaceId,
-  brandName,
+  brand,
   posts,
   canPublishToLinkedIn,
   role,
@@ -238,7 +240,7 @@ export function CalendarWorkspace({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(brandName || 'brand').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-calendar.csv`;
+    a.download = `${(brand.name || 'brand').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-calendar.csv`;
     a.click();
     URL.revokeObjectURL(url);
     notify('Calendar CSV downloaded.', 'success');
@@ -529,14 +531,15 @@ export function CalendarWorkspace({
       {/* INLINE EDIT & PREVIEW MODAL */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto panel shadow-2xl">
+          <div className="w-full max-w-4xl max-h-[92dvh] overflow-y-auto panel shadow-2xl">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h3 className="font-display text-base font-bold">Edit Post &amp; Preview</h3>
               <button type="button" onClick={() => setEditing(null)} aria-label="Close editor" className="p-1 text-slate-400 hover:text-white cursor-pointer">
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveEdit} className="p-5 space-y-4">
+            <div className="grid grid-cols-1 items-start gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <form onSubmit={handleSaveEdit} className="min-w-0 space-y-4">
               <fieldset disabled={!mayWrite} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -575,6 +578,9 @@ export function CalendarWorkspace({
                   )}
                 </div>
                 <textarea rows={5} required value={editCaption} onChange={(e) => setEditCaption(e.target.value)} className={inputCls} />
+                {checkPost(editPlatform, { caption: editCaption, hashtags: editHashtags, imageId: editImageId }).map((c) => (
+                  <p key={c.text} className={`mt-1.5 text-xs ${c.level === 'problem' ? 'font-semibold text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400'}`}>{c.text}</p>
+                ))}
               </div>
 
               {mayWrite && editStatus !== 'published' && (
@@ -592,17 +598,6 @@ export function CalendarWorkspace({
                 <p className="text-xs text-amber-600 dark:text-amber-400">This post is approved. If you change it, it goes back for review.</p>
               )}
               </fieldset>
-
-              {/* Live post card preview */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 text-xs space-y-1.5">
-                <div className="flex items-center justify-between text-slate-500">
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">{editing.handle || `@${brandName}`}</span>
-                  <span>{editPlatform} preview</span>
-                </div>
-                <p className="whitespace-pre-wrap text-slate-700 dark:text-slate-300">{editCaption}</p>
-                {editHashtags && <p className="text-sky-600 dark:text-sky-400">{editHashtags}</p>}
-                {editImageId && <img src={pictureUrl(editImageId)} alt="Picture of this post" className="mt-2 w-full max-h-80 rounded-lg object-contain bg-slate-100 dark:bg-slate-900" />}
-              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <button
@@ -632,6 +627,9 @@ export function CalendarWorkspace({
                   )}
                 </div>
               </div>
+            </form>
+            <PostPreview platform={editPlatform} brand={brand} caption={editCaption} hashtags={editHashtags} imageId={editImageId} />
+            <div className="min-w-0 lg:col-span-2">
               <PostDiscussion
                 workspaceId={workspaceId}
                 postId={editing.id}
@@ -644,7 +642,8 @@ export function CalendarWorkspace({
                   void onRefresh();
                 }}
               />
-            </form>
+            </div>
+            </div>
           </div>
         </div>
       )}

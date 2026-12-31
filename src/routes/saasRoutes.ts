@@ -38,6 +38,7 @@ import {
 } from '../services/saasPlatformService.ts';
 import { launchItems, runLiveChecks } from '../services/launchCheck.ts';
 import { requirePicture } from '../services/creativeService.ts';
+import { NETWORKS, rulesOf } from '../utils/postPreview.ts';
 import { computeMarketingRoi } from '../utils/saasGrowthEngine.ts';
 import {
   buildDefaultAdVariations,
@@ -544,6 +545,49 @@ export function registerSaasRoutes(
     }
   });
 
+  /** Writes the text of one post with AI, or from a free template when AI or the credits are not there. */
+  async function writePost(overview: Awaited<ReturnType<typeof getCustomerPortalOverview>>, workspaceId: string, platform: string, format: string, topic: string) {
+    const kit = overview.brandKit;
+    try {
+      if (overview.quotas.aiCredits.remaining < 4) throw new Error('AI credits used up');
+      const aiOut = await generateSmartCompletionWithFallback({
+        workspaceId,
+        tier: 'fast',
+        jsonMode: true,
+        systemInstruction: `Write a ${platform} ${format} that makes readers want to get in touch. At most ${Math.min(2000, rulesOf(platform).max - 20)} characters, hashtags included. Use only the facts you are given: never invent prices, numbers, reviews, dates or results. Return JSON {"caption":"...","hashtags":"#tag1 #tag2 #tag3"}.`,
+        userPrompt: `Brand: ${kit.businessName}\nVoice: ${kit.brandVoice}\nAudience: ${kit.targetAudience}\nOffer: ${kit.primaryOffer}\nTopic / Goal: ${topic}`,
+      });
+      const parsed = JSON.parse(aiOut.text) as { caption?: unknown; hashtags?: unknown };
+      if (typeof parsed.caption !== 'string' || !parsed.caption.trim()) throw new Error('AI returned no text');
+      await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: 4, aiCostUsd: aiOut.estimatedCostUsd });
+      return { caption: parsed.caption.trim().slice(0, 2200), hashtags: typeof parsed.hashtags === 'string' ? parsed.hashtags.trim().slice(0, 300) : '', generatedBy: aiOut.model || 'ai_router' };
+    } catch {
+      const tag = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+      return {
+        caption: `${topic}\n\nBuilt for ${kit.targetAudience || 'our community'} by ${kit.businessName || 'our team'}. Send us a message to learn more about ${kit.primaryOffer || 'our offer'}.`,
+        hashtags: `#${tag(kit.industry || 'growth')} #${tag(platform)}`,
+        generatedBy: 'smart_template',
+      };
+    }
+  }
+
+  // The text only. The person reads and changes it before anything is saved.
+  app.post('/api/customer/posts/write', async (req: AuthReq, res: Response) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const workspaceId = String(b.workspaceId || '').trim();
+    if (!(await requirePaidWs(req, res, workspaceId, 'content'))) return;
+    try {
+      const platform = assertEnumValue(b.platform, 'platform', [...NETWORKS], 'Instagram');
+      const format = assertEnumValue(b.format, 'format', ['post', 'carousel', 'short_video', 'ad_copy', 'thread', 'story'], 'post');
+      const topic = assertNonEmptyString(b.topic, 'topic', { maxLen: 500 });
+      const { caption, hashtags, generatedBy } = await writePost(await getCustomerPortalOverview(workspaceId), workspaceId, platform, format, topic);
+      return res.json({ caption, hashtags, source: generatedBy === 'smart_template' ? 'template' : 'ai' });
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to write the post.' });
+    }
+  });
+
   app.post('/api/customer/posts/quick-create', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
@@ -562,33 +606,13 @@ export function registerSaasRoutes(
       const useAi = b.useAi !== false && Boolean(topic);
       const imageId = optionalString(b.imageId, 'imageId', { maxLen: 40 }) || null;
       await requirePicture(workspaceId, imageId);
-      const hasCredits = overview.quotas.aiCredits.remaining >= 4;
 
       let caption = optionalString(b.caption, 'caption', { maxLen: 2500 }) ?? '';
       let hashtags = optionalString(b.hashtags, 'hashtags', { maxLen: 400 }) ?? '';
       let generatedBy = 'manual';
 
       if (useAi) {
-        const kit = overview.brandKit;
-        try {
-          if (!hasCredits) throw new Error('AI credits used up'); // falls back to the free template
-          const aiOut = await generateSmartCompletionWithFallback({
-            workspaceId,
-            tier: 'fast',
-            jsonMode: true,
-            systemInstruction: `Write a high-converting ${platform} ${format} that turns readers into paying leads. Return JSON {"caption":"...","hashtags":"#tag1 #tag2 #tag3"}.`,
-            userPrompt: `Brand: ${kit.businessName}\nVoice: ${kit.brandVoice}\nAudience: ${kit.targetAudience}\nOffer: ${kit.primaryOffer}\nTopic / Goal: ${topic}`,
-          });
-          const parsed = JSON.parse(aiOut.text) as { caption?: string; hashtags?: string };
-          caption = String(parsed.caption || aiOut.text).slice(0, 2200);
-          hashtags = String(parsed.hashtags || '').slice(0, 300);
-          generatedBy = aiOut.model || 'ai_router';
-          await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: 4, aiCostUsd: aiOut.estimatedCostUsd });
-        } catch {
-          caption = `${topic}\n\nBuilt for ${kit.targetAudience || 'our community'} by ${kit.businessName || 'our team'}. Send us a message to learn more about ${kit.primaryOffer || 'our offer'}.`;
-          hashtags = `#${(kit.industry || 'growth').toLowerCase().replace(/[^a-z0-9]/g, '')} #${platform.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
-          generatedBy = 'smart_template';
-        }
+        ({ caption, hashtags, generatedBy } = await writePost(overview, workspaceId, platform, format, topic));
       }
 
       if (!caption) {

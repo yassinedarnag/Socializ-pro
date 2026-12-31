@@ -4,6 +4,7 @@ import { posts, socialConnections, workspaceSubscriptions } from '../db/schema.t
 import { parsePositiveInt } from '../config/env.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
+import { buildPostText } from '../utils/postPreview.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 import { loadPicture } from './creativeService.ts';
 import { decryptToken, isLinkedInConfigured, LINKEDIN_MAX_CHARS, publishToLinkedIn } from './linkedin.ts';
@@ -27,10 +28,6 @@ export function publishDueAt(scheduledFor: string): Date | null {
 export function isDueForAutoPublish(scheduledFor: string, nowMs: number): boolean {
   const due = publishDueAt(scheduledFor)?.getTime();
   return due !== undefined && due <= nowMs && nowMs - due <= MAX_LATE_MS;
-}
-
-export function buildPostText(post: { caption: string; hashtags: string }): string {
-  return [post.caption.trim(), post.hashtags.trim()].filter(Boolean).join('\n\n');
 }
 
 /**
