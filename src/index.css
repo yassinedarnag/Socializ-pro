@@ -223,6 +223,10 @@
       0 8px 14px 2px rgb(0 0 0 / 0.45);
   }
 
+  .portrait-wide {
+    border-radius: 20px;
+  }
+
   .hero {
     position: relative;
     overflow: hidden;

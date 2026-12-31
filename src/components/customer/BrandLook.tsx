@@ -40,7 +40,7 @@ export function BrandLook({ workspaceId, brandName, look, apiCall, notify, onSav
     <form onSubmit={(e) => void save(e)} aria-label="Brand look" className={`${cardCls} space-y-4`}>
       <div>
         <h2 className="font-display text-base font-semibold">Logo and colors</h2>
-        <p className={mutedCls}>Used on your landing pages and in new graphics. Changes show on pages that are already online.</p>
+        <p className={mutedCls}>Used in your menu, on your landing pages and in new graphics. Changes show on pages that are already online.</p>
       </div>
       <PicturePicker workspaceId={workspaceId} label="Logo" value={draft.logoId} apiCall={apiCall} onChange={(p) => setDraft({ ...draft, logoId: p?.id ?? null })} />
       <div className="flex flex-wrap items-center gap-5">

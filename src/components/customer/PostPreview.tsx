@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Bookmark, Heart, ImageIcon, MessageCircle, Repeat2, Send, Share2, ThumbsUp } from 'lucide-react';
+import { LogoPlate } from './LogoPlate.tsx';
 import { pictureUrl } from '../../utils/pictures.ts';
 import { buildPostText, foldText, rulesOf, splitPostText } from '../../utils/postPreview.ts';
 
@@ -12,11 +13,8 @@ export interface PreviewBrand {
 }
 
 function Avatar({ brand, className = 'h-9 w-9' }: { brand: PreviewBrand; className?: string }) {
-  return brand.logoId ? (
-    <img src={pictureUrl(brand.logoId, true)} alt="" className={`${className} shrink-0 rounded-full border border-black/10 object-contain`} />
-  ) : (
-    <span className={`${className} grid shrink-0 place-items-center rounded-full text-sm font-bold text-white`} style={{ background: `linear-gradient(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.25)), ${brand.color}` }}>{(brand.name.trim()[0] ?? '?').toUpperCase()}</span>
-  );
+  const letter = <span className={`${className} grid shrink-0 place-items-center rounded-full text-sm font-bold text-white`} style={{ background: `linear-gradient(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.25)), ${brand.color}` }}>{(brand.name.trim()[0] ?? '?').toUpperCase()}</span>;
+  return brand.logoId ? <LogoPlate key={brand.logoId} logoId={brand.logoId} fallback={letter} className={`${className} rounded-full border border-black/10`} /> : letter;
 }
 
 function Text({ platform, text, lead }: { platform: string; text: string; lead?: string }) {

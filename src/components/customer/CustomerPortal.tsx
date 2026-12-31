@@ -42,6 +42,7 @@ import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { BrandLook } from './BrandLook.tsx';
 import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
 import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
+import { LogoPlate } from './LogoPlate.tsx';
 import { EMPTY_POST, PostComposer } from './PostComposer.tsx';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
@@ -641,6 +642,9 @@ export function CustomerPortal({
   const firstName = (user.displayName || user.email.split('@')[0]!).split(' ')[0]!;
   const newLeads = home?.newLeads ?? 0;
 
+  const logoId = overview?.brandKit.logoId ?? null;
+  const ownMark = <span className="portrait grid h-16 w-16 place-items-center"><MultiverseLogo className="h-9 w-9" /></span>;
+
   const renderSidebar = () => (
     <div data-area="settings" className="dark side relative flex flex-col h-full overflow-hidden">
       <button
@@ -652,9 +656,16 @@ export function CustomerPortal({
         <X className="h-4 w-4" />
       </button>
       <div className="px-4 pt-6 pb-2 flex flex-col items-center text-center">
-        <span className="portrait grid h-16 w-16 place-items-center"><MultiverseLogo className="h-9 w-9" /></span>
+        {logoId ? (
+          <LogoPlate key={logoId} logoId={logoId} fallback={ownMark} className="portrait h-16 w-16" wideClassName="portrait portrait-wide h-16 w-44" />
+        ) : (
+          ownMark
+        )}
         <p className="mt-3 max-w-full truncate text-base font-semibold text-white">Hi, {firstName}!</p>
-        <p className="text-xs text-slate-300">Growth Studio</p>
+        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-300">{logoId && <MultiverseLogo className="h-4 w-4" />} Growth Studio</p>
+        {overview && !logoId && may('settings') && (
+          <button type="button" onClick={() => { setTab('brand'); setMobileNavOpen(false); }} className="mt-1 min-h-9 cursor-pointer px-2 text-xs font-semibold text-white underline underline-offset-2">Add your logo</button>
+        )}
       </div>
 
       <CustomerMenu
@@ -753,6 +764,7 @@ export function CustomerPortal({
               <Menu className="h-4 w-4" />
             </button>
             <AreaTile tab={tab} className="hidden sm:inline-flex h-9 w-9" />
+            {logoId && <span className="lg:hidden"><LogoPlate key={logoId} logoId={logoId} fallback={null} className="h-9 w-9 rounded-xl" wideClassName="h-9 w-20 rounded-xl" /></span>}
             <div className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
               <span className="text-slate-900 dark:text-white font-semibold">
                 {overview?.brandKit.businessName || overview?.workspace.name || 'Your Brand'}
