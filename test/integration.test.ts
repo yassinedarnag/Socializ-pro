@@ -1901,6 +1901,72 @@ test('forecast: from recorded months, compared with the goal, kept and judged la
   assert.equal((await kept()).length, 0);
 });
 
+test('what if: own numbers, saved plan, real results after the start', { skip }, async () => {
+  const u = await register('simulator', { 'X-Forwarded-For': '10.10.0.1' });
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? `/api/customer/what-if${path}` : `/api/customer/what-if${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const get = async () => (await api('GET', '')).body;
+  const today = new Date();
+  const month = (back: number) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+
+  assert.equal((await api('GET', '', undefined, other.token)).status, 403);
+  assert.equal((await api('POST', '/plans', { name: 'x', changes: { visits: 20 } }, other.token)).status, 403);
+  let d = await get();
+  assert.ok(Object.values(d.base).every((n: any) => n.value === null));
+  assert.equal((await api('POST', '/plans', { name: 'Too early', changes: { visits: 20 } })).status, 409);
+  assert.equal((await api('POST', '/plans', { name: 'Bad', changes: { visits: 9999 } })).status, 400);
+
+  // Seven past months: 100 visits with 5 requests, 10 leads of which 4 are won and pay $300.
+  for (let back = 7; back >= 1; back--) {
+    await pool.query(`INSERT INTO web_visits (id, workspace_id, kind, channel, created_at, submitted_at) SELECT 'wi-' || $1::text || $2::text || g, $1, 'page', 'Direct', $3::timestamp, CASE WHEN g <= 5 THEN $3::timestamp END FROM generate_series(1, 100) g`, [u.ws, String(back), `${month(back)}-03`]);
+    await pool.query(`INSERT INTO clients (id, workspace_id, code, name, lead_source, pipeline_stage, created_at) SELECT 'wi-' || $1::text || $2::text || '-' || g, $1, 'W' || $2::text || g, 'Lead', 'Web', CASE WHEN g <= 4 THEN 'won' ELSE 'lost' END, $3::timestamp FROM generate_series(1, 10) g`, [u.ws, String(back), `${month(back)}-01`]);
+    await pool.query(`INSERT INTO business_transactions (id, workspace_id, client_id, kind, amount_usd, occurred_on) SELECT 'wi-' || $1::text || $2::text || '-' || g, $1, 'wi-' || $1::text || $2::text || '-' || g, 'sale', 300, $3 FROM generate_series(1, 4) g`, [u.ws, String(back), `${month(back)}-10`]);
+  }
+  d = await get();
+  assert.deepEqual(Object.values(d.base).map((n: any) => n.value), [100, 5, 10, 40, 300, null]);
+
+  // The server calculates by itself; a result sent along is ignored.
+  const saved = await api('POST', '/plans', { name: 'More visitors', changes: { visits: 100 }, result: { net: 1 } });
+  assert.equal(saved.status, 201);
+  assert.deepEqual([saved.body.plan.result.before.leads, saved.body.plan.result.after.leads, saved.body.plan.result.difference.revenue.likely], [10, 15, 600]);
+  const unknown = await api('POST', '/plans', { name: 'Ads', changes: { adSpend: 500 } });
+  assert.deepEqual([unknown.status, /ad cost per lead/.test(unknown.body.error)], [409, true]);
+  const ads = await api('POST', '/plans', { name: 'Ads', changes: { adSpend: 500 }, typed: { costPerLead: 50 } });
+  assert.deepEqual([ads.status, ads.body.plan.result.typed, ads.body.plan.result.net.likely], [201, ['costPerLead'], 700]);
+
+  const said = (await api('POST', '/explain', { changes: { visits: 100 } })).body;
+  assert.equal(said.source, 'rules');
+  assert.match(said.text, /10 now, about 15 then[\s\S]*This is an estimate/);
+
+  const id = saved.body.plan.id;
+  d = await get();
+  const advice = d.suggestions.find((s: any) => s.key === `whatif:start:${id}`);
+  const action = await call('POST', '/api/customer/actions', { token: u.token, body: { workspaceId: u.ws, period: month(0), findingKey: advice.key, status: 'open' } });
+  assert.deepEqual([action.status, action.body.action.sourceModule], [201, 'whatif']);
+
+  assert.equal((await api('POST', `/plans/${id}/start`, {}, other.token)).status, 403);
+  assert.equal((await call('POST', `/api/customer/what-if/plans/${id}/start`, { token: other.token, body: { workspaceId: other.ws } })).status, 404);
+  const starts = await Promise.all([api('POST', `/plans/${id}/start`, {}), api('POST', `/plans/${id}/start`, {})]);
+  assert.deepEqual(starts.map((r) => r.status).sort(), [200, 409], 'a plan starts once');
+  let plan = (await get()).plans.find((p: any) => p.id === id);
+  assert.deepEqual([plan.startedIn, plan.actual, plan.measuredBefore.leads, plan.planned.leads, plan.planned.visits], [month(0), null, 10, 15, 200]);
+
+  // As if it had started three months ago: the two full months since then are the real result.
+  await pool.query('UPDATE what_if_plans SET started_in = $2 WHERE id = $1', [id, month(3)]);
+  d = await get();
+  plan = d.plans.find((p: any) => p.id === id);
+  assert.deepEqual([plan.months, plan.actual.visits, plan.actual.leads, plan.actual.revenue], [2, 100, 10, 1200]);
+  assert.ok(d.suggestions.some((s: any) => s.key === `whatif:check:${id}`));
+
+  const audit = await pool.query(`SELECT action FROM audit_logs WHERE workspace_id = $1 AND action LIKE 'customer.plan_%'`, [u.ws]);
+  assert.deepEqual(audit.rows.map((r) => r.action).sort(), ['customer.plan_saved', 'customer.plan_saved', 'customer.plan_started']);
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
+  assert.equal((await api('POST', '/plans', { name: 'x', changes: { visits: 20 } })).status, 402);
+  assert.equal((await api('DELETE', `/plans/${id}`, {})).status, 200, 'own data can always be deleted');
+  await pool.query('DELETE FROM workspaces WHERE id = $1', [u.ws]);
+  assert.equal((await pool.query('SELECT 1 FROM what_if_plans WHERE workspace_id = $1', [u.ws])).rowCount, 0);
+});
+
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
   const u = earlyAccount;
   const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });

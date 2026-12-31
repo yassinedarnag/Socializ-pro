@@ -64,6 +64,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Loyalty: record a sale for a customer, set up a points program, open their points card on a phone, and give a reward.
 - [ ] Search engines: choose "Yes" on a landing page, publish it, and find it in `APP_URL/sitemap.xml`. Check your own website once.
       Add `APP_URL` to Google Search Console and submit the sitemap there.
+- [ ] What If: after the first started plans, check that "Real" fills in from the first full month.
 - [ ] Forecast: two months after launch, open "Were earlier forecasts right?" for a few businesses. About 8 of 10 should be inside the range.
 - [ ] Page tests: check `TRUST_PROXY_HOPS`, start a test, and open the page from a few phones and computers. Both versions must appear.
 - [ ] Pictures: publish one post with a picture to a real LinkedIn account, and check that database backups still have enough room.

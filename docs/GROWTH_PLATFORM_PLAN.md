@@ -22,7 +22,7 @@ Status words used here:
 | 8 | Brand & Creative Studio | **Complete (AI wording and LinkedIn pictures not tested live)** | Picture library, logo and colors, graphics in three sizes, pictures in posts and landing pages, results with and without pictures. No AI pictures, no video files |
 | 5 | Competitor Intelligence | **Complete for public web pages (AI wording not tested live)** | Up to 10 competitors, 5 pages each, read weekly. Changed prices, offers and texts, comparison with the own offer, advice. No social networks, ads or search positions |
 | 11 | Growth Forecasting | **Complete (AI wording not tested live)** | Revenue, leads and customers for this month and the next two, always as a range, compared with goals; earlier forecasts compared with real results. Needs 6 full months of records |
-| 17 | What-If Simulator | Not started | – |
+| 17 | What-If Simulator | **Complete (AI wording not tested live)** | What follows from a change in visits, requests, closing, sales per customer, ads or costs. Plans can be started and compared with real months |
 | 7 | Loyalty & Retention | **Complete (AI wording not tested live)** | Who comes back and who is late, from recorded sales. Points program, rewards, private points cards, emails to people with a reward waiting |
 | 12 | Experimentation | **Complete for landing pages (AI wording not tested live)** | Two versions of a page at the same time, visits needed fixed before the start, one result, version B for everyone. No tests of posts or emails |
 | 2 | SEO & Organic Growth | **Complete without Google data (AI wording not tested live).** Search Console not started | Search settings per landing page, sitemap, visits from search, check of the customer's own website, advice |
@@ -83,7 +83,7 @@ use the same AI router with a role written for the job; here, a business reviewe
 Business intelligence layer (done)
 ├── 18 Business Review (done)
 ├── 13 Health ── 16 Opportunity Radar (done)
-├── 11 Forecasting (done, needs 6 full months of records) ── 17 What-If Simulator
+├── 11 Forecasting (done, needs 6 full months of records) ── 17 What-If Simulator (done)
 ├── 15 Subscription & Usage (done, except live Stripe)
 ├── 14 Collaboration (sign-in and roles, done) ── shared permissions for everything else
 ├── Contact consent and send queue (done for email)
@@ -107,7 +107,7 @@ Business intelligence layer (done)
 | 5 (email built, 7 and 4 done) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
 | 6 (order files done) | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
-| 8 (12, 11 done) | 12, 11, 17 | Pointless without traffic and months of history | – |
+| 8 (done) | 12, 11, 17 | Pointless without traffic and months of history | – |
 
 ## 4. Database and API
 
@@ -143,6 +143,8 @@ Creative & Offer Lab was replaced.
 **Added in step 10 (Experiments):** `page_experiments`, and `web_visits.experiment_id` and `page_version` (which version a visit saw).
 
 **Added in step 11 (Forecasting):** `forecast_snapshots` (forecasts as they were made; never changed).
+
+**Added in step 12 (What If):** `what_if_plans` (saved calculations with the numbers they used, and the real numbers from before the start).
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -191,6 +193,7 @@ Creative & Offer Lab was replaced.
 | `GET /pictures`, `POST /pictures`, `PATCH`, `DELETE /pictures/:id` | Library with use, results and advice; add, rename, delete |
 | `POST /pictures/slides` | Texts for a series of graphics. Saves nothing |
 | `PUT /brand-look` | Logo and colors |
+| `GET /what-if`, `POST /what-if/explain`, `POST /what-if/plans`, `POST /what-if/plans/:id/start`, `DELETE /what-if/plans/:id` | Usual numbers and plans; explain; save, start and delete a plan |
 | `GET /forecast`, `POST /forecast/explain` | Forecasts, goals, earlier forecasts and advice; the same in plain words |
 | `GET /experiments`, `POST /experiments`, `PUT`, `DELETE /experiments/:id` | Tests with counts, plan and advice; write version B; delete |
 | `POST /experiments/:id/suggest` | Another text for one part of the page. Saves nothing |
@@ -400,6 +403,21 @@ months, two months after launch.
 - The goal check in the Business Review uses only the pace of the running month, so its number can differ from the forecast.
 - From the 5th, the daily check keeps one forecast per month for the next two months. It is never rewritten.
 - Not included: planned campaigns, holidays, open deals. Goals can only be set for the running month.
+
+**Module 17:** 1–5 pass, with generated records. It serves revenue and leads. For 6: compare started plans with real months.
+
+**What-if rules**
+- Visits × requests per visit + other leads → × closing rate → × sales per customer. More visits only change the leads that came
+  through pages.
+- Usual numbers come from up to 6 finished months and have a minimum number of records each. Below it the number is unknown. The
+  customer can type their own, which is always shown as typed by them.
+- If a number that the change needs is unknown, there is no result. It is never shown as "no effect".
+- The range shows only how much the usual numbers may be off because of few records. It does not say how likely the change is.
+- A started plan keeps the real averages of the 3 months before. Up to 3 full months after the start are compared with it. This is
+  a before-and-after comparison, not proof of the cause.
+- The server calculates saved plans again from its own records.
+- Not included: profit, repeat purchases after the period, ads getting more expensive, delays until a change works. "Answer leads
+  faster" is not offered as a question, because the records cannot tell how much it changes closing.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

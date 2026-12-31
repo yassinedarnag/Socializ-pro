@@ -8,6 +8,7 @@ import type { Reward } from '../utils/loyalty.ts';
 import type { PageContent } from '../utils/landingPage.ts';
 import type { TestResult, Version } from '../utils/experiments.ts';
 import type { ForecastMetric, Method } from '../utils/forecasting.ts';
+import type { Base, Changes, Measured, Typed, WhatIfResult } from '../utils/whatIf.ts';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean,
@@ -1760,4 +1761,24 @@ export const forecastSnapshots = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [uniqueIndex('forecast_snapshots_unique').on(t.workspaceId, t.madeIn, t.metric, t.targetYm)],
+);
+
+// 76. Saved what-if calculations. Everything they were based on is kept with them, so they stay readable.
+export const whatIfPlans = pgTable(
+  'what_if_plans',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    changes: jsonb('changes').$type<Changes>().notNull(),
+    typed: jsonb('typed').$type<Typed>().notNull(), // numbers the customer assumed
+    base: jsonb('base').$type<Base>().notNull(), // numbers from the records
+    result: jsonb('result').$type<WhatIfResult>().notNull(),
+    startedIn: text('started_in'), // YYYY-MM
+    measuredBefore: jsonb('measured_before').$type<Measured>(), // real monthly averages when it started
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [index('what_if_plans_workspace').on(t.workspaceId, t.createdAt)],
 );

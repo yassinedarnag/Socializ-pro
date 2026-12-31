@@ -11,6 +11,7 @@ import {
   PanelsTopLeft,
   Route,
   PenTool,
+  Calculator,
   Calendar,
   ClipboardList,
   FlaskConical,
@@ -49,6 +50,7 @@ import { ShopWorkspace } from './ShopWorkspace.tsx';
 import { ReviewsWorkspace } from './ReviewsWorkspace.tsx';
 import { LoyaltyWorkspace } from './LoyaltyWorkspace.tsx';
 import { LandingPagesWorkspace } from './LandingPagesWorkspace.tsx';
+import { WhatIfWorkspace } from './WhatIfWorkspace.tsx';
 import { ForecastWorkspace } from './ForecastWorkspace.tsx';
 import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
 import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
@@ -64,7 +66,7 @@ import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
 import { PicturePicker } from './PicturePicker.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
-type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'health' | 'review' | 'team' | 'billing';
+type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'whatif' | 'health' | 'review' | 'team' | 'billing';
 
 interface PlanRow {
   id: string;
@@ -190,6 +192,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: CustomerTab; label: string; icon: React.Com
   { id: 'journey', label: 'Sources & Journeys', icon: Route },
   { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
   { id: 'forecast', label: 'Forecast', icon: Telescope },
+  { id: 'whatif', label: 'What If', icon: Calculator },
   { id: 'health', label: 'Health & Opportunities', icon: HeartPulse },
   { id: 'review', label: 'Business Review', icon: ClipboardList },
   { id: 'team', label: 'Team & Approvals', icon: ShieldCheck },
@@ -1511,6 +1514,7 @@ export function CustomerPortal({
                 />
               )}
 
+              {tab === 'whatif' && <WhatIfWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
               {tab === 'forecast' && <ForecastWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
               {/* Business Health and Opportunity Radar */}
               {tab === 'health' && (

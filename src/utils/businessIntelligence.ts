@@ -268,7 +268,7 @@ export function computeContributions(records: BusinessRecords, period: Reporting
 }
 
 /** Pages a suggestion can lead to. */
-export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review' | 'pages' | 'journey' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'creative' | 'brand' | 'experiments' | 'forecast' | 'health';
+export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review' | 'pages' | 'journey' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'creative' | 'brand' | 'experiments' | 'forecast' | 'health' | 'whatif';
 
 export interface Finding {
   key: string;
