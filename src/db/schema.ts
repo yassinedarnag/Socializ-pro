@@ -7,6 +7,7 @@ import type { ReviewLink } from '../utils/reviews.ts';
 import type { Reward } from '../utils/loyalty.ts';
 import type { PageContent } from '../utils/landingPage.ts';
 import type { TestResult, Version } from '../utils/experiments.ts';
+import type { ForecastMetric, Method } from '../utils/forecasting.ts';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean,
@@ -1739,4 +1740,24 @@ export const pageExperiments = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('page_experiments_workspace').on(t.workspaceId, t.createdAt), uniqueIndex('page_experiments_one_open').on(t.pageId).where(sql`status in ('draft', 'running')`)],
+);
+
+// 75. Forecasts as they were made, one set per month. Never changed, so they can be judged later.
+export const forecastSnapshots = pgTable(
+  'forecast_snapshots',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    madeIn: text('made_in').notNull(), // YYYY-MM
+    metric: text('metric').$type<ForecastMetric>().notNull(),
+    targetYm: text('target_ym').notNull(), // always after made_in
+    low: doublePrecision('low').notNull(),
+    likely: doublePrecision('likely').notNull(),
+    high: doublePrecision('high').notNull(),
+    method: text('method').$type<Method>().notNull(),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('forecast_snapshots_unique').on(t.workspaceId, t.madeIn, t.metric, t.targetYm)],
 );

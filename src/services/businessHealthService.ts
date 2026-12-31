@@ -6,6 +6,7 @@ import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { computeHealthChecks, findHealthChanges, gotWorse, plural, type HealthCheck } from '../utils/businessHealth.ts';
 import { findOpportunities, measureOutcome } from '../utils/opportunityRadar.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
+import { saveForecast } from './forecastService.ts';
 import { getHealthLimits, loadRecords, newId, phraseFacts } from './businessIntelligenceService.ts';
 
 const DAY = 86_400_000;
@@ -97,6 +98,7 @@ export async function saveDailyHealth(now = new Date()): Promise<number> {
       const [row] = await db.insert(healthSnapshots).values({ id: newId('hs'), workspaceId, ...today }).onConflictDoNothing().returning();
       if (!row) continue; // Another server saved it first.
       saved += 1;
+      await saveForecast(workspaceId, now).catch((err) => console.error('Saving the forecast failed', { workspaceId, err })); // once a month
       const worse = previous ? findHealthChanges([previous, today]).filter(gotWorse) : [];
       if (worse.length > 0) {
         const names = worse.map((w) => checks.find((c) => c.key === w.key)!.label).join(', ');

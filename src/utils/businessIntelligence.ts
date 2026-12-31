@@ -115,7 +115,7 @@ export interface BusinessRecords {
 const within = (d: Date | null, p: ReportingPeriod) => d !== null && d >= p.start && d < p.end;
 const signed = (t: TransactionRow) => (t.kind === 'refund' ? -t.amountUsd : t.amountUsd);
 
-function countsFor(records: BusinessRecords, period: ReportingPeriod): Record<GoalMetric, number | null> & { spend: number | null } {
+export function countsFor(records: BusinessRecords, period: ReportingPeriod): Record<GoalMetric, number | null> & { spend: number | null } {
   const tx = records.transactions.filter((t) => t.occurredOn.startsWith(period.ym));
   const stillWon = new Set(records.leads.filter((l) => l.pipelineStage === 'won').map((l) => l.id));
   const won = new Set(
@@ -268,7 +268,7 @@ export function computeContributions(records: BusinessRecords, period: Reporting
 }
 
 /** Pages a suggestion can lead to. */
-export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review' | 'pages' | 'journey' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'creative' | 'brand' | 'experiments';
+export type Section = 'leads' | 'calendar' | 'roi' | 'studio' | 'review' | 'pages' | 'journey' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'creative' | 'brand' | 'experiments' | 'forecast' | 'health';
 
 export interface Finding {
   key: string;

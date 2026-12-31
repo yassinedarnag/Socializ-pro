@@ -1834,6 +1834,73 @@ test('page tests: two versions, a fair split, one result and version B for every
   assert.equal((await pool.query('SELECT 1 FROM page_experiments WHERE workspace_id = $1', [u.ws])).rowCount, 0);
 });
 
+test('forecast: from recorded months, compared with the goal, kept and judged later', { skip }, async () => {
+  const u = await register('planner', { 'X-Forwarded-For': '10.9.0.1' });
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const get = async () => (await api('GET', '/api/customer/forecast')).body;
+  const today = new Date();
+  const month = (back: number) => new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+  const of = (d: any, metric: string) => d.forecasts.find((f: any) => f.metric === metric);
+
+  assert.equal((await api('GET', '/api/customer/forecast', undefined, other.token)).status, 403);
+  let d = await get();
+  assert.deepEqual(d.forecasts.map((f: any) => [f.status, f.monthsMissing]), [['too_little', 6], ['too_little', 6], ['too_little', 6]]);
+  const missing = d.suggestions.find((s: any) => s.key === 'forecast:history');
+  const action = await api('POST', '/api/customer/actions', { period: month(0), findingKey: missing.key, status: 'open' });
+  assert.deepEqual([action.status, action.body.action.sourceModule], [201, 'forecast']);
+
+  // Past sales, entered with their dates. One month is forgotten at first.
+  const sale = (back: number, amountUsd: number) => api('POST', '/api/customer/transactions', { kind: 'sale', amountUsd, occurredOn: `${month(back)}-10` });
+  const amounts = [1000, 1100, 900, 1000, 1050, 950, 1000];
+  for (const [i, amount] of amounts.entries()) if (i !== 3) assert.equal((await sale(i + 1, amount)).status, 201);
+  await sale(8, 300);
+  let revenue = of(await get(), 'revenue');
+  assert.deepEqual([revenue.status, revenue.gap, revenue.history.length], ['too_little', month(4), 3]);
+  await sale(4, 1000);
+  d = await get();
+  revenue = of(d, 'revenue');
+  assert.deepEqual([revenue.status, revenue.history.length, revenue.soFar, revenue.months.map((m: any) => m.ym)], ['ready', 7, null, [month(0), month(-1), month(-2)]]);
+  assert.ok(revenue.months.every((m: any) => m.low < 1000 && m.likely === 1000 && m.high > 1000 && m.high < 1600));
+  assert.equal(of(d, 'new_leads').status, 'too_little', 'each number needs its own history');
+
+  // A goal far above the range becomes advice.
+  assert.equal((await api('PUT', '/api/customer/goals', { metric: 'revenue', period: month(0), targetValue: 50_000 })).status, 200);
+  d = await get();
+  assert.deepEqual(d.goals, [{ metric: 'revenue', target: 50_000, verdict: 'above' }]);
+  assert.ok(d.suggestions.some((s: any) => s.key === 'forecast:goal:revenue'));
+  const said = (await api('POST', '/api/customer/forecast/explain', {})).body;
+  assert.equal(said.source, 'rules');
+  assert.match(said.text, /projection from 7 finished months/);
+
+  // The server keeps one forecast per month (from the 5th), for months that have not started.
+  const kept = async () => (await pool.query('SELECT * FROM forecast_snapshots WHERE workspace_id = $1 ORDER BY target_ym', [u.ws])).rows;
+  const checkDay = () => pool.query('DELETE FROM health_snapshots WHERE workspace_id = $1', [u.ws]);
+  if (today.getUTCDate() >= 5) {
+    await checkDay();
+    const rows = await until('the forecast to be saved', async () => { const r = await kept(); return r.length > 0 && r; });
+    assert.deepEqual(rows.map((r) => [r.made_in, r.metric, r.target_ym]), [[month(0), 'revenue', month(-1)], [month(0), 'revenue', month(-2)]]);
+    await sale(1, 5000);
+    await checkDay();
+    await until('the next daily check', async () => (await pool.query('SELECT 1 FROM health_snapshots WHERE workspace_id = $1', [u.ws])).rowCount);
+    assert.deepEqual(await kept(), rows, 'a kept forecast is never rewritten');
+  }
+
+  // Later: what was said, and what happened.
+  const past = (id: string, metric: string, target: number, low: number, high: number) =>
+    pool.query(`INSERT INTO forecast_snapshots (id, workspace_id, made_in, metric, target_ym, low, likely, high, method) VALUES ($1, $2, $3, $4, $5, $6::float8, $6::float8, $7, 'average')`, [`${id}-${u.ws}`, u.ws, month(target + 1), metric, month(target), low, high]);
+  await past('a', 'revenue', 2, 1000, 1200);
+  await past('b', 'revenue', 3, 1000, 1200);
+  await past('c', 'new_customers', 2, 1, 3);
+  const { checked } = await get();
+  assert.deepEqual(checked.map((c: any) => [c.metric, c.targetYm, c.actual, c.inRange]).sort(), [['new_customers', month(2), null, null], ['revenue', month(2), 1100, true], ['revenue', month(3), 900, false]].sort());
+
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
+  assert.equal((await api('POST', '/api/customer/forecast/explain', {})).status, 402);
+  await pool.query('DELETE FROM workspaces WHERE id = $1', [u.ws]);
+  assert.equal((await kept()).length, 0);
+});
+
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
   const u = earlyAccount;
   const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });

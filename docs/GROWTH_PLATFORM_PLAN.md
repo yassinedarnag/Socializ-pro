@@ -21,7 +21,7 @@ Status words used here:
 | 3 | Email, SMS, WhatsApp | Email built, **not tested live**. SMS and WhatsApp not started | Consent list, campaigns with approval and planning, unsubscribe, delivery reports, results. A stand-in that sends nothing |
 | 8 | Brand & Creative Studio | **Complete (AI wording and LinkedIn pictures not tested live)** | Picture library, logo and colors, graphics in three sizes, pictures in posts and landing pages, results with and without pictures. No AI pictures, no video files |
 | 5 | Competitor Intelligence | **Complete for public web pages (AI wording not tested live)** | Up to 10 competitors, 5 pages each, read weekly. Changed prices, offers and texts, comparison with the own offer, advice. No social networks, ads or search positions |
-| 11 | Growth Forecasting | Not started | Only a month-end projection per goal |
+| 11 | Growth Forecasting | **Complete (AI wording not tested live)** | Revenue, leads and customers for this month and the next two, always as a range, compared with goals; earlier forecasts compared with real results. Needs 6 full months of records |
 | 17 | What-If Simulator | Not started | – |
 | 7 | Loyalty & Retention | **Complete (AI wording not tested live)** | Who comes back and who is late, from recorded sales. Points program, rewards, private points cards, emails to people with a reward waiting |
 | 12 | Experimentation | **Complete for landing pages (AI wording not tested live)** | Two versions of a page at the same time, visits needed fixed before the start, one result, version B for everyone. No tests of posts or emails |
@@ -83,7 +83,7 @@ use the same AI router with a role written for the job; here, a business reviewe
 Business intelligence layer (done)
 ├── 18 Business Review (done)
 ├── 13 Health ── 16 Opportunity Radar (done)
-├── 11 Forecasting (needs about 6 months of data) ── 17 What-If Simulator
+├── 11 Forecasting (done, needs 6 full months of records) ── 17 What-If Simulator
 ├── 15 Subscription & Usage (done, except live Stripe)
 ├── 14 Collaboration (sign-in and roles, done) ── shared permissions for everything else
 ├── Contact consent and send queue (done for email)
@@ -107,7 +107,7 @@ Business intelligence layer (done)
 | 5 (email built, 7 and 4 done) | 3, then 7 and 4 | Needs consent, unsubscribe and a queue first | Resend account and a domain; SMS and WhatsApp accounts |
 | 6 (order files done) | 6 | Imports real orders | A Shopify app or shop API keys |
 | 7 | 2, 5, 8 | Useful alone, not blocking others | Google project, file storage |
-| 8 (12 done) | 12, 11, 17 | Pointless without traffic and months of history | – |
+| 8 (12, 11 done) | 12, 11, 17 | Pointless without traffic and months of history | – |
 
 ## 4. Database and API
 
@@ -141,6 +141,8 @@ Creative & Offer Lab was replaced.
 `posts.image_id`, `customer_brand_kits.logo_id` and `secondary_color`. The picture of a landing page is part of its content.
 
 **Added in step 10 (Experiments):** `page_experiments`, and `web_visits.experiment_id` and `page_version` (which version a visit saw).
+
+**Added in step 11 (Forecasting):** `forecast_snapshots` (forecasts as they were made; never changed).
 
 | Route (all under `/api/customer`) | Purpose |
 | --- | --- |
@@ -189,6 +191,7 @@ Creative & Offer Lab was replaced.
 | `GET /pictures`, `POST /pictures`, `PATCH`, `DELETE /pictures/:id` | Library with use, results and advice; add, rename, delete |
 | `POST /pictures/slides` | Texts for a series of graphics. Saves nothing |
 | `PUT /brand-look` | Logo and colors |
+| `GET /forecast`, `POST /forecast/explain` | Forecasts, goals, earlier forecasts and advice; the same in plain words |
 | `GET /experiments`, `POST /experiments`, `PUT`, `DELETE /experiments/:id` | Tests with counts, plan and advice; write version B; delete |
 | `POST /experiments/:id/suggest` | Another text for one part of the page. Saves nothing |
 | `POST /experiments/:id/start`, `/stop`, `/apply` | Start; end without a result; make version B the page |
@@ -379,6 +382,24 @@ picture to a real LinkedIn account.
 - Search texts, consent text and privacy link are always those of the page.
 - A visit is a page view. People who come back count again, which makes results a little less certain than calculated.
 - Not built: tests of posts, emails, prices or more than two versions.
+
+**Module 11:** 1–5 pass, with generated sales. It serves all goals except posts. For 6: compare the first kept forecasts with real
+months, two months after launch.
+
+**Forecast rules**
+- Only finished months count, in a row, without the first one. A month without a recorded sale breaks the row, because it can
+  mean "no sales" or "forgotten". Months without leads are a real 0.
+- Below 6 months there is no forecast. The page says how many are missing.
+- Three simple methods: average of 3 months, slowed trend (from 9 months), same month last year (from 24). The average is used
+  unless another one was clearly better on the customer's own past months.
+- The range comes from the misses of the method on past months. Simulated businesses: the real value was inside in 69–98% of
+  cases, mostly 75–90%, and in 62–82% for businesses that grow 5% every month. The page says "about 8 times in 10, less often when a business
+  grows or shrinks fast".
+- The running month is what is recorded plus the usual result for the remaining days. When far less is recorded than usual, the page asks
+  whether something is missing.
+- The goal check in the Business Review uses only the pace of the running month, so its number can differ from the forecast.
+- From the 5th, the daily check keeps one forecast per month for the next two months. It is never rewritten.
+- Not included: planned campaigns, holidays, open deals. Goals can only be set for the running month.
 
 **Module 14 rules:** access follows the account, never an email address. An invitation works once, for 7 days, and only for
 the invited address. Only the owner chooses admins and changes the plan. When an editor changes an approved post, or its

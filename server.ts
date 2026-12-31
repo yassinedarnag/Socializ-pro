@@ -115,6 +115,7 @@ import {
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerForecastRoutes } from './src/routes/forecastRoutes.ts';
 import { registerExperimentRoutes } from './src/routes/experimentRoutes.ts';
 import { startExperimentWatch, stopExperimentWatch } from './src/services/experimentService.ts';
 import { registerCreativeRoutes, registerPublicPictureRoutes } from './src/routes/creativeRoutes.ts';
@@ -377,6 +378,7 @@ async function startServer() {
       '/api/customer/roi/ai-coach',
       '/api/customer/reviews/generate',
       '/api/customer/health/explain',
+      '/api/customer/forecast/explain',
       '/api/customer/studio/storyboard',
       '/api/customer/competitors/:id/compare',
       '/api/customer/pictures/slides',
@@ -4204,6 +4206,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerCompetitorRoutes(app, customerHelpers);
   registerCreativeRoutes(app, customerHelpers);
   registerExperimentRoutes(app, customerHelpers);
+  registerForecastRoutes(app);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {
