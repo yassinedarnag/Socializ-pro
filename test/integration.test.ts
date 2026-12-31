@@ -2018,6 +2018,65 @@ test('home: the tasks of today, for the person who looks', { skip }, async () =>
   assert.deepEqual([d.metrics[2].value, d.metrics[2].goal.status], [1, 'reached']);
 });
 
+test('guided start: from an empty account to a page, a post and a lead', { skip }, async () => {
+  const ip = { 'X-Forwarded-For': '10.13.0.1' };
+  const u = await register('newbie', ip);
+  const mate = await register('newmate', ip);
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const guide = async () => (await api('GET', '/api/customer/home')).body.guide;
+  const steps = async () => Object.values((await guide()).steps);
+  assert.deepEqual([(await guide()).open, await steps(), (await guide()).page, (await guide()).post], [true, [false, false, false], null, null]);
+
+  // Reading a website brings only what stands on it, never made-up answers.
+  sites.set('/bakery.site.test/', [200, `<html><head><title>Bakery</title><meta name="description" content="Fresh bread every morning."></head><body><p>${'We bake bread. '.repeat(20)}</p></body></html>`]);
+  const scan = (await api('POST', '/api/customer/onboarding/scan-website', { websiteUrl: 'https://bakery.site.test/' })).body;
+  assert.deepEqual([scan.fetched, scan.suggested.primaryOffer, scan.suggested.targetAudience], [true, 'Fresh bread every morning.', undefined]);
+
+  assert.equal((await api('PUT', '/api/customer/brand-kit', { businessName: 'Newbie Bakery', primaryOffer: 'Fresh bread', targetAudience: 'cafes' })).status, 200);
+  assert.deepEqual(await steps(), [true, false, false]);
+
+  // A page that is only written does not count. It is there again after a break.
+  const { content } = (await api('POST', '/api/customer/pages/draft', { offer: '' })).body;
+  const { page } = (await api('POST', '/api/customer/pages', { name: 'Contact us', content })).body;
+  assert.deepEqual([await steps(), (await guide()).page.id, (await guide()).page.isLive], [[true, false, false], page.id, false]);
+  assert.equal((await api('POST', `/api/customer/pages/${page.id}/publish`, { version: 1 })).status, 200);
+  assert.deepEqual(await steps(), [true, true, false]);
+
+  // The first post says what the customer told us, links to the page, and waits for approval.
+  assert.equal((await api('POST', '/api/customer/guide/post', { platform: 'MySpace' })).status, 400);
+  const first = await api('POST', '/api/customer/guide/post', { platform: 'Facebook' });
+  assert.deepEqual([first.status, first.body.source, first.body.post.status], [201, 'template', 'draft']);
+  const { id, caption } = first.body.post;
+  assert.ok(caption.includes('What we offer: Fresh bread') && caption.includes(`https://app.example.com/p/${page.slug}?post=${id}`), caption);
+  assert.equal((await guide()).post.id, id);
+  await api('PATCH', `/api/customer/posts/${id}`, { status: 'scheduled' });
+  assert.deepEqual([await steps(), (await guide()).post.status], [[true, true, false], 'scheduled'], 'approved is not posted');
+  await api('PATCH', `/api/customer/posts/${id}`, { status: 'published' });
+  assert.deepEqual(await steps(), [true, true, true]);
+
+  // Someone who follows the link and sends the form is counted for this post.
+  await fetch(`${BASE}/p/${page.slug}`, { method: 'POST', redirect: 'manual', headers: { ...ip, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name: 'First Lead', email: `first-${run}@example.com`, query: `?post=${id}` }).toString() });
+  const { rows } = await pool.query('SELECT channel, post_id FROM web_visits WHERE workspace_id = $1 AND submitted_at IS NOT NULL', [u.ws]);
+  assert.deepEqual(rows, [{ channel: 'facebook', post_id: id }].map((r) => ({ ...r, channel: rows[0].channel })));
+  assert.match(rows[0].channel, /facebook/i);
+  const { checklist } = (await api('GET', '/api/customer/overview')).body;
+  assert.equal(checklist.find((c: any) => c.id === 'page').done, true);
+
+  // Closing it is for people who may change settings. It stays closed until someone opens it again.
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, email, uid, role, status) VALUES ($1, $2, $3, $4, 'viewer', 'active')`, [`mem-${run}-gs`, u.ws, `newmate-${run}@example.com`, mate.uid]);
+  assert.equal((await api('PUT', '/api/customer/guide', { open: false }, mate.token)).status, 403);
+  assert.equal((await api('POST', '/api/customer/guide/post', { platform: 'Facebook' }, mate.token)).status, 403);
+  assert.equal((await api('PUT', '/api/customer/guide', { open: 'no' })).status, 400);
+  assert.equal((await api('PUT', '/api/customer/guide', { open: false })).status, 200);
+  assert.equal((await guide()).open, false);
+  await api('PUT', '/api/customer/guide', { open: true });
+  assert.equal((await guide()).open, true);
+
+  // The limits of the plan hold here too.
+  await pool.query('UPDATE workspace_usage_monthly SET posts_created = 9999 WHERE workspace_id = $1', [u.ws]);
+  assert.equal((await api('POST', '/api/customer/guide/post', { platform: 'Facebook' })).status, 402);
+});
+
 test('lead alerts: confirmed address, one email per 10 minutes, stop link, roles and reports', { skip }, async () => {
   const ip = { 'X-Forwarded-For': '10.12.0.1' };
   const u = await register('alerts', ip);

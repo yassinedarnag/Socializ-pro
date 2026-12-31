@@ -12,6 +12,7 @@ import { getCreativeFindings } from './creativeService.ts';
 import { getEmailFindings } from './emailService.ts';
 import { getTests } from './experimentService.ts';
 import { getForecast } from './forecastService.ts';
+import { getGuide } from './guideService.ts';
 import { getLoyaltyFindings } from './loyaltyService.ts';
 import { getReviewFindings } from './reviewService.ts';
 import { getSeoFindings } from './seoService.ts';
@@ -30,7 +31,7 @@ const orNull = <T>(module: string, work: Promise<T>): Promise<T | null> =>
 
 export async function getHome(workspaceId: string, role: CustomerRole, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
-  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, ...lists] = await Promise.all([
+  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, guide, ...lists] = await Promise.all([
     computeBusinessFacts(workspaceId, requirePeriod(today.slice(0, 7), now), now),
     db.select({ name: clients.name, createdAt: clients.createdAt }).from(clients).where(and(eq(clients.workspaceId, workspaceId), eq(clients.pipelineStage, 'new_lead'))),
     db
@@ -44,6 +45,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     orNull('forecast', getForecast(workspaceId, now)),
     orNull('whatif', getWhatIf(workspaceId, now)),
     orNull('radar', getRadar(workspaceId)),
+    orNull('guide', getGuide(workspaceId, now)),
     orNull('website', getWebsiteFindings(workspaceId, now)),
     orNull('email', getEmailFindings(workspaceId, now)),
     orNull('loyalty', getLoyaltyFindings(workspaceId)),
@@ -79,6 +81,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     }),
     upcoming: postRows.filter((p) => p.scheduledFor >= today && p.status !== 'failed').slice(0, 4),
     newLeads: leads.length,
+    guide,
     /** Pages that need a history of records. The menu keeps them apart until they can say something. */
     ready: {
       experiments: Boolean(tests && (tests.tests.length > 0 || tests.pages.some((p) => p.plan.source === 'history'))),

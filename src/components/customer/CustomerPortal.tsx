@@ -838,7 +838,12 @@ export function CustomerPortal({
                   planBusy={busy}
                   apiCall={apiCall}
                   notify={notify}
+                  brandKit={overview.brandKit}
+                  linkedin={overview.linkedin}
+                  liveRefreshTick={liveRefreshTick}
                   onReload={loadHome}
+                  onRefresh={loadOverview}
+                  onCopy={copyCaption}
                   onGeneratePlan={() => void handleGenerate7DayPlan()}
                   onOpenSection={setTab}
                 />

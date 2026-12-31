@@ -1146,6 +1146,7 @@ export const customerBrandKits = pgTable('customer_brand_kits', {
   logoId: text('logo_id').references((): AnyPgColumn => brandAssets.id),
   weeklyPostGoal: integer('weekly_post_goal').notNull().default(5),
   onboardingCompleted: boolean('onboarding_completed').notNull().default(false),
+  guideClosedAt: timestamp('guide_closed_at'), // the guided start was finished or skipped
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

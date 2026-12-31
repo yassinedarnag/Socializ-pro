@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   clients,
   customerBrandKits,
   customerCampaignMetrics,
+  landingPages,
   posts,
   saasPlans,
   socialAccounts,
@@ -324,7 +325,7 @@ export async function getCustomerPortalOverview(workspaceId: string) {
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
   if (!ws) throw new Error('Workspace not found.');
 
-  const [plans, sub, usage, brandKit, postRows, socialRows, leadRows, metricRows, connections] = await Promise.all([
+  const [plans, sub, usage, brandKit, postRows, socialRows, leadRows, metricRows, connections, livePages] = await Promise.all([
     db.select().from(saasPlans).where(eq(saasPlans.isActive, true)).orderBy(asc(saasPlans.sortOrder)),
     ensureWorkspaceSubscription(workspaceId, 'starter', 'trialing'),
     ensureMonthlyUsage(workspaceId),
@@ -338,6 +339,7 @@ export async function getCustomerPortalOverview(workspaceId: string) {
       .select({ platform: socialConnections.platform, displayName: socialConnections.displayName, expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
       .where(eq(socialConnections.workspaceId, workspaceId)),
+    db.select({ id: landingPages.id }).from(landingPages).where(and(eq(landingPages.workspaceId, workspaceId), isNotNull(landingPages.live))).limit(1),
   ]);
 
   const currentPlan = plans.find((p) => p.id === sub.planId) ?? plans[0];
@@ -350,6 +352,7 @@ export async function getCustomerPortalOverview(workspaceId: string) {
 
   const checklist = [
     { id: 'brand', label: 'Tell us about your business in the Brand Kit', done: brandKit.onboardingCompleted, section: 'brand' },
+    { id: 'page', label: 'Put your first landing page online', done: livePages.length > 0, section: 'pages' },
     { id: 'plan', label: 'Create your first 3 posts', done: postRows.length >= 3, section: 'studio' },
     // Without the app's own LinkedIn keys this step could never be finished.
     ...(linkedin || isLinkedInConfigured() ? [{ id: 'linkedin', label: 'Connect LinkedIn', done: Boolean(linkedin), section: 'calendar' }] : []),
@@ -407,6 +410,7 @@ export async function scanWebsiteForBrandKit(workspaceId: string, rawUrl: string
   }
 
   let pageText = '';
+  let description = '';
   let fetched = false;
   let fetchNote = '';
 
@@ -416,6 +420,7 @@ export async function scanWebsiteForBrandKit(workspaceId: string, rawUrl: string
     if (resp.status === 200) {
       const parsed = readPage(resp.body, resp.url);
       parsedTitle = parsed.title;
+      description = parsed.description;
       pageText = [parsedTitle, ...parsed.lines].filter(Boolean).join('\n').slice(0, 5000);
       fetched = pageText.length >= 40;
     } else {
@@ -428,15 +433,8 @@ export async function scanWebsiteForBrandKit(workspaceId: string, rawUrl: string
   const host = new URL(check.url).hostname.replace(/^www\./, '');
   const guessedName = host.split('.')[0]?.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) || 'My Brand';
 
-  let extracted: Partial<BrandKitDraftInput> = {
-    businessName: guessedName,
-    industry: 'Digital Business',
-    targetAudience: 'High-intent customers looking for reliable solutions',
-    brandVoice: 'Clear, confident, and outcome-focused',
-    primaryOffer: 'Core product or service',
-    contentPillars: ['Problem & Pain Point', 'Customer Proof', 'Actionable How-To', 'Direct Offer'],
-    preferredPlatforms: ['Instagram', 'LinkedIn', 'TikTok'],
-  };
+  // Only what the website itself says. Fields we know nothing about stay as the customer left them.
+  let extracted: Partial<BrandKitDraftInput> = { businessName: guessedName, primaryOffer: description.slice(0, 240) };
 
   if (fetched) {
     try {
@@ -450,10 +448,10 @@ export async function scanWebsiteForBrandKit(workspaceId: string, rawUrl: string
       const parsed = JSON.parse(aiRes.text) as Record<string, unknown>;
       extracted = {
         businessName: String(parsed.businessName || guessedName).slice(0, 100),
-        industry: String(parsed.industry || 'Digital Business').slice(0, 80),
-        targetAudience: String(parsed.targetAudience || extracted.targetAudience).slice(0, 240),
-        brandVoice: String(parsed.brandVoice || extracted.brandVoice).slice(0, 180),
-        primaryOffer: String(parsed.primaryOffer || extracted.primaryOffer).slice(0, 240),
+        industry: String(parsed.industry || '').slice(0, 80),
+        targetAudience: String(parsed.targetAudience || '').slice(0, 240),
+        brandVoice: String(parsed.brandVoice || '').slice(0, 180),
+        primaryOffer: String(parsed.primaryOffer || extracted.primaryOffer || '').slice(0, 240),
         contentPillars: Array.isArray(parsed.contentPillars)
           ? parsed.contentPillars.map(String).filter(Boolean).slice(0, 6)
           : extracted.contentPillars,
@@ -463,7 +461,7 @@ export async function scanWebsiteForBrandKit(workspaceId: string, rawUrl: string
       };
       await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: 5, aiCostUsd: aiRes.estimatedCostUsd });
     } catch {
-      fetchNote = fetchNote || 'AI extraction unavailable; pre-filled from domain metadata.';
+      fetchNote = fetchNote || 'We read your website, but AI is not available. Please check the name and complete the rest yourself.';
     }
   }
 

@@ -3,6 +3,8 @@ import { ArrowRight, Check, RefreshCw } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
 import { SECTION_PERMISSION, type TodayTask } from '../../utils/todayTasks.ts';
+import { GuidedStart, type GuideKit } from './GuidedStart.tsx';
+import type { LinkedInStatus } from './LinkedInConnection.tsx';
 import type { CustomerTab } from './CustomerMenu.tsx';
 import { cardCls, format, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
@@ -17,7 +19,12 @@ interface HomeWorkspaceProps {
   planBusy: boolean;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
+  brandKit: GuideKit;
+  linkedin: LinkedInStatus;
+  liveRefreshTick: number;
   onReload: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onCopy: (text: string) => Promise<void>;
   onGeneratePlan: () => void;
   onOpenSection: (section: CustomerTab) => void;
 }
@@ -28,7 +35,7 @@ const GOAL_TEXT = { no_data: 'Nothing recorded yet', reached: 'Goal reached', on
 const POST_STATUS: Record<string, string> = { draft: 'Draft', pending_review: 'Waiting for approval', scheduled: 'Approved', publishing: 'Publishing' };
 const dayName = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : date);
 
-export function HomeWorkspace({ workspaceId, role, businessName, home, error, checklist, hasPosts, planBusy, apiCall, notify, onReload, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
+export function HomeWorkspace({ workspaceId, role, businessName, home, error, checklist, hasPosts, planBusy, apiCall, notify, brandKit, linkedin, liveRefreshTick, onReload, onRefresh, onCopy, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const mayDecide = roleCan(role, 'results');
@@ -49,7 +56,11 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
   const steps = checklist.filter((c) => !c.done);
   const mayDoStep = (section: CustomerTab) => section in SECTION_PERMISSION && roleCan(role, SECTION_PERMISSION[section as keyof typeof SECTION_PERMISSION]);
   const showSetup = steps.length > 0 && steps.some((s) => mayDoStep(s.section));
-  const tasks = home?.tasks ?? [];
+  const mayGuide = roleCan(role, 'settings') && roleCan(role, 'approve');
+  const guide = mayGuide ? home?.guide : null;
+  const guiding = guide?.open === true;
+  // While someone gets started, only what cannot wait stands next to the steps.
+  const tasks = (home?.tasks ?? []).filter((t) => !guiding || (t.kind === 'now' && t.section !== 'calendar'));
   const shown = showAll ? tasks : tasks.slice(0, SHOWN);
 
   // Someone who just started needs the setup, not advice about records that do not exist yet.
@@ -68,14 +79,19 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
           </li>
         ))}
       </ul>
+      {guide && !(guide.steps.brand && guide.steps.page && guide.steps.post) && (
+        <button type="button" disabled={busy} onClick={() => void decide('/api/customer/guide', 'PUT', { open: true }, 'Let’s go step by step.')} className="text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline cursor-pointer">
+          Guide me step by step
+        </button>
+      )}
     </section>
   );
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">What to do today</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">The most important things for {businessName}, first things first.</p>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">{guiding ? 'Get started' : 'What to do today'}</h1>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{guiding ? 'Three steps: your business, a page that collects leads, and your first post.' : `The most important things for ${businessName}, first things first.`}</p>
       </div>
 
       {error && (
@@ -86,8 +102,11 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
       )}
       {!home && !error && <div role="status" className={`${cardCls} text-sm text-slate-500`}>Looking for what matters today…</div>}
 
-      {setupFirst && setup}
-      {home && (
+      {guide?.open && (
+        <GuidedStart workspaceId={workspaceId} guide={guide} kit={brandKit} linkedin={linkedin} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onRefresh={onRefresh} onReload={onReload} onCopy={onCopy} />
+      )}
+      {!guiding && setupFirst && setup}
+      {home && (!guiding || tasks.length > 0) && (
         <section aria-label="Tasks for today" className="space-y-3">
           {tasks.length === 0 ? (
             <div className={cardCls}>
@@ -124,9 +143,9 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
         </section>
       )}
 
-      {!setupFirst && setup}
+      {!guiding && !setupFirst && setup}
 
-      {home && (
+      {home && !guiding && (
         <section aria-label="This month" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-base font-semibold">This month so far</h2>
@@ -145,7 +164,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
         </section>
       )}
 
-      {home && (
+      {home && !guiding && (
         <section aria-label="Next posts" className={`${cardCls} space-y-3`}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-base font-semibold">Next posts</h2>

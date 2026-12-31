@@ -55,7 +55,8 @@ Rules for marketing email differ by country. Ask a lawyer which apply to you and
 
 Automated tests use fake Stripe and LinkedIn servers, so these steps have to be done by hand once:
 
-- [ ] Sign up as a new customer in a private window.
+- [ ] Sign up as a new customer in a private window, and follow the guided start to the end. Then watch someone else do it
+      without helping, and write down where they stop.
 - [ ] Pay with a Stripe test card. The plan changes within a few seconds.
 - [ ] Generate a post with AI and check the text is really AI-written (it falls back to a template if AI fails).
 - [ ] Connect LinkedIn, approve the post from the approval link, publish it, open it on LinkedIn, then delete it there.

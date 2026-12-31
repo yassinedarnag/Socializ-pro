@@ -115,6 +115,7 @@ import {
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerGuideRoutes } from './src/routes/guideRoutes.ts';
 import { registerHomeRoutes } from './src/routes/homeRoutes.ts';
 import { registerWhatIfRoutes } from './src/routes/whatIfRoutes.ts';
 import { registerForecastRoutes } from './src/routes/forecastRoutes.ts';
@@ -4213,6 +4214,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerExperimentRoutes(app, customerHelpers);
   registerForecastRoutes(app);
   registerHomeRoutes(app);
+  registerGuideRoutes(app, customerHelpers);
   registerWhatIfRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths

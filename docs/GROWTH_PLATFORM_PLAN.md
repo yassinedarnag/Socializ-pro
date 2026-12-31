@@ -144,6 +144,8 @@ Creative & Offer Lab was replaced.
 
 **Added in step 11 (Forecasting):** `forecast_snapshots` (forecasts as they were made; never changed).
 
+**Added after step 12 (guided start):** `customer_brand_kits.guide_closed_at`.
+
 **Added after step 12 (new-lead emails):** `lead_alerts` (one row per person and workspace) and `email_messages.event_ids`.
 
 **Added in step 12 (What If):** `what_if_plans` (saved calculations with the numbers they used, and the real numbers from before the start).
@@ -173,6 +175,7 @@ Creative & Offer Lab was replaced.
 | `POST /email/contacts`, `POST /email/contacts/stop` | Enter a consent given elsewhere; take someone off the list |
 | `POST /email/draft`, `POST /email/preview` | First version of an email; what people would see |
 | `POST /email/campaigns`, `PUT`, `DELETE /email/campaigns/:id` | Write, change and delete drafts |
+| `PUT /guide`, `POST /guide/post` | Open or close the guided start; draft the first post. Its state is part of `GET /home` |
 | `GET /lead-alerts`, `PUT /lead-alerts` | A person's own new-lead emails: state, on, off |
 | `POST /email/campaigns/:id/send`, `/stop` | Approve now or for later; stop |
 | `GET /email/campaigns/:id/messages`, `GET /email/messages/:id` | Who it went to; look at one email |
@@ -261,6 +264,13 @@ recorded visit, with only a typed-in source, and with no lead are always shown a
 
 **Module 3, email:** 1–5 pass, with a fake Resend server and with the stand-in. It serves "revenue" and "new customers".
 Point 6 is open: send one real email.
+
+**Guided start** (home page of a new customer, tested end to end without live AI, LinkedIn or email)
+- Three steps: brand, a landing page online, a first post out. The steps are read from the real records (`src/utils/guidedStart.ts`).
+- An approved post is not "out", except on a connected LinkedIn, where the app publishes it.
+- Nothing goes online or out without a click by the customer. Texts use only what they told us.
+- Shown to roles that may change settings and approve. "Skip for now" lasts until the page is opened again; closing is saved.
+- Migration 0017 closes it for customers who already used the app. The setup list on the home page opens it again.
 
 **New-lead email rules** (tested with a fake Resend server and with the stand-in, not live)
 - Each person turns them on for themselves in Leads Inbox and confirms the address by email. The role needs `leads`, and it
