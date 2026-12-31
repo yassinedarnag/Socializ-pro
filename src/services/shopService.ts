@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { activityEvents, businessTransactions, clients, shopImports, shopOrders } from '../db/schema.ts';
 import { HttpError } from '../middleware/security.ts';
@@ -239,7 +239,9 @@ const loadOrders = (q: Reader, workspaceId: string) =>
     .select({ orderedOn: shopOrders.orderedOn, totalUsd: shopOrders.totalUsd, refundedUsd: shopOrders.refundedUsd, clientId: shopOrders.clientId, items: shopOrders.items })
     .from(shopOrders)
     .innerJoin(businessTransactions, and(eq(businessTransactions.id, shopOrders.transactionId), live))
-    .where(eq(shopOrders.workspaceId, workspaceId));
+    .where(eq(shopOrders.workspaceId, workspaceId))
+    // Oldest first, so a product written in two ways always gets the same name.
+    .orderBy(asc(shopOrders.orderedOn), asc(shopOrders.id));
 
 /** Products each customer bought, for writing to them. Fully refunded orders do not count. */
 export async function loadBoughtProducts(q: Reader, workspaceId: string): Promise<Map<string, Map<string, string>>> {

@@ -3,6 +3,7 @@ import { ArrowRight, Check, RefreshCw } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
 import { SECTION_PERMISSION, type TodayTask } from '../../utils/todayTasks.ts';
+import { Donut3d, Ring3d, TrendScreen } from './Charts3d.tsx';
 import { GuidedStart, type GuideKit } from './GuidedStart.tsx';
 import type { LinkedInStatus } from './LinkedInConnection.tsx';
 import { AreaTile, areaOf, Icon3d, type Icon3dName, type CustomerTab } from './CustomerMenu.tsx';
@@ -31,6 +32,7 @@ interface HomeWorkspaceProps {
 }
 
 const SHOWN = 3;
+const RING_COLOR: Record<string, string> = { revenue: '#199e70', new_customers: '#9085e9', new_leads: '#3987e5' };
 const METRIC_ICON: Record<string, Icon3dName> = { revenue: 'roi', new_customers: 'loyalty', new_leads: 'leads' };
 const KIND: Record<TodayTask['kind'], string> = { now: 'Waiting for you', chosen: 'You planned this', idea: 'Idea' };
 const GOAL_TEXT = { no_data: 'Nothing recorded yet', reached: 'Goal reached', on_track: 'On track', behind: 'Behind', missed: 'Missed', too_early: 'Too early to say' };
@@ -65,6 +67,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
   // While someone gets started, only what cannot wait stands next to the steps.
   const tasks = (home?.tasks ?? []).filter((t) => !guiding || (t.kind === 'now' && t.section !== 'calendar'));
   const first = tasks[0];
+  const goals = (home?.metrics ?? []).filter((m) => m.goal);
   const waiting = tasks.filter((t) => t.kind === 'now').length;
   const shown = showAll ? tasks : tasks.slice(0, SHOWN);
 
@@ -95,7 +98,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
 
   return (
     <div className="space-y-6">
-      <section aria-label="Welcome" className="hero flex min-h-60 flex-col justify-center gap-4 p-6 pb-56 sm:p-9 sm:pb-56 md:pb-9">
+      <section aria-label="Welcome" className="hero flex min-h-60 flex-col justify-center gap-4 p-6 pb-32 sm:p-9 sm:pb-40 md:pb-9">
         <div className="md:max-w-[46%]">
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">{guiding ? `Welcome, ${firstName}!` : `${greeting(new Date().getHours())}, ${firstName}!`}</h1>
           <p className="mt-2 text-base">{guiding ? 'Three steps: your business, a page that collects leads, and your first post.' : first ? `First for ${businessName}: ${first.title}.` : home ? `Nothing is waiting for you at ${businessName}.` : businessName}</p>
@@ -144,7 +147,38 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
         </section>
       )}
 
-      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]' : 'space-y-6'}>
+      {home && !guiding && (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+          <TrendScreen trend={home.trend} className="xl:col-span-7 xl:row-span-2 2xl:col-span-6 2xl:row-span-1" />
+          <section aria-label="Goals" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-5 2xl:col-span-3">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-semibold">Goals this month</h2>
+              <button type="button" onClick={() => onOpenSection('review')} className={secondaryBtnCls}>{goals.length > 0 ? 'Change' : 'Set a goal'}</button>
+            </div>
+            <div className="my-auto flex items-start justify-center gap-4">
+              {goals.length > 0 ? (
+                goals.map((m) => (
+                  <Ring3d key={m.key} label={m.label} pct={m.value === null ? null : Math.max(0, (m.value / m.goal!.target) * 100)} center={m.value === null ? '—' : `${Math.max(0, Math.round((m.value / m.goal!.target) * 100))}%`} note={`${format(m.value, m.unit)} of ${format(m.goal!.target, m.unit)}`} color={RING_COLOR[m.key] ?? '#3987e5'} />
+                ))
+              ) : (
+                <Ring3d label="Setup steps done" pct={((checklist.length - steps.length) / Math.max(1, checklist.length)) * 100} center={`${checklist.length - steps.length} of ${checklist.length}`} note="No goals yet. Set one to see here how far you are." color="#199e70" />
+              )}
+            </div>
+          </section>
+          <section aria-label="Where leads come from" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-5 2xl:col-span-3">
+            <h2 className="font-display text-lg font-semibold">Where new leads come from</h2>
+            <div className="flex flex-1 items-center">
+              {home.leadSources.length > 0 ? (
+                <div className="w-full"><Donut3d title="New leads this month" unit="count" slices={home.leadSources} total={String(home.leadSources.reduce((n, s) => n + s.value, 0))} /></div>
+              ) : (
+                <p className="w-full text-center text-sm text-slate-300">No new leads this month yet.</p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]' : 'space-y-6'}>
       <div className="space-y-6 min-w-0">
       {!guiding && setupFirst && setup}
       {home && (!guiding || tasks.length > 0) && (

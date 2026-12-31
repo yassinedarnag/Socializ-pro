@@ -26,6 +26,7 @@ import {
   buildRuleSummary,
   computeContributions,
   computeMetrics,
+  computeTrend,
   evaluateGoals,
   getReportingPeriod,
   shiftPeriod,
@@ -93,6 +94,7 @@ export async function computeBusinessFacts(workspaceId: string, period: Reportin
     metrics,
     goals,
     contributions: computeContributions(records, period),
+    trend: computeTrend(records, period.ym, now),
     findings: buildFindings(records, period, metrics, goals, now, limits.leadWaitDays),
   };
 }

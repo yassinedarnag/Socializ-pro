@@ -20,7 +20,7 @@ import {
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
-import { AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type CustomerTab } from './CustomerMenu.tsx';
+import { AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type Icon3dName, type CustomerTab } from './CustomerMenu.tsx';
 import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
@@ -168,6 +168,9 @@ const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission>> = {
 
 /** Pages that are only forms: everything on them is switched off without permission. */
 const WRITE_ONLY_TABS: readonly CustomerTab[] = ['brand', 'studio'];
+
+/** The five places people need most, at the thumb on a phone. Everything else is in the menu. */
+const DOCK = [['today', 'today', 'Home'], ['studio', 'studio', 'Create'], ['leads', 'leads', 'Leads'], ['roi', 'shop', 'Sales'], ['review', 'results', 'Results']] as const satisfies ReadonlyArray<readonly [CustomerTab, Icon3dName, string]>;
 
 interface CustomerPortalProps {
   workspaceId: string;
@@ -717,8 +720,8 @@ export function CustomerPortal({
                 <p className="tabular-nums">{overview.quotas.posts.used} of {overview.quotas.posts.limit} posts used</p>
               </div>
             </div>
-            <div className="h-2 w-full rounded-full bg-slate-950 overflow-hidden">
-              <div className="h-full rounded-full bg-[#5cc8c8] transition-all" style={{ width: `${overview.quotas.posts.pct}%` }} />
+            <div className="groove">
+              <div className="tube bg-[#5cc8c8] transition-all" style={{ width: `${overview.quotas.posts.pct}%` }} />
             </div>
           </div>
         )}
@@ -763,7 +766,7 @@ export function CustomerPortal({
 
   return (
     <div data-area={areaOf(tab)} className="portal min-h-screen flex text-slate-900 dark:text-slate-100">
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen p-3 pr-0">{renderSidebar()}</aside>
+      <aside className="hidden lg:block w-64 2xl:w-72 shrink-0 sticky top-0 h-screen p-3 pr-0">{renderSidebar()}</aside>
 
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
@@ -773,7 +776,7 @@ export function CustomerPortal({
       )}
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="px-5 sm:px-8 pt-4 flex items-center justify-between gap-4">
+        <header className="px-4 sm:px-8 pt-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -815,7 +818,19 @@ export function CustomerPortal({
           </div>
         </header>
 
-        <main className={`flex-1 p-5 sm:px-8 sm:py-6 ${tab === 'today' ? 'max-w-7xl' : 'max-w-6xl'} w-full mx-auto space-y-6`}>
+        <nav aria-label="Main areas" className="dark side dock fixed inset-x-3 z-20 grid grid-cols-5 p-1.5 lg:hidden">
+          {DOCK.map(([id, icon, label]) => {
+            const on = areaOf(tab) === areaOf(id);
+            return (
+              <button key={id} type="button" aria-current={on ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }} className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs font-semibold cursor-pointer ${on ? 'seg-on' : 'text-slate-200'}`}>
+                <Icon3d name={icon} className="h-7 w-7" />
+                {label}
+                {id === 'leads' && newLeads > 0 && <span className="absolute left-1/2 ml-2 top-1 h-3 w-3 rounded-full bg-red-600 ring-2 ring-white/70"><span className="sr-only">{newLeads} new</span></span>}
+              </button>
+            );
+          })}
+        </nav>
+        <main className={`flex-1 px-4 py-4 pb-32 sm:px-8 sm:py-6 sm:pb-32 lg:pb-10 ${tab === 'today' ? 'max-w-[110rem]' : 'max-w-[90rem]'} w-full mx-auto space-y-6`}>
           {loading && !overview ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[0, 1, 2, 3].map((k) => (
@@ -1047,9 +1062,9 @@ export function CustomerPortal({
                         />
                         {postTopic.trim().length > 0 && (
                           <div className="mt-2 space-y-1.5">
-                            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                            <div className="groove">
                               <div
-                                className={`h-full transition-all ${liveScore.score >= 75 ? 'bg-emerald-500' : liveScore.score >= 50 ? 'bg-amber-500' : 'bg-rose-500'}`}
+                                className={`tube transition-all ${liveScore.score >= 75 ? 'bg-emerald-500' : liveScore.score >= 50 ? 'bg-amber-500' : 'bg-rose-500'}`}
                                 style={{ width: `${liveScore.score}%` }}
                               />
                             </div>

@@ -8,10 +8,11 @@ import {
   type DataKind,
   type Finding,
   type GoalMetric,
-  type GoalProgress,
+  type GoalProgress, type Trend,
   type Metric,
   type Section,
 } from '../../utils/businessIntelligence.ts';
+import { TrendScreen } from './Charts3d.tsx';
 import { cardCls, METRIC_AREA, format, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
 interface Action {
@@ -35,6 +36,7 @@ interface Intelligence {
   period: { ym: string; isClosed: boolean; daysElapsed: number; daysTotal: number };
   metrics: Metric[];
   goals: GoalProgress[];
+  trend: Trend;
   contributions: Contribution[];
   findings: Finding[];
   dataSources: Array<{ key: string; label: string; status: 'in_use' | 'empty' | 'not_connected'; records: number; lastRecordOn: string | null; how: string }>;
@@ -208,6 +210,8 @@ export function BusinessReviewWorkspace({ workspaceId, leads, liveRefreshTick, a
         })}
       </div>
 
+      <TrendScreen key={period} trend={data.trend} />
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className={`${cardCls} space-y-4`}>
           <h2 className="font-display text-base font-semibold">Goals for {monthLabel(period)}</h2>
@@ -231,8 +235,8 @@ export function BusinessReviewWorkspace({ workspaceId, leads, liveRefreshTick, a
                   )}
                 </span>
               </div>
-              <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                <div className="h-full bg-orange-500" style={{ width: `${Math.min(100, g.pct ?? 0)}%` }} />
+              <div className="groove">
+                <div className="tube bg-orange-500" style={{ width: `${Math.min(100, g.pct ?? 0)}%` }} />
               </div>
               <div className={mutedCls}>
                 {format(g.actual, g.unit)} of {format(g.target, g.unit)}

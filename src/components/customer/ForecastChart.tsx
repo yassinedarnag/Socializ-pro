@@ -96,8 +96,10 @@ export function ForecastChart({ title, unit, history, months, goal }: ForecastCh
             </g>
           )}
           <path d={band} className="fill-[#257de0]/15 dark:fill-[#338ced]/20" />
-          <path d={line} fill="none" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" className="stroke-[#257de0] dark:stroke-[#338ced]" />
+          <path d={line} fill="none" strokeWidth="9" strokeLinejoin="round" strokeLinecap="round" className="stroke-[#338ced] opacity-25 blur-[5px]" />
+          <path d={line} fill="none" strokeWidth="5" strokeLinejoin="round" strokeLinecap="round" className="stroke-[#257de0] dark:stroke-[#338ced]" />
           <path d={ahead} fill="none" strokeWidth="2" strokeDasharray="5 4" strokeLinejoin="round" className="stroke-[#257de0] dark:stroke-[#338ced]" />
+          <path d={line} fill="none" strokeWidth="1.4" strokeLinejoin="round" strokeLinecap="round" transform="translate(0 -1.2)" className="stroke-white/60" />
           {next.map(([i, m]) => <circle key={m.ym} cx={x(i)} cy={y(m.likely)} r="4" strokeWidth="2" className="fill-[#257de0] dark:fill-[#338ced] stroke-white dark:stroke-slate-900" />)}
           {at !== null && <line x1={x(at)} x2={x(at)} y1={PAD.top} y2={HEIGHT - PAD.bottom} className="stroke-slate-400 dark:stroke-slate-500" />}
           {shown && !shown.range && <circle cx={x(at!)} cy={y(shown.value)} r="4" strokeWidth="2" className="fill-[#257de0] dark:fill-[#338ced] stroke-white dark:stroke-slate-900" />}

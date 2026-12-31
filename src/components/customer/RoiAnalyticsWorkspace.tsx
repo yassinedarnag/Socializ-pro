@@ -300,7 +300,7 @@ export function RoiAnalyticsWorkspace({
 
       {/* Trends + Break-Even ROAS Calculator */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className={`${cardCls} lg:col-span-7 space-y-4`}>
+        <div className="dark screen p-5 sm:p-6 lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-base font-semibold">Monthly Spend vs Revenue Trend</h2>
             <span className="text-xs text-slate-500 font-mono tabular-nums">{series.points.length} period(s)</span>
@@ -325,12 +325,12 @@ export function RoiAnalyticsWorkspace({
                       <div className="flex items-end gap-1.5 h-32">
                         <div
                           title={`Spend: ${fmtMoney(pt.spendUsd)}`}
-                          className="w-6 rounded-t-md bg-slate-400 dark:bg-slate-600 transition-all"
+                          className="tube-up w-7 bg-slate-400 transition-all"
                           style={{ height: `${pt.spendUsd > 0 ? spendH : 2}%` }}
                         />
                         <div
                           title={`Revenue: ${fmtMoney(pt.revenueUsd)}`}
-                          className={`w-6 rounded-t-md transition-all ${pt.netProfitUsd >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                          className={`tube-up w-7 transition-all ${pt.netProfitUsd >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`}
                           style={{ height: `${pt.revenueUsd > 0 ? revH : 2}%` }}
                         />
                       </div>
@@ -341,7 +341,7 @@ export function RoiAnalyticsWorkspace({
               </div>
               <div className="flex items-center gap-4 text-xs text-slate-500">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-slate-400 dark:bg-slate-600" /> Ad Spend
+                  <span className="h-2.5 w-2.5 rounded-sm bg-slate-400" /> Ad Spend
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Revenue (profitable)
@@ -523,11 +523,11 @@ export function RoiAnalyticsWorkspace({
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div className="h-full bg-slate-400 dark:bg-slate-500" style={{ width: `${(bp.spendUsd / maxVal) * 100}%` }} />
+                    <div className="groove">
+                      <div className="tube bg-slate-400 dark:bg-slate-500" style={{ width: `${(bp.spendUsd / maxVal) * 100}%` }} />
                     </div>
-                    <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                      <div className={`h-full ${bp.netProfitUsd >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${(bp.revenueUsd / maxVal) * 100}%` }} />
+                    <div className="groove">
+                      <div className={`tube ${bp.netProfitUsd >= 0 ? 'bg-emerald-500' : 'bg-rose-500'}`} style={{ width: `${(bp.revenueUsd / maxVal) * 100}%` }} />
                     </div>
                   </div>
                 </div>

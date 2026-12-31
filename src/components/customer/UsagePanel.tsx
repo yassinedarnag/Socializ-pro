@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { GOAL_LABELS, type GoalProgress, type Metric } from '../../utils/businessIntelligence.ts';
 import type { UsageMonth, UsageNotice } from '../../utils/usageInsights.ts';
+import { Ring3d } from './Charts3d.tsx';
 import { cardCls, format, mutedCls, secondaryBtnCls } from './growthUi.ts';
 
 interface Allowance {
@@ -29,18 +30,10 @@ interface UsagePanelProps {
 }
 
 function Meter({ label, used, limit, note }: { label: string; used: number; limit: number; note?: string }) {
+  const pct = (used / Math.max(1, limit)) * 100;
   return (
-    <div className="space-y-1.5" data-usage={label}>
-      <div className="flex justify-between gap-2 text-sm">
-        <span>{label}</span>
-        <span className="font-mono tabular-nums">
-          {used.toLocaleString('en-US')} of {limit.toLocaleString('en-US')}
-        </span>
-      </div>
-      <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-        <div className={`h-full ${used >= limit * 0.8 ? 'bg-amber-500' : 'bg-orange-500'}`} style={{ width: `${Math.min(100, (used / Math.max(1, limit)) * 100)}%` }} />
-      </div>
-      {note && <p className={mutedCls}>{note}</p>}
+    <div data-usage={label} className="min-w-0">
+      <Ring3d label={label} pct={pct} center={used.toLocaleString('en-US')} color={pct >= 80 ? '#c98500' : '#3987e5'} note={<>of {limit.toLocaleString('en-US')}{note && <span className="mt-1 block">{note}</span>}</>} />
     </div>
   );
 }
@@ -87,11 +80,13 @@ export function UsagePanel({ workspaceId, liveRefreshTick, apiCall }: UsagePanel
         </p>
       ))}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <section className={`${cardCls} space-y-4`}>
-          <h2 className="font-display text-base font-semibold">Used this month</h2>
+        <section className="dark screen p-5 sm:p-6 space-y-5">
+          <h2 className="font-display text-lg font-semibold">Used this month</h2>
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-4">
           <Meter label="Posts" {...usage.posts} note={projected(usage.posts)} />
           <Meter label="AI credits" {...usage.aiCredits} note={projected(usage.aiCredits)} />
           <Meter label="Team seats" {...usage.seats} note="Includes the owner and open invitations" />
+          </div>
           <p className={mutedCls}>
             {!usage.fit
               ? 'After your first full month, you will see here which plan fits your real use.'

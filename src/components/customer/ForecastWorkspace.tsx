@@ -147,7 +147,7 @@ export function ForecastWorkspace({ workspaceId, role, liveRefreshTick, apiCall,
               <h2 className="font-display text-base font-semibold">{f.label}</h2>
               <p className={mutedCls}>{METHOD_TEXT[f.method]} Based on {count(f.history.length, 'finished month')}.</p>
             </div>
-            <ForecastChart title={f.label} unit={f.unit} history={f.history} months={f.months} goal={goal?.target ?? null} />
+            <div className="dark screen p-4"><ForecastChart title={f.label} unit={f.unit} history={f.history} months={f.months} goal={goal?.target ?? null} /></div>
             <table className="w-full text-sm text-left">
               <thead className={mutedCls}><tr><th className="py-1 font-medium">Projection</th><th className="font-medium text-right">Range</th><th className="font-medium text-right pl-3">Most likely</th></tr></thead>
               <tbody className="tabular-nums">

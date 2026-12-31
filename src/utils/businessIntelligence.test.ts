@@ -4,6 +4,7 @@ import {
   buildFindings,
   computeContributions,
   computeMetrics,
+  computeTrend,
   evaluateGoals,
   getReportingPeriod,
   isValidPastDate,
@@ -64,6 +65,21 @@ describe('metrics', () => {
     assert.equal(get(r, 'new_leads', feb)!.kind, 'historical');
     assert.deepEqual([get(r, 'open_pipeline')!.kind, get(r, 'open_pipeline')!.value], ['estimate', 300]);
     assert.equal(get(r, 'open_pipeline', feb), undefined);
+  });
+});
+
+describe('trend', () => {
+  it('has one point per month, oldest first, and does not turn missing records into zero', () => {
+    const r = { ...empty, leads: [lead('a', { createdAt: new Date('2027-01-31T23:00:00Z') }), lead('b')], transactions: [{ clientId: null, kind: 'sale', amountUsd: 80, occurredOn: '2027-02-10' }] };
+    const t = computeTrend(r, '2027-03', now, 4);
+    assert.deepEqual(t.new_leads, [
+      { ym: '2026-12', value: null, open: false },
+      { ym: '2027-01', value: 1, open: false },
+      { ym: '2027-02', value: 0, open: false },
+      { ym: '2027-03', value: 1, open: true },
+    ]);
+    assert.deepEqual(t.revenue.map((p) => p.value), [null, null, 80, null]);
+    assert.ok(computeTrend(empty, '2027-03', now).new_leads.every((p) => p.value === null));
   });
 });
 

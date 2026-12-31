@@ -134,6 +134,26 @@ export function countsFor(records: BusinessRecords, period: ReportingPeriod): Re
   };
 }
 
+export interface TrendPoint {
+  ym: string;
+  /** null: nothing was recorded for this month, which is not the same as 0. */
+  value: number | null;
+  /** The month is not over. */
+  open: boolean;
+}
+export type Trend = Record<'revenue' | 'new_customers' | 'new_leads', TrendPoint[]>;
+
+/** The last months up to this one, oldest first. */
+export function computeTrend(records: BusinessRecords, ym: string, now: Date, months = 6): Trend {
+  const firstLead = Math.min(...records.leads.map((l) => l.createdAt.getTime()));
+  const counted = Array.from({ length: months }, (_, i) => getReportingPeriod(shiftPeriod(ym, i - months + 1), now)).filter((p) => p !== null).map((period) => {
+    const c = countsFor(records, period);
+    return { period, revenue: c.revenue, new_customers: c.new_customers, new_leads: firstLead < period.end.getTime() ? c.new_leads : null };
+  });
+  const line = (key: keyof Trend) => counted.map((c) => ({ ym: c.period.ym, value: c[key], open: !c.period.isClosed }));
+  return { revenue: line('revenue'), new_customers: line('new_customers'), new_leads: line('new_leads') };
+}
+
 const OPEN_STAGES = new Set(['new_lead', 'contacted', 'qualified', 'proposal', 'negotiation']);
 
 export function computeMetrics(records: BusinessRecords, period: ReportingPeriod, previous: ReportingPeriod | null): Metric[] {

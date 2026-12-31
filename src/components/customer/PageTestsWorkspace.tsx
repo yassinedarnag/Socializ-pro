@@ -374,7 +374,7 @@ export function PageTestsWorkspace(props: PageTestsWorkspaceProps) {
             )}
             {t.status === 'running' && (
               <div className="space-y-1">
-                <div role="progressbar" aria-label="Visits collected" aria-valuenow={done} aria-valuemin={0} aria-valuemax={100} className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"><div className="h-full bg-orange-500" style={{ width: `${done}%` }} /></div>
+                <div role="progressbar" aria-label="Visits collected" aria-valuenow={done} aria-valuemin={0} aria-valuemax={100} className="groove"><div className="tube bg-orange-500" style={{ width: `${done}%` }} /></div>
                 <p className="text-sm">{least.toLocaleString('en-US')} of {t.visitsNeeded!.toLocaleString('en-US')} visits per version. Day {daysRun + 1}, at least {MIN_TEST_DAYS}.</p>
                 <p className={mutedCls}>The result comes when both are reached. Until then the numbers below go up and down by luck, so please do not choose a winner yet.</p>
               </div>

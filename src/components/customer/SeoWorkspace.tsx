@@ -4,6 +4,7 @@ import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { Finding, Section } from '../../utils/businessIntelligence.ts';
 import type { PageCheck } from '../../utils/landingPage.ts';
 import { SITE_FIXES, SITE_PROBLEMS, type SearchMonth, type SiteCheck, type SiteProblem } from '../../utils/seo.ts';
+import { Columns3d } from './Charts3d.tsx';
 import { cardCls, format, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 import { SearchPreview } from './SearchPreview.tsx';
 import { SuggestionList } from './SuggestionList.tsx';
@@ -125,7 +126,8 @@ export function SeoWorkspace({ workspaceId, role, liveRefreshTick, apiCall, noti
         {months[0].visits === null ? (
           <p className="text-sm text-slate-500">No visits recorded yet. They are counted once a landing page is online and somebody opens it.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="space-y-3">
+            {data.months.some((m) => (m.searchVisits ?? 0) > 0) && <div className="dark screen flex p-4 sm:p-5"><Columns3d title="Visits from search engines" unit="count" color="#9085e9" points={data.months.map((m, i) => ({ ym: m.ym, value: m.searchVisits, open: i === data.months.length - 1 }))} /></div>}
             <table className="w-full text-sm">
               <thead className={`text-left ${mutedCls}`}>
                 <tr><th className="py-2 pr-4 font-medium">Month</th><th className="py-2 pr-4 font-medium text-right">From search</th><th className="py-2 pr-4 font-medium text-right">All visits</th><th className="py-2 font-medium text-right">Requests from search</th></tr>

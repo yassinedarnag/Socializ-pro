@@ -211,8 +211,8 @@ export function JourneyWorkspace({ workspaceId, role, leads, liveRefreshTick, ap
                       {s.count} ({s.pct}%)
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                    <div className="h-full bg-orange-500" style={{ width: `${s.pct}%` }} />
+                  <div className="groove">
+                    <div className="tube bg-orange-500" style={{ width: `${s.pct}%` }} />
                   </div>
                   {s.medianDays !== null && <p className={mutedCls}>Half of them got here within {s.medianDays} days</p>}
                 </li>
