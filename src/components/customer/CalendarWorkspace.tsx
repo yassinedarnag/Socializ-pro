@@ -296,7 +296,7 @@ export function CalendarWorkspace({
                 type="button"
                 onClick={() => setFilter(st)}
                 className={`px-2.5 py-1 rounded-md text-xs font-medium capitalize cursor-pointer ${
-                  filter === st ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm' : 'text-slate-600 dark:text-slate-400'
+                  filter === st ? 'seg-on' : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 {st}
@@ -529,7 +529,7 @@ export function CalendarWorkspace({
       {/* INLINE EDIT & PREVIEW MODAL */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1322] shadow-2xl">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto panel shadow-2xl">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h3 className="font-display text-base font-bold">Edit Post &amp; Preview</h3>
               <button type="button" onClick={() => setEditing(null)} aria-label="Close editor" className="p-1 text-slate-400 hover:text-white cursor-pointer">

@@ -86,19 +86,19 @@
 }
 
 /* ------------------------------------------------------------------------------------------------
-   Growth Studio, the customer side. Every area has its own color (data-area), and everything inside
-   it follows: buttons, links, icons, bars. Surfaces look like real material: light from above, a
-   gloss on the upper half, a soft colored shadow below, and pressing pushes them in.
-   White text on buttons and tiles has a contrast of at least 4.5 to --a-deep.
+   Growth Studio, the customer side: slate surfaces that look like soft, raised material, and buttons
+   of thick glass. Light comes from the top left. Every area has its own light (data-area): it shines
+   through the rim of the glass buttons, and it colors links, bars and number cards.
+   The icons and scenes in public/assets/ui are drawn by scripts/art.
    ------------------------------------------------------------------------------------------------ */
 @layer base {
-  .portal, .portal[data-area='home'], .portal [data-area='home'] { --a-hi: #ff9d2e; --a: #f4511e; --a-deep: #c43a08; --a-edge: #a32d04; --a-text-dark: #ffa566; }
-  .portal [data-area='content'], .portal[data-area='content'] { --a-hi: #a78bff; --a: #7c4dff; --a-deep: #6431e0; --a-edge: #4f22bd; --a-text-dark: #b9a3ff; }
-  .portal [data-area='customers'], .portal[data-area='customers'] { --a-hi: #4fb0ff; --a: #2277f3; --a-deep: #1659d1; --a-edge: #1147ab; --a-text-dark: #7cbcff; }
-  .portal [data-area='sales'], .portal[data-area='sales'] { --a-hi: #3ddc84; --a: #12a150; --a-deep: #0b7a3b; --a-edge: #07602d; --a-text-dark: #5fe09a; }
-  .portal [data-area='results'], .portal[data-area='results'] { --a-hi: #ff7ab8; --a: #ec3a8b; --a-deep: #c21c6b; --a-edge: #9d1255; --a-text-dark: #ff9ac8; }
-  .portal [data-area='settings'], .portal[data-area='settings'] { --a-hi: #3fd9e0; --a: #0e9fb0; --a-deep: #08727f; --a-edge: #065a66; --a-text-dark: #5ed9e2; }
-  .portal [data-area='loss'] { --a-hi: #ff8a80; --a: #ef4444; --a-deep: #b91c1c; --a-edge: #8f1414; --a-text-dark: #fca5a5; }
+  .portal, .portal[data-area='home'], .portal [data-area='home'] { --g1: #ff2fb0; --g2: #ff8a1f; --a-deep: #972b05; --a-text-dark: #ffb98a; --a: #f0702e; --card-1: #c9d7e0; --card-2: #aebfcb; }
+  .portal [data-area='content'], .portal[data-area='content'] { --g1: #6f5bff; --g2: #ff4fd8; --a-deep: #4d22b5; --a-text-dark: #cdbcff; --a: #7a5cf0; --card-1: #b9aee0; --card-2: #9385c4; }
+  .portal [data-area='customers'], .portal[data-area='customers'] { --g1: #0f8dff; --g2: #2ee6ff; --a-deep: #0c4796; --a-text-dark: #9ad6ff; --a: #2f86dd; --card-1: #cfe8f4; --card-2: #a3cbe0; }
+  .portal [data-area='sales'], .portal[data-area='sales'] { --g1: #ffc21a; --g2: #1fe08a; --a-deep: #075428; --a-text-dark: #8ce9b8; --a: #2a9d74; --card-1: #96cfc6; --card-2: #6fb0a7; }
+  .portal [data-area='results'], .portal[data-area='results'] { --g1: #2f62ff; --g2: #cf5cff; --a-deep: #6a1a94; --a-text-dark: #e3b6ff; --a: #8a5bd0; --card-1: #b3a8d2; --card-2: #8f82b8; }
+  .portal [data-area='settings'], .portal[data-area='settings'] { --g1: #5ad0ff; --g2: #2ad9c4; --a-deep: #064d58; --a-text-dark: #93e4ec; --a: #2c8c9c; --card-1: #a9d0d6; --card-2: #82b1ba; }
+  .portal [data-area='loss'], .portal[data-area='loss'] { --g1: #ff3b3b; --g2: #ff8a5c; --a-deep: #8f1414; --a-text-dark: #ffb0a8; --a: #dc4b43; --card-1: #ecb5ae; --card-2: #d18d85; }
   .portal,
   .portal [data-area] {
     --color-orange-400: var(--a);
@@ -114,179 +114,260 @@
     --color-orange-400: var(--a-text-dark);
   }
   .portal {
-    --font-display: 'Geist', system-ui, sans-serif;
-    --font-body: 'Geist', system-ui, sans-serif;
-    --color-slate-50: #f5f8ff;
-    --color-slate-100: #e9effb;
-    --color-slate-200: #d5deef;
-    --color-slate-300: #b4c1da;
-    --color-slate-400: #7d8cab;
-    --color-slate-500: #53617f;
-    --color-slate-600: #41506e;
-    --color-slate-700: #2d3a56;
-    --color-slate-900: #101a33;
+    --font-display: 'Figtree', system-ui, sans-serif;
+    --font-body: 'Figtree', system-ui, sans-serif;
+    --color-slate-50: #dbe5eb;
+    --color-slate-100: #d0dce4;
+    --color-slate-200: #a3b6c3;
+    --color-slate-300: #8ba1b0;
+    --color-slate-400: #4d6070;
+    --color-slate-500: #2f404e;
+    --color-slate-600: #283845;
+    --color-slate-700: #1f2d39;
+    --color-slate-900: #121d27;
+    --color-amber-600: #7a3d00;
+    --color-emerald-600: #055c38;
+    --color-rose-600: #a3123a;
     font-family: var(--font-body);
-    background-color: #e8eefa;
   }
   .dark .portal,
   .dark.portal,
   .portal .dark {
-    --color-slate-950: #080d1e;
-    --color-slate-900: #121a33;
-    --color-slate-800: #26335a;
-    --color-slate-700: #384875;
-    --color-slate-600: #536597;
-    --color-slate-500: #8c9cc6;
-    --color-slate-400: #a9b7da;
-    --color-slate-300: #cad5f0;
-    --color-slate-200: #dfe7fa;
-    --color-slate-100: #f0f4ff;
+    --color-slate-950: #15202b;
+    --color-slate-900: #202e3b;
+    --color-slate-800: #3b4f61;
+    --color-slate-700: #4b6276;
+    --color-slate-600: #6d8599;
+    --color-slate-500: #a3b6c6;
+    --color-slate-400: #b8c8d5;
+    --color-slate-300: #d3dee7;
+    --color-slate-200: #e4ecf2;
+    --color-slate-100: #f3f7fa;
   }
+  body:has(.portal),
+  .portal {
+    background: #9db1be url('/assets/ui/plaster.webp');
+    background-blend-mode: soft-light;
+  }
+  .dark body:has(.portal),
   .dark .portal,
   .dark.portal {
-    background-color: #0a1024;
-  }
-  body:has(.portal) {
-    background-color: #e8eefa;
-  }
-  .dark body:has(.portal) {
-    background-color: #0a1024;
+    background-color: #1d2a36;
   }
 }
 
 @layer components {
-  /* The page lies in the light of its area. */
-  .area-light {
-    background:
-      radial-gradient(60rem 24rem at 12% -6rem, color-mix(in srgb, var(--a) 34%, transparent), transparent 70%),
-      radial-gradient(46rem 22rem at 96% -8rem, color-mix(in srgb, var(--a-hi) 30%, transparent), transparent 70%);
-    background-repeat: no-repeat;
+  .icon3d {
+    display: inline-block;
+    flex-shrink: 0;
+    background: url('/assets/ui/icons.webp') 0 0 / 700% 400% no-repeat;
+    filter: drop-shadow(0 2px 2px rgb(10 20 30 / 0.45));
   }
-  .dark .area-light {
-    background:
-      radial-gradient(60rem 26rem at 12% -6rem, color-mix(in srgb, var(--a) 46%, transparent), transparent 70%),
-      radial-gradient(46rem 24rem at 96% -8rem, color-mix(in srgb, var(--a-deep) 60%, transparent), transparent 70%);
-    background-repeat: no-repeat;
+  /* On silver the icons turn to dark steel. */
+  .seg-on .icon3d,
+  .btn-quiet .icon3d {
+    filter: brightness(0.5) saturate(1.5) drop-shadow(0 1px 1px rgb(255 255 255 / 0.5));
   }
-  .auth-color {
-    background:
-      radial-gradient(34rem 26rem at 0% 0%, #c2410c, transparent 68%), radial-gradient(34rem 26rem at 100% 8%, #b01a68, transparent 66%),
-      radial-gradient(36rem 28rem at 100% 100%, #1659d1, transparent 68%), linear-gradient(160deg, #7a1f5c, #4b22a8 55%, #15358f);
-  }
-  .side {
-    background: linear-gradient(185deg, #1c2a5c, #131c40 45%, #0c1330);
-    color: #f0f4ff;
-  }
-
-  .panel {
-    border-radius: 16px;
-    border: 1px solid #cfdaf0;
-    background: linear-gradient(180deg, #fff, #fbfcff);
-    box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgb(24 42 92 / 0.08), 0 14px 28px -18px rgb(24 42 92 / 0.35);
-  }
-  .dark .panel {
-    border-color: #2b3a68;
-    background: linear-gradient(180deg, #1b2648, #141c38);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 2px 3px rgb(0 0 0 / 0.35), 0 18px 32px -18px rgb(0 0 0 / 0.85);
-  }
-
-  /* Glossy material: icon tiles, number cards, main buttons. */
-  .tile,
-  .stat,
-  .btn-main {
-    color: #fff;
-    border: 1px solid var(--a-edge);
+  .dark .btn-quiet .icon3d {
+    filter: drop-shadow(0 2px 2px rgb(10 20 30 / 0.45));
   }
   .tile {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    border-radius: 28%;
-    background:
-      radial-gradient(120% 70% at 50% -12%, rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.12) 62%, transparent 63%),
-      linear-gradient(180deg, var(--a), var(--a-deep));
+    border-radius: 30%;
+    background: linear-gradient(150deg, color-mix(in srgb, var(--card-2) 78%, #14202c), color-mix(in srgb, var(--card-2) 52%, #14202c));
     box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.65), inset 0 -2px 3px rgb(0 0 0 / 0.22), 0 1px 2px rgb(8 14 40 / 0.35),
-      0 5px 10px -4px color-mix(in srgb, var(--a-deep) 80%, transparent);
+      inset 1px 1px 1px rgb(255 255 255 / 0.6), inset -1px -2px 3px rgb(16 28 40 / 0.35), 0 1px 1px rgb(10 20 30 / 0.3),
+      2px 5px 9px -2px rgb(10 20 30 / 0.5);
   }
-  .tile svg {
-    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.4));
-  }
-  .stat {
-    border-radius: 16px;
-    background:
-      radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--a-hi) 55%, transparent), transparent 55%),
-      linear-gradient(170deg, var(--a-deep), var(--a-edge));
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.45), inset 0 -3px 6px rgb(0 0 0 / 0.2), 0 2px 4px rgb(8 14 40 / 0.25),
-      0 16px 26px -14px color-mix(in srgb, var(--a-deep) 85%, transparent);
+  .tile .icon3d {
+    width: 72%;
+    height: 72%;
   }
 
-  .btn-main,
-  .btn-quiet {
-    border-radius: 11px;
-    transition: box-shadow 0.12s, transform 0.06s, filter 0.12s;
-  }
-  .btn-main {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--a) 35%, var(--a-deep)), var(--a-deep) 52%, var(--a-edge));
-    text-shadow: 0 1px 1px rgb(0 0 0 / 0.35);
+  .panel {
+    border-radius: 22px;
+    border: 1px solid rgb(255 255 255 / 0.38);
+    background: linear-gradient(155deg, #cfdbe3, #bccbd6 55%, #b3c4d0);
     box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -2px 3px rgb(0 0 0 / 0.22), 0 2px 3px rgb(8 14 40 / 0.35),
-      0 9px 16px -7px color-mix(in srgb, var(--a-deep) 90%, transparent);
+      inset 1px 1px 1px rgb(255 255 255 / 0.65), inset -1px -2px 3px rgb(40 60 78 / 0.22), 0 2px 3px rgb(20 34 48 / 0.22),
+      4px 14px 24px -10px rgb(20 34 48 / 0.5);
+  }
+  .dark .panel {
+    border-color: rgb(255 255 255 / 0.08);
+    background: linear-gradient(155deg, #34475a, #293a4a 55%, #243341);
+    box-shadow:
+      inset 1px 1px 1px rgb(255 255 255 / 0.2), inset -1px -2px 3px rgb(0 0 0 / 0.3), 0 2px 3px rgb(0 0 0 / 0.35),
+      4px 16px 26px -10px rgb(0 0 0 / 0.7);
+  }
+  .side {
+    border-radius: 28px;
+    color: #f3f7fa;
+    background: linear-gradient(165deg, #385170, #263b57 40%, #1d2f48);
+    box-shadow:
+      inset 1px 1px 1px rgb(255 255 255 / 0.4), inset -2px -3px 5px rgb(0 0 0 / 0.35), 0 2px 4px rgb(10 20 30 / 0.4),
+      6px 16px 30px -8px rgb(10 20 30 / 0.65);
+  }
+  .side-card {
+    border-radius: 20px;
+    background: linear-gradient(160deg, #3b5473, #2a405d);
+    box-shadow: inset 1px 1px 1px rgb(255 255 255 / 0.3), inset -1px -2px 3px rgb(0 0 0 / 0.3), 0 6px 12px -4px rgb(0 0 0 / 0.5);
+  }
+  .portrait {
+    border-radius: 999px;
+    background: radial-gradient(circle at 35% 25%, #4d6a8d, #1b2b42 70%);
+    box-shadow:
+      0 0 0 3px #6f8dab, 0 0 0 4px rgb(255 255 255 / 0.4), inset 0 -4px 8px rgb(0 0 0 / 0.5), inset 0 2px 3px rgb(255 255 255 / 0.4),
+      0 8px 14px 2px rgb(0 0 0 / 0.45);
+  }
+
+  .hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: 26px;
+    color: #fff;
+    background: #33495a url('/assets/ui/hero.webp') 100% 50% / cover no-repeat;
+    box-shadow:
+      inset 1px 1px 1px rgb(255 255 255 / 0.5), inset -2px -3px 6px rgb(0 0 0 / 0.4), 0 2px 4px rgb(10 20 30 / 0.35),
+      5px 18px 28px -10px rgb(10 20 30 / 0.65);
+  }
+  .hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, rgb(15 28 39 / 0.88), rgb(15 28 39 / 0.72) 38%, transparent 62%);
+    box-shadow: inset 1px 1px 2px rgb(255 255 255 / 0.45), inset -2px -3px 6px rgb(0 0 0 / 0.4);
+  }
+  .hero > * {
+    position: relative;
+  }
+  @media (width < 48rem) {
+    .hero {
+      background-image: url('/assets/ui/signin.webp');
+      background-position: 50% 100%;
+    }
+    .hero::before {
+      background: linear-gradient(180deg, rgb(15 28 39 / 0.9) 40%, rgb(15 28 39 / 0.05) 75%);
+    }
+  }
+
+  .auth-scene {
+    min-height: 41rem;
+    background: linear-gradient(180deg, rgb(15 28 39 / 0.85) 30%, transparent 62%), #33495a url('/assets/ui/signin.webp') 50% 100% / cover no-repeat;
+  }
+
+  /* Number cards: frosted glass in the color of the area, dark text in both modes. */
+  .stat {
+    border-radius: 22px;
+    color: #111c26;
+    background: linear-gradient(155deg, color-mix(in srgb, var(--card-1) 86%, #fff), var(--card-1) 40%, var(--card-2));
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.4), inset 2px 2px 2px rgb(255 255 255 / 0.7), inset -2px -3px 5px rgb(30 48 66 / 0.28),
+      0 2px 3px rgb(20 34 48 / 0.25), 4px 14px 22px -9px rgb(15 28 40 / 0.6);
+  }
+
+  /* Thick glass: a clear rim with the light of the area, a dark core, a gloss, and light on the table below. */
+  .btn-main {
+    position: relative;
+    isolation: isolate;
+    border: 0;
+    border-radius: 999px;
+    color: #fff;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.7);
+    background:
+      radial-gradient(60% 130% at 0% 100%, var(--g1), transparent 70%), radial-gradient(60% 130% at 100% 100%, var(--g2), transparent 70%),
+      linear-gradient(180deg, #dfe9f2, #7d92a5 26%, #26323f 60%, #b7c7d6);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.35), inset 0 1px 1px rgb(255 255 255 / 0.9), 0 0 0 1px rgb(12 20 30 / 0.55),
+      -5px 9px 14px -4px color-mix(in srgb, var(--g1) 75%, transparent), 6px 10px 15px -5px color-mix(in srgb, var(--g2) 75%, transparent),
+      0 5px 8px rgb(8 14 22 / 0.4);
+    transition: box-shadow 0.15s, transform 0.08s, filter 0.15s;
+  }
+  .btn-main::before {
+    content: '';
+    position: absolute;
+    inset: 3px 4px;
+    z-index: -1;
+    border-radius: inherit;
+    background:
+      radial-gradient(46% 90% at 4% 112%, color-mix(in srgb, var(--g1) 80%, transparent), transparent),
+      radial-gradient(46% 90% at 96% 112%, color-mix(in srgb, var(--g2) 65%, transparent), transparent), linear-gradient(180deg, #18202b, #06090f 60%, #0d131c);
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.8), 0 0 1px 1px rgb(255 255 255 / 0.16);
+  }
+  .btn-main::after {
+    content: '';
+    position: absolute;
+    top: 1.5px;
+    right: 9%;
+    width: min(38%, 4rem);
+    height: 4px;
+    border-radius: 99px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.95) 70%, transparent);
+    filter: blur(0.8px);
   }
   .btn-quiet {
-    color: #1b2747;
-    border: 1px solid #b9c7e2;
-    background: linear-gradient(180deg, #fff, #f1f5fd 50%, #dfe7f6);
-    box-shadow: inset 0 1px 0 #fff, 0 2px 3px rgb(24 42 92 / 0.18);
+    border: 0;
+    border-radius: 999px;
+    color: #14202c;
+    background: linear-gradient(180deg, #f3f8fb, #ccd9e2 48%, #b4c5d1 52%, #d9e5ec);
+    box-shadow:
+      inset 0 1px 1px #fff, inset 0 -2px 3px rgb(60 84 104 / 0.35), 0 0 0 1px rgb(60 84 104 / 0.4), 0 2px 3px rgb(15 28 40 / 0.3),
+      1px 6px 9px -4px rgb(15 28 40 / 0.5);
+    transition: box-shadow 0.15s, transform 0.08s, filter 0.15s;
   }
   .dark .btn-quiet {
-    color: #f0f4ff;
-    border-color: #0b1229;
-    background: linear-gradient(180deg, #45578f, #33427a 50%, #293664);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 -2px 3px rgb(0 0 0 / 0.2), 0 2px 4px rgb(0 0 0 / 0.45);
+    color: #f3f7fa;
+    background: linear-gradient(180deg, #7890a4, #4c6377 46%, #3c5164 52%, #556d82);
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 0.65), inset 0 -2px 3px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(10 18 26 / 0.6), 0 2px 3px rgb(0 0 0 / 0.4),
+      1px 6px 10px -4px rgb(0 0 0 / 0.6);
   }
   .btn-main:hover:not(:disabled),
   .btn-quiet:hover:not(:disabled) {
-    filter: brightness(1.07) saturate(1.05);
+    filter: brightness(1.12);
   }
   .btn-main:active:not(:disabled),
   .btn-quiet:active:not(:disabled) {
-    transform: translateY(2px);
-    filter: brightness(0.94);
-    box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.35);
+    transform: translateY(2px) scale(0.985);
+    filter: brightness(0.92);
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.4), 0 0 0 1px rgb(12 20 30 / 0.5);
   }
   .portal :is(button, a, select, summary):focus-visible,
   .btn-main:focus-visible,
   .btn-quiet:focus-visible {
     outline: 2px solid var(--color-orange-400);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
 
+  /* Fields are pressed into the surface. */
   .field {
-    border-radius: 11px;
-    border: 1px solid #b9c7e2;
-    background: #fff;
-    box-shadow: inset 0 2px 4px rgb(24 42 92 / 0.12), 0 1px 0 #fff;
+    border-radius: 14px;
+    border: 1px solid rgb(255 255 255 / 0.5);
+    background: #dfe8ee;
+    box-shadow: inset 1px 2px 5px rgb(25 42 58 / 0.42), 0 1px 1px rgb(255 255 255 / 0.6);
     transition: border-color 0.12s, box-shadow 0.12s;
   }
   .dark .field {
-    border-color: #35467a;
-    background: #0a1126;
-    box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.07);
+    border-color: rgb(255 255 255 / 0.13);
+    background: #16222d;
+    box-shadow: inset 1px 3px 6px rgb(0 0 0 / 0.65), 0 1px 1px rgb(255 255 255 / 0.12);
   }
   .field:focus {
     outline: none;
     border-color: var(--a);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--a) 32%, transparent);
+    box-shadow: inset 1px 2px 5px rgb(25 42 58 / 0.35), 0 0 0 3px color-mix(in srgb, var(--a) 55%, transparent);
   }
 
-  /* The chosen one of several buttons, and the open page in the menu. */
+  /* The chosen one of several buttons, and the open page in the menu: a raised silver key. */
   .seg-on {
-    color: #fff;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--a) 35%, var(--a-deep)), var(--a-deep));
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 2px 5px rgb(8 14 40 / 0.35);
+    color: #14202c;
+    background: linear-gradient(165deg, #e6eef3, #c0d0da 55%, #a9bdc9);
+    box-shadow:
+      inset 1px 1px 1px #fff, inset -1px -2px 3px rgb(50 72 92 / 0.4), 0 2px 3px rgb(8 16 24 / 0.35), 2px 6px 10px -3px rgb(8 16 24 / 0.55);
   }
   @media (prefers-reduced-motion: reduce) {
     .btn-main,
@@ -295,4 +376,13 @@
       transition: none;
     }
   }
+}
+
+/* Outside the layers, because these replace utility classes. */
+.portal .tabular-nums {
+  font-family: var(--font-body);
+}
+/* Previews of customers' own pages and emails (iframes) stay white. */
+html:not(.dark) .portal .bg-white:not(iframe) {
+  background-color: #dbe5eb;
 }

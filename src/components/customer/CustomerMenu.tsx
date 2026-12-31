@@ -1,71 +1,64 @@
 import React, { useEffect, useState } from 'react';
-import { BarChart3, Binoculars, Calculator, Calendar, ChevronDown, ClipboardList, CreditCard, FlaskConical, Gift, HeartPulse, Home, Layers, Mail, Palette, PanelsTopLeft, PenTool, Route, Search, Settings, ShieldCheck, ShoppingCart, Star, Telescope, TrendingUp, Users } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 
 export type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'whatif' | 'health' | 'review' | 'team' | 'billing';
-type Icon = React.ComponentType<{ className?: string }>;
 interface Item {
   id: CustomerTab;
   label: string;
-  icon: Icon;
 }
 export type Readiness = Partial<Record<CustomerTab, boolean>>;
 
-const HOME: Item = { id: 'today', label: 'Home', icon: Home };
-const GROUPS: ReadonlyArray<{ id: string; label: string; icon: Icon; items: readonly Item[] }> = [
+const HOME: Item = { id: 'today', label: 'Home' };
+const GROUPS: ReadonlyArray<{ id: string; label: string; items: readonly Item[] }> = [
   {
     id: 'content',
     label: 'Content',
-    icon: PenTool,
     items: [
-      { id: 'studio', label: 'Post & Ad Studio', icon: PenTool },
-      { id: 'calendar', label: 'Content Calendar', icon: Calendar },
-      { id: 'creative', label: 'Brand & Creative Studio', icon: Layers },
-      { id: 'pages', label: 'Landing Pages', icon: PanelsTopLeft },
-      { id: 'seo', label: 'Search Engines', icon: Search },
-      { id: 'experiments', label: 'Page Tests', icon: FlaskConical },
+      { id: 'studio', label: 'Post & Ad Studio' },
+      { id: 'calendar', label: 'Content Calendar' },
+      { id: 'creative', label: 'Brand & Creative Studio' },
+      { id: 'pages', label: 'Landing Pages' },
+      { id: 'seo', label: 'Search Engines' },
+      { id: 'experiments', label: 'Page Tests' },
     ],
   },
   {
     id: 'customers',
     label: 'Customers',
-    icon: Users,
     items: [
-      { id: 'leads', label: 'Leads Inbox', icon: Users },
-      { id: 'email', label: 'Email Marketing', icon: Mail },
-      { id: 'reviews', label: 'Reviews', icon: Star },
-      { id: 'loyalty', label: 'Loyalty', icon: Gift },
+      { id: 'leads', label: 'Leads Inbox' },
+      { id: 'email', label: 'Email Marketing' },
+      { id: 'reviews', label: 'Reviews' },
+      { id: 'loyalty', label: 'Loyalty' },
     ],
   },
   {
     id: 'sales',
     label: 'Sales',
-    icon: ShoppingCart,
     items: [
-      { id: 'shop', label: 'Online Shop', icon: ShoppingCart },
-      { id: 'roi', label: 'Campaigns & ROI', icon: TrendingUp },
-      { id: 'competitors', label: 'Competitors', icon: Binoculars },
+      { id: 'shop', label: 'Online Shop' },
+      { id: 'roi', label: 'Campaigns & ROI' },
+      { id: 'competitors', label: 'Competitors' },
     ],
   },
   {
     id: 'results',
     label: 'Results',
-    icon: BarChart3,
     items: [
-      { id: 'review', label: 'Business Review', icon: ClipboardList },
-      { id: 'health', label: 'Health & Opportunities', icon: HeartPulse },
-      { id: 'journey', label: 'Sources & Journeys', icon: Route },
-      { id: 'forecast', label: 'Forecast', icon: Telescope },
-      { id: 'whatif', label: 'What If', icon: Calculator },
+      { id: 'review', label: 'Business Review' },
+      { id: 'health', label: 'Health & Opportunities' },
+      { id: 'journey', label: 'Sources & Journeys' },
+      { id: 'forecast', label: 'Forecast' },
+      { id: 'whatif', label: 'What If' },
     ],
   },
   {
     id: 'settings',
     label: 'Settings',
-    icon: Settings,
     items: [
-      { id: 'brand', label: 'Brand Kit', icon: Palette },
-      { id: 'team', label: 'Team & Approvals', icon: ShieldCheck },
-      { id: 'billing', label: 'Plan & Usage', icon: CreditCard },
+      { id: 'brand', label: 'Brand Kit' },
+      { id: 'team', label: 'Team & Approvals' },
+      { id: 'billing', label: 'Plan & Usage' },
     ],
   },
 ];
@@ -76,11 +69,20 @@ const NEEDS_DATA: readonly CustomerTab[] = ['experiments', 'forecast', 'whatif']
 export const tabLabel = (tab: CustomerTab) => [HOME, ...GROUPS.flatMap((g) => g.items)].find((i) => i.id === tab)!.label;
 /** The area a page belongs to. It gives the page its color, see index.css. */
 export const areaOf = (tab: CustomerTab) => groupOf(tab) ?? 'home';
-const ALL_ITEMS = [HOME, ...GROUPS.flatMap((g) => g.items)];
 
+/** The cells of public/assets/ui/icons.webp, row by row. The order is that of scripts/art/icons.json. */
+const SHEET = ['today', 'studio', 'calendar', 'creative', 'pages', 'seo', 'experiments', 'leads', 'email', 'reviews', 'loyalty', 'shop', 'roi', 'competitors', 'results', 'review', 'health', 'journey', 'forecast', 'whatif', 'settings', 'brand', 'team', 'billing', 'crown', 'bell', 'approve', 'send'] as const;
+export type Icon3dName = (typeof SHEET)[number];
+const GROUP_ICON: Record<string, Icon3dName> = { content: 'studio', customers: 'leads', sales: 'shop', results: 'results', settings: 'settings' };
+
+export function Icon3d({ name, className = 'h-7 w-7' }: { name: Icon3dName; className?: string }) {
+  const at = SHEET.indexOf(name);
+  return <span aria-hidden="true" className={`icon3d ${className}`} style={{ backgroundPosition: `${((at % 7) / 6) * 100}% ${(Math.floor(at / 7) / 3) * 100}%` }} />;
+}
+
+/** The icon of a page on a small raised tile in the color of its area. */
 export function AreaTile({ tab, className = 'h-10 w-10' }: { tab: CustomerTab; className?: string }) {
-  const Icon = ALL_ITEMS.find((i) => i.id === tab)!.icon;
-  return <span data-area={areaOf(tab)} aria-hidden="true" className={`tile ${className}`}><Icon className="h-1/2 w-1/2" /></span>;
+  return <span data-area={areaOf(tab)} className={`tile ${className}`}><Icon3d name={tab} className="" /></span>;
 }
 
 const groupOf = (tab: CustomerTab) => GROUPS.find((g) => g.items.some((i) => i.id === tab))?.id ?? null;
@@ -92,7 +94,7 @@ interface CustomerMenuProps {
   onSelect: (tab: CustomerTab) => void;
 }
 
-const rowCls = 'w-full flex items-center gap-2.5 rounded-lg text-left text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
+const rowCls = 'w-full flex items-center gap-2.5 rounded-xl text-left text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
 const idleCls = 'text-slate-600 dark:text-slate-300 hover:bg-white/10';
 
 export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuProps) {
@@ -109,16 +111,16 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
       <span className="sr-only"> new {newLeads === 1 ? 'lead' : 'leads'}</span>
     </span>
   );
-  const item = ({ id, label, icon: Icon }: Item, nested = true) => (
+  const item = ({ id, label }: Item, nested = true) => (
     <button key={id} data-area={areaOf(id)} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-6 pr-1' : 'py-2 px-2.5'} ${tab === id ? 'seg-on' : idleCls}`}>
-      {nested ? <Icon className={`h-4 w-4 shrink-0 ${tab === id ? '' : 'text-orange-400'}`} /> : <AreaTile tab={id} className="h-7 w-7" />}
+      <Icon3d name={id} className={nested ? 'h-5 w-5' : 'h-8 w-8'} />
       <span className="truncate">{label}</span>
       {id === 'leads' && tab !== 'leads' && badge}
     </button>
   );
 
   return (
-    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Customer Navigation">
+    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5" aria-label="Customer Navigation">
       {item(HOME, false)}
       {GROUPS.map((g) => {
         const expanded = open === g.id;
@@ -126,7 +128,7 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
         return (
           <div key={g.id} data-area={g.id}>
             <button type="button" aria-expanded={expanded} aria-controls={`menu-${g.id}`} onClick={() => setOpen(expanded ? null : g.id)} className={`${rowCls} px-2.5 py-2 ${idleCls} ${groupOf(tab) === g.id ? '!text-slate-900 dark:!text-white' : ''}`}>
-              <span className="tile h-7 w-7" aria-hidden="true"><g.icon className="h-1/2 w-1/2" /></span>
+              <Icon3d name={GROUP_ICON[g.id]!} className="h-8 w-8" />
               <span className="truncate">{g.label}</span>
               {g.id === 'customers' && !expanded && badge}
               <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${g.id === 'customers' && !expanded && newLeads > 0 ? '' : 'ml-auto'} ${expanded ? 'rotate-180' : ''}`} />

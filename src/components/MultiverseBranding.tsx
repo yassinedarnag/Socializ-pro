@@ -1,17 +1,19 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export function MultiverseLogo({ className = 'h-8 w-8' }: { className?: string }) {
+  // Each logo needs its own id: a hidden logo with the same one would take the color away from this one.
+  const gradient = useId();
   return (
     <svg viewBox="0 0 40 40" fill="none" className={className} aria-label="MULTIVERSE ADVANCE Logo">
       <defs>
-        <linearGradient id="mvGrad" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+        <linearGradient id={gradient} x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse">
           <stop stopColor="#fb923c" />
           <stop offset="0.55" stopColor="#f97316" />
           <stop offset="1" stopColor="#a855f7" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="36" height="36" rx="10" fill="rgba(249,115,22,0.12)" stroke="url(#mvGrad)" strokeWidth="1.6" />
-      <path d="M9.5 28V13.5L15.2 21.8L20 15L24.8 21.8L30.5 13.5V28" stroke="url(#mvGrad)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="2" y="2" width="36" height="36" rx="10" fill="rgba(249,115,22,0.12)" stroke={`url(#${gradient})`} strokeWidth="1.6" />
+      <path d="M9.5 28V13.5L15.2 21.8L20 15L24.8 21.8L30.5 13.5V28" stroke={`url(#${gradient})`} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx="20" cy="10.2" r="2" fill="#38bdf8" />
     </svg>
   );

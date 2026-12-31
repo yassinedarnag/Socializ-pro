@@ -5,13 +5,14 @@ import type { HomeData } from '../../services/homeService.ts';
 import { SECTION_PERMISSION, type TodayTask } from '../../utils/todayTasks.ts';
 import { GuidedStart, type GuideKit } from './GuidedStart.tsx';
 import type { LinkedInStatus } from './LinkedInConnection.tsx';
-import { AreaTile, areaOf, type CustomerTab } from './CustomerMenu.tsx';
+import { AreaTile, areaOf, Icon3d, type Icon3dName, type CustomerTab } from './CustomerMenu.tsx';
 import { cardCls, format, METRIC_AREA, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
 interface HomeWorkspaceProps {
   workspaceId: string;
   role: CustomerRole;
   businessName: string;
+  firstName: string;
   home: HomeData | null;
   error: string;
   checklist: Array<{ id: string; label: string; done: boolean; section: CustomerTab }>;
@@ -30,12 +31,14 @@ interface HomeWorkspaceProps {
 }
 
 const SHOWN = 3;
+const METRIC_ICON: Record<string, Icon3dName> = { revenue: 'roi', new_customers: 'loyalty', new_leads: 'leads' };
 const KIND: Record<TodayTask['kind'], string> = { now: 'Waiting for you', chosen: 'You planned this', idea: 'Idea' };
 const GOAL_TEXT = { no_data: 'Nothing recorded yet', reached: 'Goal reached', on_track: 'On track', behind: 'Behind', missed: 'Missed', too_early: 'Too early to say' };
 const POST_STATUS: Record<string, string> = { draft: 'Draft', pending_review: 'Waiting for approval', scheduled: 'Approved', publishing: 'Publishing' };
+const greeting = (hour: number) => (hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon');
 const dayName = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : date);
 
-export function HomeWorkspace({ workspaceId, role, businessName, home, error, checklist, hasPosts, planBusy, apiCall, notify, brandKit, linkedin, liveRefreshTick, onReload, onRefresh, onCopy, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
+export function HomeWorkspace({ workspaceId, role, businessName, firstName, home, error, checklist, hasPosts, planBusy, apiCall, notify, brandKit, linkedin, liveRefreshTick, onReload, onRefresh, onCopy, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const mayDecide = roleCan(role, 'results');
@@ -61,6 +64,8 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
   const guiding = guide?.open === true;
   // While someone gets started, only what cannot wait stands next to the steps.
   const tasks = (home?.tasks ?? []).filter((t) => !guiding || (t.kind === 'now' && t.section !== 'calendar'));
+  const first = tasks[0];
+  const waiting = tasks.filter((t) => t.kind === 'now').length;
   const shown = showAll ? tasks : tasks.slice(0, SHOWN);
 
   // Someone who just started needs the setup, not advice about records that do not exist yet.
@@ -90,10 +95,17 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-balance">{guiding ? 'Get started' : 'What to do today'}</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{guiding ? 'Three steps: your business, a page that collects leads, and your first post.' : `The most important things for ${businessName}, first things first.`}</p>
-      </div>
+      <section aria-label="Welcome" className="hero flex min-h-60 flex-col justify-center gap-4 p-6 pb-56 sm:p-9 sm:pb-56 md:pb-9">
+        <div className="md:max-w-[46%]">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-balance">{guiding ? `Welcome, ${firstName}!` : `${greeting(new Date().getHours())}, ${firstName}!`}</h1>
+          <p className="mt-2 text-base">{guiding ? 'Three steps: your business, a page that collects leads, and your first post.' : first ? `First for ${businessName}: ${first.title}.` : home ? `Nothing is waiting for you at ${businessName}.` : businessName}</p>
+        </div>
+        {!guiding && first && (
+          <div data-area={areaOf(first.section)}>
+            <button type="button" onClick={() => onOpenSection(first.section)} className={`${primaryBtnCls} !px-6 !py-3 !text-base`}>Start here <ArrowRight className="h-4 w-4" /></button>
+          </div>
+        )}
+      </section>
 
       {error && (
         <div role="alert" className={`${cardCls} flex flex-wrap items-center justify-between gap-3`}>
@@ -106,11 +118,38 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
       {guide?.open && (
         <GuidedStart workspaceId={workspaceId} guide={guide} kit={brandKit} linkedin={linkedin} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onRefresh={onRefresh} onReload={onReload} onCopy={onCopy} />
       )}
-      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]' : 'space-y-6'}>
+      {home && !guiding && (
+        <section aria-label="This month" className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-semibold">This month so far</h2>
+            <button type="button" onClick={() => onOpenSection('review')} className={secondaryBtnCls}>Business Review</button>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {home.metrics.map((m) => (
+              <div key={m.key} data-area={METRIC_AREA[m.key] ?? 'home'} className="stat p-4 sm:p-5">
+                <span className="tile h-12 w-12"><Icon3d name={METRIC_ICON[m.key] ?? 'review'} className="" /></span>
+                <p className="mt-3 text-sm font-semibold">{m.label}</p>
+                <p className={`mt-0.5 font-bold tabular-nums ${m.value === null ? 'text-base' : 'text-3xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
+                <p className="mt-0.5 text-xs">{m.previous === null ? 'No record of last month' : `${format(m.previous, m.unit)} in all of last month`}</p>
+                {m.goal && <p className="mt-1 text-xs font-semibold">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}
+              </div>
+            ))}
+            <div data-area="home" className="stat p-4 sm:p-5">
+              <span className="tile h-12 w-12"><Icon3d name="bell" className="" /></span>
+              <p className="mt-3 text-sm font-semibold">Waiting for you</p>
+              <p className="mt-0.5 text-3xl font-bold tracking-tight tabular-nums">{waiting}</p>
+              <p className="mt-0.5 text-xs">{waiting === 1 ? 'task today' : 'tasks today'}</p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]' : 'space-y-6'}>
       <div className="space-y-6 min-w-0">
       {!guiding && setupFirst && setup}
       {home && (!guiding || tasks.length > 0) && (
         <section aria-label="Tasks for today" className="space-y-3">
+          {!guiding && <h2 className="font-display text-lg font-semibold">What to do today</h2>}
           {tasks.length === 0 ? (
             <div className={cardCls}>
               <p className="text-sm font-medium">{role === 'viewer' ? 'You can look at everything, but tasks go to people who can make changes.' : 'Nothing is waiting for you.'}</p>
@@ -152,27 +191,10 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
 
       {home && !guiding && (
       <div className="space-y-6 min-w-0">
-        <section aria-label="This month" className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-base font-semibold">This month so far</h2>
-            <button type="button" onClick={() => onOpenSection('review')} className="text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline cursor-pointer">Business Review</button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
-            {home.metrics.map((m) => (
-              <div key={m.key} data-area={METRIC_AREA[m.key] ?? 'home'} className="stat p-5">
-                <p className="text-sm font-semibold">{m.label}</p>
-                <p className={`mt-1 font-bold tabular-nums ${m.value === null ? 'text-lg' : 'text-4xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
-                <p className="mt-1 text-xs">{m.previous === null ? 'No record of last month' : `${format(m.previous, m.unit)} in all of last month`}</p>
-                {m.goal && <p className="mt-1 text-xs font-medium">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}
-              </div>
-            ))}
-          </div>
-        </section>
-
         <section aria-label="Next posts" className={`${cardCls} space-y-3`}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-base font-semibold">Next posts</h2>
-            <button type="button" onClick={() => onOpenSection('calendar')} className="text-sm font-semibold text-orange-700 dark:text-orange-400 hover:underline cursor-pointer">Content Calendar</button>
+            <button type="button" onClick={() => onOpenSection('calendar')} className={secondaryBtnCls}>Content Calendar</button>
           </div>
           {home.upcoming.length === 0 ? (
             <div className="space-y-3">

@@ -136,53 +136,33 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
   };
 
   return (
-    <div className="dark portal min-h-screen area-light flex items-center justify-center p-6 relative overflow-hidden">
-      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl border border-[#33447a] bg-[#141c38] shadow-2xl overflow-hidden">
+    <div className="dark portal min-h-screen flex items-center justify-center p-6 relative overflow-hidden">
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 panel !rounded-[28px] !p-0 overflow-hidden">
         {/* Left Brand Panel */}
-        <div className="order-2 lg:order-1 lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between relative auth-color">
+        <div className="order-2 lg:order-1 lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between relative auth-scene lg:min-h-[36rem]">
           <div>
             <div className="flex items-center gap-3">
               <MultiverseLogo className="h-10 w-10 rounded-xl bg-[#0c1330]" />
               <div>
                 <h1 className="font-display text-xl font-bold tracking-tight text-white">
-                  MULTIVERSE <span className="text-[#ffd98a]">ADVANCE</span>
+                  MULTIVERSE <span className="text-[#ffd9b0]">ADVANCE</span>
                 </h1>
                 <p className="text-xs text-white">Growth Studio</p>
               </div>
             </div>
 
             <h2 className="mt-8 font-display text-3xl sm:text-4xl font-bold leading-tight text-white">
-              From idea to <span className="text-[#ffd98a]">approved post</span>, in one place.
+              From idea to <span className="text-[#ffd9b0]">approved post</span>, in one place.
             </h2>
             <p className="mt-4 text-sm text-white leading-relaxed max-w-lg">
               Plan your content, get it signed off by you or your client, publish to LinkedIn, and keep your leads and results in the same place.
             </p>
 
           </div>
-          <div>
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="rounded-xl border border-white/25 bg-[#0c1330]/55 backdrop-blur p-3.5">
-                <span data-area="content" className="tile h-10 w-10 mb-3"><PenTool className="h-5 w-5" /></span>
-                <div className="text-xs font-semibold text-white">Write</div>
-                <div className="text-xs text-white mt-0.5">AI drafts in your brand voice</div>
-              </div>
-              <div className="rounded-xl border border-white/25 bg-[#0c1330]/55 backdrop-blur p-3.5">
-                <span data-area="sales" className="tile h-10 w-10 mb-3"><CheckCheck className="h-5 w-5" /></span>
-                <div className="text-xs font-semibold text-white">Approve</div>
-                <div className="text-xs text-white mt-0.5">Nothing goes out without a yes</div>
-              </div>
-              <div className="rounded-xl border border-white/25 bg-[#0c1330]/55 backdrop-blur p-3.5">
-                <span data-area="customers" className="tile h-10 w-10 mb-3"><Send className="h-5 w-5" /></span>
-                <div className="text-xs font-semibold text-white">Publish</div>
-                <div className="text-xs text-white mt-0.5">Straight to LinkedIn on the day</div>
-              </div>
-            </div>
-          </div>
-
         </div>
 
         {/* Right Sign-In Panel */}
-        <div className="order-1 lg:order-2 lg:col-span-5 p-8 sm:p-10 flex flex-col justify-center bg-[#111936]">
+        <div className="order-1 lg:order-2 lg:col-span-5 p-8 sm:p-10 flex flex-col justify-center">
           <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-400 mb-3">
             <ShieldCheck className="h-4 w-4" />
             {setupRequired ? 'First-Run Owner Setup' : 'Private workspace'}

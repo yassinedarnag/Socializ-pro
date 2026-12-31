@@ -20,7 +20,7 @@ import {
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
-import { AreaTile, areaOf, CustomerMenu, tabLabel, type CustomerTab } from './CustomerMenu.tsx';
+import { AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type CustomerTab } from './CustomerMenu.tsx';
 import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
@@ -669,23 +669,23 @@ export function CustomerPortal({
 
   const filteredPosts = (overview?.posts ?? []).filter((p) => calendarFilter === 'all' || p.status === calendarFilter);
 
+  const firstName = (user.displayName || user.email.split('@')[0]!).split(' ')[0]!;
+  const newLeads = home?.newLeads ?? 0;
+
   const renderSidebar = () => (
-    <div className="dark side flex flex-col h-full border-r border-slate-200 dark:border-slate-800">
-      <div className="px-5 py-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <MultiverseLogo className="h-7 w-7 shrink-0" />
-          <span className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap truncate">
-            Growth Studio
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen(false)}
-          aria-label="Close menu"
-          className="lg:hidden p-1 text-slate-500 hover:text-slate-900 dark:hover:text-white"
-        >
-          <X className="h-4 w-4" />
-        </button>
+    <div data-area="settings" className="dark side relative flex flex-col h-full overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setMobileNavOpen(false)}
+        aria-label="Close menu"
+        className="lg:hidden absolute right-3 top-3 p-2 text-slate-300 hover:text-white"
+      >
+        <X className="h-4 w-4" />
+      </button>
+      <div className="px-4 pt-6 pb-2 flex flex-col items-center text-center">
+        <span className="portrait grid h-16 w-16 place-items-center"><MultiverseLogo className="h-9 w-9" /></span>
+        <p className="mt-3 max-w-full truncate text-base font-semibold text-white">Hi, {firstName}!</p>
+        <p className="text-xs text-slate-300">Growth Studio</p>
       </div>
 
       <CustomerMenu
@@ -698,7 +698,7 @@ export function CustomerPortal({
         }}
       />
 
-      <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+      <div className="p-3 space-y-3">
         {workspaces.length > 1 && (
           <select aria-label="Workspace" value={workspaceId} onChange={(e) => onSwitchWorkspace(e.target.value)} className={inputCls}>
             {workspaces.map((w) => (
@@ -709,18 +709,16 @@ export function CustomerPortal({
           </select>
         )}
         {overview && (
-          <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5">
-            <div className="flex justify-between">
-              <span>{overview.subscription.plan.name} plan</span>
-              <span className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                {overview.quotas.posts.used}/{overview.quotas.posts.limit} posts
-              </span>
+          <div className="side-card p-3.5 text-xs text-slate-200 space-y-2">
+            <div className="flex items-center gap-2.5">
+              <Icon3d name="crown" className="h-9 w-9" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white">{overview.subscription.plan.name} plan</p>
+                <p className="tabular-nums">{overview.quotas.posts.used} of {overview.quotas.posts.limit} posts used</p>
+              </div>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-orange-500 transition-all"
-                style={{ width: `${overview.quotas.posts.pct}%` }}
-              />
+            <div className="h-2 w-full rounded-full bg-slate-950 overflow-hidden">
+              <div className="h-full rounded-full bg-[#5cc8c8] transition-all" style={{ width: `${overview.quotas.posts.pct}%` }} />
             </div>
           </div>
         )}
@@ -729,7 +727,7 @@ export function CustomerPortal({
           <button
             type="button"
             onClick={onBackToOwner}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 btn-quiet px-3 py-2 text-xs font-semibold cursor-pointer"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Owner Console
@@ -737,7 +735,7 @@ export function CustomerPortal({
         )}
 
         <div className="flex items-center justify-between pt-1">
-          <span className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[140px]">
+          <span className="pl-1 text-xs text-slate-300 truncate max-w-[140px]">
             {user.displayName || user.email}
           </span>
           <div className="flex items-center gap-1">
@@ -765,23 +763,23 @@ export function CustomerPortal({
 
   return (
     <div data-area={areaOf(tab)} className="portal min-h-screen flex text-slate-900 dark:text-slate-100">
-      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">{renderSidebar()}</aside>
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen p-3 pr-0">{renderSidebar()}</aside>
 
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileNavOpen(false)} />
-          <aside className="relative w-64 max-w-[82vw] h-full z-10">{renderSidebar()}</aside>
+          <aside className="relative w-72 max-w-[86vw] h-full z-10 p-3">{renderSidebar()}</aside>
         </div>
       )}
 
-      <div className="area-light flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-16 px-5 border-b border-slate-200 dark:border-slate-800 bg-white/75 dark:bg-[#0d1530]/80 backdrop-blur-xl flex items-center justify-between gap-4">
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="px-5 sm:px-8 pt-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open menu"
-              className="lg:hidden p-1.5 rounded-lg border border-slate-200 dark:border-slate-800"
+              className="lg:hidden btn-quiet grid h-10 w-10 place-items-center"
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -797,8 +795,14 @@ export function CustomerPortal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={() => void loadOverview()} className={secondaryBtnCls} aria-label="Refresh">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {newLeads > 0 && (
+              <button type="button" data-area="customers" onClick={() => setTab('leads')} aria-label={`${newLeads} new ${newLeads === 1 ? 'lead' : 'leads'}: open the inbox`} className="btn-quiet relative grid h-10 w-10 shrink-0 place-items-center cursor-pointer">
+                <Icon3d name="bell" className="h-6 w-6" />
+                <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-xs font-semibold leading-5 text-white tabular-nums">{newLeads > 99 ? '99+' : newLeads}</span>
+              </button>
+            )}
+            <button type="button" onClick={() => void loadOverview()} className={`${secondaryBtnCls} max-sm:hidden`} aria-label="Refresh">
               <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
@@ -811,7 +815,7 @@ export function CustomerPortal({
           </div>
         </header>
 
-        <main className={`flex-1 p-5 sm:p-8 ${tab === 'today' ? 'max-w-7xl' : 'max-w-6xl'} w-full mx-auto space-y-6`}>
+        <main className={`flex-1 p-5 sm:px-8 sm:py-6 ${tab === 'today' ? 'max-w-7xl' : 'max-w-6xl'} w-full mx-auto space-y-6`}>
           {loading && !overview ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[0, 1, 2, 3].map((k) => (
@@ -832,6 +836,7 @@ export function CustomerPortal({
                   workspaceId={workspaceId}
                   role={role}
                   businessName={overview.brandKit.businessName || overview.workspace.name}
+                  firstName={firstName}
                   home={home}
                   error={homeError}
                   checklist={overview.checklist}

@@ -411,7 +411,7 @@ export function LeadsWorkspace({
       {/* LEAD DETAILS, AI FOLLOW-UP & WON-TO-ROI MODAL */}
       {activeLead && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1322] shadow-2xl">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto panel shadow-2xl">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="font-display text-base font-bold">{activeLead.name}</h3>
@@ -553,9 +553,9 @@ export function LeadsWorkspace({
                     aria-label="Won deal revenue USD"
                     value={convertRevenue}
                     onChange={(e) => setConvertRevenue(e.target.value)}
-                    className="w-28 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs font-mono"
+                    className="w-28 field px-2.5 py-2 text-xs font-mono"
                   />
-                  <button type="button" disabled={busy} onClick={() => void handleConvertWon()} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap cursor-pointer">
+                  <button type="button" data-area="sales" disabled={busy} onClick={() => void handleConvertWon()} className="btn-main inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold whitespace-nowrap cursor-pointer disabled:opacity-50">
                     Mark Won &amp; Log
                   </button>
                 </div>
