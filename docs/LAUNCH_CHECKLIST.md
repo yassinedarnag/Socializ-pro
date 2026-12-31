@@ -4,10 +4,12 @@ The product is the customer marketing portal: sign up → pay → generate a pos
 Podcasts, 3D generation, the AI council, model training and HR are switched off by `LABS_ENABLED` in
 `src/config/features.ts`. Leave them off until real customers ask for them.
 
+**Putting the app online for the first time? Follow [GO_LIVE.md](GO_LIVE.md).** It covers sections 1–4 here in more detail.
+
 ## 1. Update the database
 
 Back up first, then run `npm run db:migrate`. It only adds columns and tables. For a new, empty database, run
-`npm run db:push` first and then `npm run db:migrate`.
+`npm run db:setup`, which creates everything.
 
 ## 2. Create the owner account
 

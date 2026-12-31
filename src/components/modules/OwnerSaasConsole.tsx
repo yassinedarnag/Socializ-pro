@@ -13,6 +13,7 @@ import {
   Check,
   X,
 } from 'lucide-react';
+import { LaunchCheck } from './LaunchCheck.tsx';
 import type { ModuleProps } from './shared.tsx';
 import { computePlanMarginGuidance } from '../../utils/marketingGrowthKit.ts';
 
@@ -227,7 +228,7 @@ export function OwnerSaasConsole({
       </div>
 
       {/* Segmented Tabs */}
-      <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
+      <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
         {(
           [
             { id: 'tenants', label: 'Tenants & Margins', icon: Building2 },
@@ -572,6 +573,7 @@ export function OwnerSaasConsole({
       {/* TAB 3: Live System, Database, Circuit Breakers, Cohorts & RBAC Diagnostics */}
       {tab === 'system' && (
         <div className="space-y-5">
+          <LaunchCheck apiCall={apiCall} />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className={cardCls}>
               <div className="text-xs text-slate-500">PostgreSQL & pgvector</div>

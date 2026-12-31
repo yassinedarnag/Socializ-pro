@@ -26,6 +26,7 @@ let serverLog = '';
 type Call = { method: string; path: string; body: string; headers: http.IncomingHttpHeaders };
 const calls: Call[] = [];
 const stripeSubs = new Map<string, any>();
+let stripeHooks: Array<{ url: string; status: string; enabled_events: string[] }> = [];
 let linkedInStatus = 201;
 /** Pages of made-up customer websites, by host and path: [status, body, headers]. */
 const sites = new Map<string, [number, string, Record<string, string>?]>();
@@ -42,6 +43,7 @@ const fake = http.createServer((req, res) => {
       res.end(JSON.stringify(json));
     };
     if (path.startsWith('/api.stripe.com/v1/checkout/sessions')) return send(200, { url: 'https://checkout.stripe.com/pay' });
+    if (path.startsWith('/api.stripe.com/v1/webhook_endpoints')) return send(200, { data: stripeHooks });
     if (path.startsWith('/api.stripe.com/v1/billing_portal')) return send(200, { url: 'https://billing.stripe.com/p' });
     if (path.startsWith('/api.stripe.com/v1/subscriptions/')) {
       const sub = stripeSubs.get(path.split('/').pop()!);
@@ -209,6 +211,21 @@ test('an owner can still be created after customers sign up, but only with the t
   const token = ok.body.token as string;
   const boot = (await call('GET', '/api/bootstrap', { token })).body;
   const ws = boot.activeWorkspaceId as string;
+
+  // Ready to launch? For the owner only, without any secret, and checked at Stripe.
+  for (const method of ['GET', 'POST']) assert.equal((await call(method, '/api/owner/launch-check', { token: earlyAccount.token })).status, 403);
+  const { items } = (await call('GET', '/api/owner/launch-check', { token })).body;
+  const state = Object.fromEntries(items.map((i: any) => [i.key, i.status]));
+  assert.deepEqual([state.mode, state.address, state.payments, state.linkedin, state.email, state.ai, state.token], ['ready', 'ready', 'look', 'ready', 'ready', 'missing', 'look']);
+  assert.ok(!/sk_test|whsec_|li-secret|re_test/.test(JSON.stringify(items)) && !JSON.stringify(items).includes(SETUP_TOKEN));
+  const live = async () => (await call('POST', '/api/owner/launch-check', { token })).body.results as Array<{ key: string; ok: boolean; note: string }>;
+  const payments = async () => (await live()).find((r) => r.key === 'payments')!;
+  assert.equal((await live()).find((r) => r.key === 'ai')!.ok, false);
+  assert.match((await payments()).note, /no active webhook to https:\/\/app\.example\.com\/api\/webhooks\/stripe/);
+  stripeHooks = [{ url: 'https://app.example.com/api/webhooks/stripe', status: 'enabled', enabled_events: ['checkout.session.completed'] }];
+  assert.match((await payments()).note, /Add these events.*customer\.subscription\.deleted/);
+  stripeHooks[0].enabled_events = ['*'];
+  assert.equal((await payments()).ok, true);
 
   // Approving one campaign leaves the other one alone.
   const make = async (name: string, budgetUsd: number) => {

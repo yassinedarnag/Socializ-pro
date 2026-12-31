@@ -36,6 +36,7 @@ import {
   recordWorkspaceUsageDelta,
   scanWebsiteForBrandKit,
 } from '../services/saasPlatformService.ts';
+import { launchItems, runLiveChecks } from '../services/launchCheck.ts';
 import { requirePicture } from '../services/creativeService.ts';
 import { computeMarketingRoi } from '../utils/saasGrowthEngine.ts';
 import {
@@ -307,6 +308,16 @@ export function registerSaasRoutes(
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load SaaS overview.' });
     }
+  });
+
+  app.get('/api/owner/launch-check', (req: AuthReq, res: Response) => {
+    if (!requireOwner(req, res)) return;
+    res.json({ items: launchItems(process.env, { ip: req.ip ?? '', forwarded: Boolean(req.headers['x-forwarded-for']) }) });
+  });
+
+  app.post('/api/owner/launch-check', async (req: AuthReq, res: Response) => {
+    if (!requireOwner(req, res)) return;
+    res.json({ results: await runLiveChecks() });
   });
 
   app.post('/api/owner/plans', async (req: AuthReq, res: Response) => {

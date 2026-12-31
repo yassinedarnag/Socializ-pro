@@ -187,6 +187,25 @@ export async function syncStripeSubscription(stripeSubscriptionId: string): Prom
   return true;
 }
 
+const NEEDED_EVENTS = ['checkout.session.completed', 'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted'];
+
+/** For the owner: does Stripe accept the key, and does it report payments to this address? Changes nothing at Stripe. */
+export async function checkStripeSetup(): Promise<{ ok: boolean; note: string }> {
+  const appUrl = getPublicAppUrl();
+  if (!isStripeConfigured() || !appUrl) return { ok: false, note: 'The Stripe settings are not complete.' };
+  try {
+    const { data } = await stripeRequest<{ data: Array<{ url: string; status: string; enabled_events: string[] }> }>('GET', '/webhook_endpoints?limit=100');
+    const address = `${appUrl}/api/webhooks/stripe`;
+    const hook = data.find((w) => w.url === address && w.status === 'enabled');
+    if (!hook) return { ok: false, note: `Stripe accepts the key, but has no active webhook to ${address}. Paid plans would not start.` };
+    const lacking = hook.enabled_events.includes('*') ? [] : NEEDED_EVENTS.filter((e) => !hook.enabled_events.includes(e));
+    if (lacking.length) return { ok: false, note: `Add these events to the webhook at Stripe: ${lacking.join(', ')}.` };
+    return { ok: true, note: 'Stripe accepts the key and has the webhook. A test payment shows if the signing secret is right.' };
+  } catch {
+    return { ok: false, note: 'Stripe did not accept the key, or could not be reached. The server log has the reason.' };
+  }
+}
+
 /** Verifies the Stripe-Signature header against the exact request bytes. */
 export function verifyStripeSignature(rawBody: Buffer | string, header: string, secret: string, nowMs = Date.now()): boolean {
   if (!secret || !header) return false;

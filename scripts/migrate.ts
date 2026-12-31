@@ -1,7 +1,7 @@
 /**
  * Applies migrations/*.sql in order, each one once and in its own transaction.
  * From 0003 on, write files so they also work when the objects exist (IF NOT EXISTS).
- * Uses the SQL_ADMIN_* account. For an empty database run `db:push` first, then this.
+ * Uses the SQL_ADMIN_* account. For an empty database run `db:setup`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -25,7 +25,7 @@ try {
   await client.query('CREATE TABLE IF NOT EXISTS migrations.applied (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
 
   const { rows: base } = await client.query(`SELECT to_regclass('public.workspaces') AS workspaces, to_regclass('public.business_goals') AS goals`);
-  if (!base[0].workspaces) throw new Error('The database is empty. Run "npm run db:push" first.');
+  if (!base[0].workspaces) throw new Error('The database is empty. Run "npm run db:setup" instead.');
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
   const { rows } = await client.query('SELECT name FROM migrations.applied');
   const applied = new Set(rows.map((r) => r.name as string));
