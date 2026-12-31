@@ -26,6 +26,7 @@ import {
   stopCampaign,
   unsubscribe,
 } from '../services/emailService.ts';
+import { confirmAlerts, findAlertByToken, stopAlertsByToken } from '../services/leadAlertService.ts';
 import { listUndecided } from '../services/websiteService.ts';
 import { isAudience, parseEmailContent, renderEmailChoicePage } from '../utils/emailContent.ts';
 import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
@@ -80,6 +81,30 @@ export function registerPublicEmailRoutes(app: Express, applyRateLimit: (bucket:
     if (!m) return gone(res);
     await unsubscribe(String(req.params.id));
     return page(res, 'Done', `You will not get marketing emails from ${m.businessName} any more.`);
+  }));
+
+  // The same for a team member's own new-lead emails.
+  app.get('/e/alerts/on/:token', limit, route(async (req, res) => {
+    const a = await findAlertByToken(String(req.params.token));
+    if (!a?.enabled) return gone(res);
+    if (a.confirmedAt) return page(res, 'All set', 'You get an email when a new lead writes. Every email has a link to stop them.');
+    return page(res, 'Please confirm', 'Do you want an email when a new lead writes?', 'Yes, email me about new leads');
+  }));
+  app.post('/e/alerts/on/:token', limit, route(async (req, res) => {
+    if (!(await confirmAlerts(String(req.params.token)))) return gone(res);
+    return page(res, 'Thank you', 'From now on you get an email when a new lead writes.');
+  }));
+  app.get('/e/alerts/off/:token', limit, route(async (req, res) => {
+    const a = await findAlertByToken(String(req.params.token));
+    if (!a) return gone(res);
+    if (!a.enabled) return page(res, 'Done', 'You do not get emails about new leads. You can turn them on again in your Leads Inbox.');
+    return page(res, 'Stop these emails?', 'You will not get emails about new leads any more. The leads still appear in your Leads Inbox.', 'Stop these emails');
+  }));
+  app.post('/e/alerts/off/:token', applyRateLimit('email_stop', 600), route(async (req, res) => {
+    const token = String(req.params.token);
+    if (!(await findAlertByToken(token))) return gone(res);
+    await stopAlertsByToken(token);
+    return page(res, 'Done', 'You do not get emails about new leads any more. You can turn them on again in your Leads Inbox.');
   }));
 
   app.post('/api/webhooks/email', async (req: Request, res: Response) => {

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, asc, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   activityEvents,
@@ -45,8 +45,10 @@ type Executor = Pick<typeof db, 'insert'>;
 export async function recordActivity(
   tx: Executor,
   event: { workspaceId: string; type: string; entityType: string; entityId: string; properties?: Record<string, string | number> },
-): Promise<void> {
-  await tx.insert(activityEvents).values({ id: newId('evt'), ...event });
+): Promise<string> {
+  const id = newId('evt');
+  await tx.insert(activityEvents).values({ id, ...event });
+  return id;
 }
 
 export function requirePeriod(ym: string, now = new Date()): ReportingPeriod {
@@ -101,7 +103,7 @@ async function listDataSources(workspaceId: string) {
     const [row] = await db
       .select({ n: sql<number>`count(*)::int`, at: sql<string | null>`max(${table.createdAt})` })
       .from(table)
-      .where(and(eq(table.workspaceId, workspaceId), table === emailMessages ? isNotNull(emailMessages.sentAt) : undefined));
+      .where(and(eq(table.workspaceId, workspaceId), table === emailMessages ? and(isNotNull(emailMessages.sentAt), inArray(emailMessages.kind, ['campaign', 'confirm'])) : undefined));
     return row;
   };
   const [tx, leads, campaigns, content, visits, emails, reviews, orders, checks, rivals, linkedin] = await Promise.all([

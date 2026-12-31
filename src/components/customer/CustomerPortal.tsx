@@ -197,7 +197,8 @@ export function CustomerPortal({
   onSignOut,
   onBackToOwner,
 }: CustomerPortalProps) {
-  const [tab, setTab] = useState<CustomerTab>('today');
+  // The link in new-lead emails opens the inbox.
+  const [tab, setTab] = useState<CustomerTab>(() => (window.location.hash === '#open=leads' ? 'leads' : 'today'));
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [overview, setOverview] = useState<CustomerOverview | null>(null);
   const role: CustomerRole = overview?.role ?? 'viewer';
@@ -1291,6 +1292,8 @@ export function CustomerPortal({
                   workspaceId={workspaceId}
                   brandName={overview.brandKit.businessName || overview.workspace.name}
                   leads={overview.leads}
+                  showAlerts={may('leads')}
+                  liveRefreshTick={liveRefreshTick}
                   apiCall={apiCall}
                   notify={notify}
                   onRefresh={loadOverview}

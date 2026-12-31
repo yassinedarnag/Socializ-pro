@@ -177,6 +177,49 @@ export function renderConfirmEmail(f: { businessName: string; color: string; con
   };
 }
 
+export interface AlertItem {
+  isNew: boolean;
+  name: string;
+  email: string;
+  phone: string;
+  source: string;
+  message: string;
+}
+
+const ALERT_SHOWN = 10;
+
+/** Tells a team member who wrote. Everything about the person was typed by a visitor. */
+export function renderLeadAlert(f: { businessName: string; color: string; items: AlertItem[]; inboxUrl: string; stopUrl: string }): { subject: string; html: string; text: string } {
+  const line = (s: string) => s.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+  const [first] = f.items;
+  const one = f.items.length === 1;
+  const title = one ? `${first.isNew ? 'New lead' : 'New message'}: ${line(first.name)}` : `${f.items.length} new messages for ${line(f.businessName)}`;
+  const describe = (i: AlertItem) =>
+    [`${line(i.name)}${i.isNew ? '' : ' (wrote again)'}`, i.email && `Email: ${line(i.email)}`, i.phone && `Phone: ${line(i.phone)}`, i.source && `Came from: ${line(i.source)}`, i.message.trim() && `\n${i.message.trim()}`].filter(Boolean).join('\n');
+  const more = f.items.length - ALERT_SHOWN;
+  const paragraphs = [
+    one ? `Someone filled in a form of ${line(f.businessName)}.` : `${f.items.length} forms of ${line(f.businessName)} were filled in.`,
+    ...f.items.slice(0, ALERT_SHOWN).map(describe),
+    ...(more > 0 ? [`And ${more} more in your Leads Inbox.`] : []),
+    ...(one && first.email ? ['You can answer this email to write to them.'] : []),
+  ];
+  const why = 'You turned on emails for new leads. The details were typed by the visitor, so be careful with links.';
+  return {
+    subject: title.slice(0, 150),
+    html: layout({ title, color: f.color, preheader: '', paragraphs, button: { label: 'Open Leads Inbox', url: f.inboxUrl }, footer: `${esc(why)} <a href="${esc(f.stopUrl)}" style="color:#475569;">Stop these emails</a>` }),
+    text: [...paragraphs, `Open Leads Inbox: ${f.inboxUrl}`, `--\n${why}\nStop these emails: ${f.stopUrl}`].join('\n\n'),
+  };
+}
+
+export function renderAlertConfirm(f: { businessName: string; color: string; confirmUrl: string }): { subject: string; html: string; text: string } {
+  const paragraphs = [`Someone asked to get an email at this address when a new lead writes to ${f.businessName}.`, 'If that was you, please confirm. If not, ignore this email.'];
+  return {
+    subject: `Please confirm: new lead emails for ${f.businessName}`.replace(/\s+/g, ' ').slice(0, 150),
+    html: layout({ title: 'Please confirm', color: f.color, preheader: '', paragraphs, button: { label: 'Yes, email me about new leads', url: f.confirmUrl }, footer: 'This is not an advertisement. It is sent to check your address.' }),
+    text: [...paragraphs, `Confirm: ${f.confirmUrl}`].join('\n\n'),
+  };
+}
+
 /** Small public page for confirming and unsubscribing. Links are often opened by scanners, so the button decides. */
 export function renderEmailChoicePage(p: { nonce: string; title: string; text: string; button?: string }): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(p.title)}</title>

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import { formatSender, getEmailMode, verifyEmailWebhook } from '../services/emailProvider.ts';
-import { findBlockers, isAudience, parseEmailContent, pickAudience, renderCampaignEmail, shouldStopSending } from './emailContent.ts';
+import { findBlockers, isAudience, parseEmailContent, pickAudience, renderAlertConfirm, renderCampaignEmail, renderLeadAlert, shouldStopSending } from './emailContent.ts';
 
 const content = parseEmailContent({ subject: 'Hello\r\nBcc: x@example.com', body: 'Hi {name},\n\n<b>News</b> {points}', ctaLabel: 'Read "more"', pageId: 'page-1' });
 
@@ -69,4 +69,18 @@ test('delivery reports need a fresh and correct signature', () => {
   assert.equal(check({ signature: '' }), false);
   assert.equal(check({}, '{}', now + 301_000), false);
   assert.equal(check({}, '{}', now, ''), false);
+});
+
+test('lead alerts: what a visitor typed stays text, and many messages stay short', () => {
+  const item = { isNew: true, name: 'Eve\r\nBcc: x@example.com', email: 'eve@example.com', phone: '', source: 'Web', message: '<script>x</script>\nSecond line' };
+  const frame = { businessName: 'A & B', color: '#123456', inboxUrl: 'https://a.example/#open=leads', stopUrl: 'https://a.example/e/alerts/off/1' };
+  const one = renderLeadAlert({ ...frame, items: [item] });
+  assert.equal(one.subject, 'New lead: Eve Bcc: x@example.com');
+  assert.ok(!one.html.includes('<script>') && one.html.includes('Second line') && one.html.includes('/e/alerts/off/1'));
+  assert.ok(one.text.includes('You can answer this email') && !one.text.includes('Phone:'));
+  assert.equal(renderLeadAlert({ ...frame, items: [{ ...item, name: 'Eve', isNew: false }] }).subject, 'New message: Eve');
+  const many = renderLeadAlert({ ...frame, items: Array.from({ length: 14 }, (_, i) => ({ ...item, name: `Person ${i}.` })) });
+  assert.equal(many.subject, '14 new messages for A & B');
+  assert.ok(many.text.includes('Person 9.') && !many.text.includes('Person 10.') && many.text.includes('And 4 more') && !many.text.includes('You can answer'));
+  assert.ok(renderAlertConfirm({ ...frame, confirmUrl: 'https://a.example/c' }).text.includes('https://a.example/c'));
 });

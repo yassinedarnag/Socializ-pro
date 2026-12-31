@@ -29,6 +29,7 @@ import { ensureReviewToken, listAskedClients, markAsked } from './reviewService.
 import { getActiveProgram, getBalances, syncLoyalty } from './loyaltyService.ts';
 import { newId, recordActivity } from './businessIntelligenceService.ts';
 import { getEmailMode, sendEmail } from './emailProvider.ts';
+import { buildAlertEmail, endAlerts, isAlertKind, previewAlert } from './leadAlertService.ts';
 import { ensureWorkspaceSubscription, getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
 type Campaign = typeof emailCampaigns.$inferSelect;
@@ -175,7 +176,8 @@ export async function forgetEmailContact(workspaceId: string, rawEmail: string):
     await tx
       .update(emailMessages)
       .set({ email: sql`${DELETED} || ${emailMessages.id}`, name: '', status: sql`CASE WHEN ${emailMessages.status} = 'queued' THEN 'skipped' ELSE ${emailMessages.status} END` })
-      .where(and(eq(emailMessages.workspaceId, workspaceId), eq(emailMessages.email, email)));
+      // An alert goes to someone in the team, and says nothing by itself.
+      .where(and(eq(emailMessages.workspaceId, workspaceId), eq(emailMessages.email, email), inArray(emailMessages.kind, ['campaign', 'confirm'])));
   });
 }
 
@@ -364,6 +366,7 @@ export async function previewEmail(workspaceId: string, content: EmailContent, r
 export async function previewMessage(workspaceId: string, messageId: string) {
   const [m] = await db.select().from(emailMessages).where(and(eq(emailMessages.id, messageId), eq(emailMessages.workspaceId, workspaceId)));
   if (!m) throw new HttpError(404, 'Email not found.');
+  if (isAlertKind(m.kind)) return previewAlert(m, await loadSender(workspaceId));
   if (m.campaignId) return previewEmail(workspaceId, (await findCampaign(workspaceId, m.campaignId)).content, m.name, m.clientId ? ((await getBalances(db, workspaceId, m.clientId)).get(m.clientId) ?? 0) : 0);
   return renderConfirmEmail({ ...(await loadSender(workspaceId)), confirmUrl: '#' });
 }
@@ -484,11 +487,11 @@ async function startDueCampaigns(now: Date): Promise<void> {
   }
 }
 
-/** Picks up the next emails: confirmations first, then one per workspace in turn, so a big list blocks nobody. */
+/** Picks up the next emails: confirmations and alerts first, then one per workspace in turn, so a big list blocks nobody. */
 async function claimMessages(now: Date, limit: number): Promise<Message[]> {
   const next = await db.execute<{ id: string }>(sql`
     SELECT id FROM ${emailMessages} WHERE status = 'queued' AND next_attempt_at <= ${now.toISOString()}::timestamp
-    ORDER BY (kind = 'confirm') DESC, row_number() OVER (PARTITION BY workspace_id ORDER BY next_attempt_at, id) LIMIT ${limit}`);
+    ORDER BY (kind = 'campaign'), row_number() OVER (PARTITION BY workspace_id ORDER BY next_attempt_at, id) LIMIT ${limit}`);
   const ids = next.rows.map((r) => r.id);
   if (ids.length === 0) return [];
   // The status is checked again here, so two servers never pick up the same email.
@@ -506,7 +509,18 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
   let email: { subject: string; html: string; text: string };
   let unsubscribeUrl: string | null = null;
   let asksReview = false;
-  if (m.kind === 'confirm') {
+  let replyTo = sender.settings?.replyTo ?? null;
+  if (isAlertKind(m.kind)) {
+    const alert = await buildAlertEmail(m, sender, now);
+    if (!alert) {
+      await setMessage(m.id, { status: 'skipped' });
+      return true;
+    }
+    const { stopUrl, replyTo: leadAddress, ...content } = alert;
+    email = content;
+    unsubscribeUrl = stopUrl;
+    replyTo = leadAddress;
+  } else if (m.kind === 'confirm') {
     if (consent?.status !== 'pending' || !consent.confirmToken || now.getTime() - m.createdAt.getTime() > MAX_CAMPAIGN_MS) {
       await setMessage(m.id, { status: 'skipped' });
       return true;
@@ -541,10 +555,11 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
   }
   if (mode === 'test') {
     await setMessage(m.id, { status: 'test' }); // the stand-in: ready to look at, sent to nobody
+    if (m.kind === 'alert') broadcastWorkspaceEvent({ type: 'lead_alerts_updated', workspaceId: m.workspaceId, entityId: m.id, summary: '' });
     if (m.kind === 'confirm') broadcastWorkspaceEvent({ type: 'email_updated', workspaceId: m.workspaceId, entityId: m.id, summary: 'A test confirmation email is ready to look at.' });
     return true;
   }
-  const result = await sendEmail({ messageId: m.id, fromName: sender.settings?.senderName ?? sender.businessName, replyTo: sender.settings?.replyTo ?? null, to: m.email, ...email, unsubscribeUrl });
+  const result = await sendEmail({ messageId: m.id, fromName: sender.settings?.senderName ?? sender.businessName, replyTo, to: m.email, ...email, unsubscribeUrl });
   if (result.kind === 'accepted') {
     await setMessage(m.id, { status: 'sent', providerId: result.id, sentAt: new Date(), error: null });
     if (asksReview) await markAsked(m.workspaceId, m.clientId!, 'email');
@@ -571,7 +586,7 @@ export async function processEmailQueue(): Promise<void> {
   // A server stopped in the middle of these. The email service recognises a repeated message.
   const stuck = and(eq(emailMessages.status, 'sending'), lt(emailMessages.nextAttemptAt, new Date(Date.now() - STUCK_MS)));
   await db.update(emailMessages).set({ status: 'failed', error: 'Sending was interrupted. It may or may not have arrived.' }).where(and(stuck, lt(emailMessages.nextAttemptAt, new Date(Date.now() - SAFE_RETRY_MS))));
-  await db.update(emailMessages).set({ status: 'queued' }).where(stuck);
+  await db.update(emailMessages).set({ status: 'queued', attempts: sql`greatest(${emailMessages.attempts}, 1)` }).where(stuck);
   if (getEmailMode() === 'off') return;
 
   await startDueCampaigns(new Date());
@@ -608,6 +623,11 @@ export async function handleEmailEvent(event: { type?: string; data?: { email_id
   // Reports can arrive twice or out of order: a late "delivered" never hides a bounce or complaint.
   const before = status === 'complained' ? ['sent', 'delivered', 'bounced'] : ['sent', 'delivered'];
   await db.update(emailMessages).set({ status }).where(and(eq(emailMessages.id, m.id), inArray(emailMessages.status, before)));
+  if (isAlertKind(m.kind)) {
+    // About the alerts only. It says nothing about marketing emails to the same address.
+    if (status === 'complained' || (status === 'bounced' && event.data?.bounce?.type !== 'Transient')) await endAlerts(m.workspaceId, m.email, status);
+    return true;
+  }
   if (!m.email.startsWith(DELETED)) {
     if (status === 'complained') await endConsent(m.workspaceId, m.email, 'complained');
     // A full inbox is temporary. An address that does not exist is not.

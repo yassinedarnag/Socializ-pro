@@ -35,6 +35,7 @@ export function currentPeriodYm(date = new Date()): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/** Plans differ only in their limits, which are shown next to these texts. Do not promise anything else here. */
 export const DEFAULT_SAAS_PLANS = [
   {
     id: 'plan-starter',
@@ -49,10 +50,8 @@ export const DEFAULT_SAAS_PLANS = [
     maxTeamSeats: 2,
     maxEmailsPerMonth: 1000,
     features: [
-      '30 scheduled social posts per month',
-      'AI Brand Kit & 7-day growth planner',
-      '300 AI copy & hook credits per month',
-      'Leads inbox & campaign ROI tracker',
+      'All tools included',
+      'Room for about one post a day',
     ],
     sortOrder: 1,
   },
@@ -69,10 +68,9 @@ export const DEFAULT_SAAS_PLANS = [
     maxTeamSeats: 5,
     maxEmailsPerMonth: 5000,
     features: [
-      '120 social posts per month',
-      'Website auto-onboarding & multi-format ads',
-      '1,200 AI copy, script & visual brief credits',
-      'Full ROAS / CPL profit attribution per channel',
+      'All tools included',
+      'More posts, AI credits and emails',
+      'Room for a small team',
     ],
     sortOrder: 2,
   },
@@ -89,9 +87,9 @@ export const DEFAULT_SAAS_PLANS = [
     maxTeamSeats: 20,
     maxEmailsPerMonth: 25000,
     features: [
-      '500 posts per month',
-      '5,000 AI generation credits per month',
-      'Larger monthly AI budget',
+      'All tools included',
+      'The most posts, AI credits and emails',
+      'Room for a larger team',
     ],
     sortOrder: 3,
   },

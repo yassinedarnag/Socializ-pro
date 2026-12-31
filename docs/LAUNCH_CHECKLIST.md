@@ -72,6 +72,8 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Online shop: export orders from your real shop as CSV, import them, compare one month with the shop's own report, then undo.
 - [ ] Reviews: copy a review link, send a review from a phone, answer it, and show it on a landing page.
 - [ ] Tick the email box on your landing page, confirm, send yourself an email, and unsubscribe. Check it is not in spam.
+- [ ] New-lead emails: turn them on in Leads Inbox, confirm, and send your own form from a phone. Answer the email and check it
+      goes to the lead. Press "Stop these emails" once.
 - [ ] Invite a second person as editor and open the link in another browser. They can write, but not approve.
 - [ ] Switch Stripe to live keys, make one real payment with your own card, and refund it.
 

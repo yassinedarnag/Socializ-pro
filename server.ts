@@ -127,6 +127,7 @@ import { registerSeoRoutes } from './src/routes/seoRoutes.ts';
 import { registerShopRoutes } from './src/routes/shopRoutes.ts';
 import { registerPublicReviewRoutes, registerReviewRoutes } from './src/routes/reviewRoutes.ts';
 import { registerLoyaltyRoutes, registerPublicLoyaltyRoutes } from './src/routes/loyaltyRoutes.ts';
+import { registerLeadAlertRoutes } from './src/routes/leadAlertRoutes.ts';
 import { registerEmailRoutes, registerPublicEmailRoutes } from './src/routes/emailRoutes.ts';
 import { startEmailSender, stopEmailSender } from './src/services/emailService.ts';
 import { registerPublicPageRoutes, registerWebsiteRoutes } from './src/routes/websiteRoutes.ts';
@@ -4202,6 +4203,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerAccountRoutes(app, customerHelpers);
   registerWebsiteRoutes(app, customerHelpers);
   registerEmailRoutes(app, customerHelpers);
+  registerLeadAlertRoutes(app, customerHelpers);
   registerLoyaltyRoutes(app, customerHelpers);
   registerReviewRoutes(app, customerHelpers);
   registerShopRoutes(app, customerHelpers);

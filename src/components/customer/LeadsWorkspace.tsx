@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { computeLeadPipelineSummary } from '../../utils/customerWorkspaceEngine.ts';
+import { LeadAlertCard } from './LeadAlertCard.tsx';
 import { buildCsv } from '../../utils/importExport.ts';
 
 export interface CustomerLead {
@@ -35,6 +36,8 @@ interface LeadsWorkspaceProps {
   workspaceId: string;
   brandName: string;
   leads: CustomerLead[];
+  showAlerts: boolean;
+  liveRefreshTick: number;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   onRefresh: () => Promise<void>;
@@ -50,6 +53,8 @@ export function LeadsWorkspace({
   workspaceId,
   brandName,
   leads,
+  showAlerts,
+  liveRefreshTick,
   apiCall,
   notify,
   onRefresh,
@@ -282,6 +287,8 @@ export function LeadsWorkspace({
           </a>
         </div>
       </div>
+
+      {showAlerts && <LeadAlertCard workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} classes={{ card: cardCls, primary: primaryBtnCls, secondary: secondaryBtnCls }} />}
 
       {/* Live Pipeline Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

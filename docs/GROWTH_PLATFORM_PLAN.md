@@ -56,7 +56,7 @@ signed webhooks.
 - Everyone on a team can see all pages, including leads and sales. There are no private pages per person.
 - Business Review actions cannot be assigned to a person.
 - The team tool in the owner's company area still matches people by email. It is for the owner's staff only.
-- Health changes are shown in the app only. Email alerts are not built yet.
+- Health changes are shown in the app only. Only new leads are sent by email.
 - "Campaigns & ROI" still shows campaign revenue typed in by the customer. It is separate from the
   recorded sales in Business Review, and the two can differ.
 - Reports use UTC months and US dollars only.
@@ -144,6 +144,8 @@ Creative & Offer Lab was replaced.
 
 **Added in step 11 (Forecasting):** `forecast_snapshots` (forecasts as they were made; never changed).
 
+**Added after step 12 (new-lead emails):** `lead_alerts` (one row per person and workspace) and `email_messages.event_ids`.
+
 **Added in step 12 (What If):** `what_if_plans` (saved calculations with the numbers they used, and the real numbers from before the start).
 
 | Route (all under `/api/customer`) | Purpose |
@@ -171,6 +173,7 @@ Creative & Offer Lab was replaced.
 | `POST /email/contacts`, `POST /email/contacts/stop` | Enter a consent given elsewhere; take someone off the list |
 | `POST /email/draft`, `POST /email/preview` | First version of an email; what people would see |
 | `POST /email/campaigns`, `PUT`, `DELETE /email/campaigns/:id` | Write, change and delete drafts |
+| `GET /lead-alerts`, `PUT /lead-alerts` | A person's own new-lead emails: state, on, off |
 | `POST /email/campaigns/:id/send`, `/stop` | Approve now or for later; stop |
 | `GET /email/campaigns/:id/messages`, `GET /email/messages/:id` | Who it went to; look at one email |
 | `GET /loyalty`, `POST /loyalty/explain` | Retention, program and customers; the same in plain words |
@@ -203,7 +206,8 @@ Creative & Offer Lab was replaced.
 | `/robots.txt`, `/sitemap.xml` (public) | Tell search engines which landing pages to show |
 
 Public: `GET` and `POST /p/:slug` (the page and its form), `POST /api/public/visits` (visit counter),
-`GET` and `POST /e/confirm/:token` and `/e/stop/:id` (agree and unsubscribe), `POST /api/webhooks/email` (delivery reports).
+`GET` and `POST /e/confirm/:token` and `/e/stop/:id` (agree and unsubscribe), `/e/alerts/on/:token` and `/e/alerts/off/:token`
+(the same for new-lead emails), `POST /api/webhooks/email` (delivery reports).
 
 Under `/api/auth`: `POST /invitation`, `POST /invitation/register` (join with a new account), `POST /restore`.
 
@@ -257,6 +261,15 @@ recorded visit, with only a typed-in source, and with no lead are always shown a
 
 **Module 3, email:** 1–5 pass, with a fake Resend server and with the stand-in. It serves "revenue" and "new customers".
 Point 6 is open: send one real email.
+
+**New-lead email rules** (tested with a fake Resend server and with the stand-in, not live)
+- Each person turns them on for themselves in Leads Inbox and confirms the address by email. The role needs `leads`, and it
+  is checked again for every email.
+- They cover forms only: the lead form and landing pages. Leads typed in or imported cause no email.
+- The first one goes out at once. Whoever writes in the 10 minutes after it comes in one email.
+- An alert older than 24 hours is not sent. While email is not set up, none is stored.
+- They are not marketing: no consent, no allowance. A bounce or spam report stops only the alerts.
+- At most three confirmation emails a day go to one address, over all workspaces.
 
 **Email rules**
 - Nobody gets a marketing email without a stored consent. Visitors tick a box and confirm by email. A team member can enter

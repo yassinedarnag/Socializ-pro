@@ -19,6 +19,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -1438,7 +1439,8 @@ export const emailMessages = pgTable(
     workspaceId: text('workspace_id')
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
-    kind: text('kind').notNull(), // campaign | confirm
+    kind: text('kind').notNull(), // campaign | confirm | alert | alert_confirm
+    eventIds: jsonb('event_ids').$type<string[]>(), // alerts only: the activity events it tells about
     campaignId: text('campaign_id').references(() => emailCampaigns.id, { onDelete: 'cascade' }),
     clientId: text('client_id').references(() => clients.id, { onDelete: 'set null' }),
     email: text('email').notNull(),
@@ -1457,6 +1459,7 @@ export const emailMessages = pgTable(
     uniqueIndex('email_messages_provider').on(t.providerId),
     index('email_messages_queue').on(t.status, t.nextAttemptAt),
     index('email_messages_workspace').on(t.workspaceId, t.createdAt),
+    index('email_messages_address').on(t.email, t.kind),
   ],
 );
 
@@ -1781,4 +1784,24 @@ export const whatIfPlans = pgTable(
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('what_if_plans_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+// 77. Who gets an email when someone fills in a form. The address has to be confirmed, because accounts do not prove it.
+export const leadAlerts = pgTable(
+  'lead_alerts',
+  {
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    uid: text('uid')
+      .references(() => users.uid, { onDelete: 'cascade' })
+      .notNull(),
+    email: text('email').notNull(),
+    token: text('token').notNull(), // the key in the confirm and stop links; a new address gets a new one
+    enabled: boolean('enabled').notNull().default(true),
+    confirmedAt: timestamp('confirmed_at'),
+    stopReason: text('stop_reason'), // self | link | bounced | complained | access
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.uid] }), uniqueIndex('lead_alerts_token').on(t.token)],
 );

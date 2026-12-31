@@ -2018,6 +2018,121 @@ test('home: the tasks of today, for the person who looks', { skip }, async () =>
   assert.deepEqual([d.metrics[2].value, d.metrics[2].goal.status], [1, 'reached']);
 });
 
+test('lead alerts: confirmed address, one email per 10 minutes, stop link, roles and reports', { skip }, async () => {
+  const ip = { 'X-Forwarded-For': '10.12.0.1' };
+  const u = await register('alerts', ip);
+  const mate = await register('mate', ip);
+  const mail = `alerts-${run}@example.com`;
+  const put = (on: unknown, token = u.token) => call('PUT', '/api/customer/lead-alerts', { token, body: { workspaceId: u.ws, on } });
+  const state = async (token = u.token) => (await call('GET', `/api/customer/lead-alerts?workspaceId=${u.ws}`, { token })).body;
+  const write = async (name: string, over = {}) => assert.equal((await call('POST', `/api/public/lead-form/${u.ws}`, { headers: ip, body: { name, email: `${name}-${run}@example.com`, message: `I am ${name}`, ...over } })).status, 201);
+  const link = (path: string, method = 'GET') => fetch(`${BASE}${path}`, { method, headers: ip });
+  const rows = async (kind = 'alert') => (await pool.query('SELECT * FROM email_messages WHERE workspace_id = $1 AND kind = $2 ORDER BY created_at', [u.ws, kind])).rows;
+  const pathIn = (m: { mail: any }, part: string) => new URL(m.mail.text.match(new RegExp(`https:\\S+${part}\\S+`))[0]).pathname;
+  const report = (type: string, id: string) => {
+    const raw = JSON.stringify({ type, created_at: new Date().toISOString(), data: { email_id: id, bounce: { type: 'Permanent' } } });
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = crypto.createHmac('sha256', EMAIL_SECRET).update(`m.${ts}.${raw}`).digest('base64');
+    return call('POST', '/api/webhooks/email', { raw, headers: { 'svix-id': 'm', 'svix-timestamp': ts, 'svix-signature': `v1,${sig}` } });
+  };
+
+  // Off until the person asks for it, and nothing about leads leaves before the address is confirmed.
+  assert.deepEqual([(await state()).state, (await state()).email, (await put('yes')).status], ['off', mail, 400]);
+  assert.equal((await put(true, mate.token)).status, 403);
+  await write('early');
+  assert.equal((await put(true)).body.state, 'waiting');
+  assert.equal((await put(true)).body.state, 'waiting');
+  const ask = await until('the confirmation', async () => mailsTo(mail)[0]);
+  await write('tooearly');
+  const onPath = pathIn(ask, '/e/alerts/on/');
+  assert.match(await (await link(onPath)).text(), /Please confirm/);
+  assert.equal((await state()).state, 'waiting', 'opening the link is not enough');
+  assert.equal((await link(`/e/alerts/on/${'a'.repeat(48)}`, 'POST')).status, 404);
+  assert.equal((await link(onPath, 'POST')).status, 200);
+  assert.deepEqual([(await state()).state, (await rows()).length, (await rows('alert_confirm')).length], ['on', 0, 1]);
+
+  // The first lead is told at once. The answer goes to the lead.
+  await write('zoe', { message: '<b>Hello</b>' });
+  const first = await until('the alert', async () => mailsTo(mail)[1]);
+  assert.deepEqual([first.mail.subject, first.mail.reply_to], ['New lead: zoe', `zoe-${run}@example.com`]);
+  assert.ok(first.mail.text.includes('<b>Hello</b>') && !first.mail.html.includes('<b>Hello</b>') && first.mail.text.includes('/#open=leads'));
+  await until('the note that it was sent', async () => (await rows())[0].status === 'sent');
+
+  // Whoever writes in the next 10 minutes comes in one email. A lead that was deleted is left out.
+  await Promise.all([write('ana'), write('ben'), write('cat')]);
+  await write('zoe', { message: 'One more thing' });
+  const [, waiting, ...others] = await rows();
+  assert.deepEqual([waiting.status, waiting.event_ids.length, others.length], ['queued', 4, 0]);
+  const wait = waiting.next_attempt_at.getTime() - (await rows())[0].sent_at.getTime();
+  assert.equal(wait, 600_000);
+  const { rows: [ben] } = await pool.query(`SELECT id FROM clients WHERE workspace_id = $1 AND name = 'ben'`, [u.ws]);
+  await call('DELETE', `/api/customer/leads/${ben.id}?workspaceId=${u.ws}`, { token: u.token });
+  await pool.query(`UPDATE email_messages SET next_attempt_at = now() AT TIME ZONE 'UTC' WHERE id = $1`, [waiting.id]);
+  const second = await until('the second alert', async () => mailsTo(mail)[2]);
+  assert.equal(second.mail.subject, '3 new messages for alerts Shop');
+  assert.ok(second.mail.text.includes('zoe (wrote again)') && second.mail.text.includes('One more thing') && !second.mail.text.includes('ben'));
+  assert.equal(second.mail.reply_to, undefined);
+  await until('the second note', async () => (await rows())[1].status === 'sent');
+
+  // After a first try, the text of an email stays the same, so a new lead gets the next one.
+  await write('dan');
+  await pool.query(`UPDATE email_messages SET attempts = 1 WHERE workspace_id = $1 AND status = 'queued'`, [u.ws]);
+  await write('eva');
+  assert.deepEqual((await rows()).slice(2).map((m) => m.event_ids.length), [1, 1]);
+  // Too late is not sent at all.
+  await pool.query(`UPDATE email_messages SET created_at = created_at - interval '25 hours', next_attempt_at = now() AT TIME ZONE 'UTC' WHERE workspace_id = $1 AND status = 'queued'`, [u.ws]);
+  await until('late alerts to be dropped', async () => (await rows()).filter((m) => m.status === 'skipped').length === 2);
+  assert.equal(mailsTo(mail).length, 3);
+
+  // Alerts are not marketing: no allowance used, no consent touched.
+  const email = (await call('GET', `/api/customer/email?workspaceId=${u.ws}`, { token: u.token })).body;
+  assert.deepEqual([email.usage.used, email.consents.length, email.confirmations.length], [0, 0, 0]);
+
+  // The stop link works for the mail app's own button too. Turning on again needs no new confirmation.
+  const offPath = pathIn(second, '/e/alerts/off/');
+  assert.equal(second.mail.headers['List-Unsubscribe'], `<https://app.example.com${offPath}>`);
+  assert.match(await (await link(offPath)).text(), /Stop these emails/);
+  assert.equal((await state()).state, 'on');
+  assert.equal((await link(offPath, 'POST')).status, 200);
+  assert.deepEqual([(await state()).state, (await state()).stopReason, (await link(onPath)).status], ['off', 'link', 404]);
+  await write('fay');
+  assert.equal((await rows()).length, 4);
+  assert.equal((await put(true)).body.state, 'on');
+
+  // A colleague has their own setting, and loses the alerts together with the access to leads.
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, email, uid, role, status) VALUES ($1, $2, $3, $4, 'manager', 'active')`, [`mem-${run}-al`, u.ws, `mate-${run}@example.com`, mate.uid]);
+  assert.equal((await put(true, mate.token)).body.state, 'waiting');
+  const mateMail = `mate-${run}@example.com`;
+  await link(pathIn(await until('the colleague to be asked', async () => mailsTo(mateMail)[0]), '/e/alerts/on/'), 'POST');
+  await pool.query(`UPDATE workspace_members SET role = 'viewer' WHERE id = $1`, [`mem-${run}-al`]);
+  await write('gus');
+  await until('the access to be noticed', async () => (await pool.query('SELECT stop_reason FROM lead_alerts WHERE workspace_id = $1 AND uid = $2', [u.ws, mate.uid])).rows[0].stop_reason === 'access');
+  assert.equal(mailsTo(mateMail).length, 1);
+
+  // An address that does not work, and a spam report. After a report we never write again.
+  const alertId = second.id;
+  assert.equal((await report('email.bounced', alertId)).status, 200);
+  assert.deepEqual([(await state()).state, (await state()).stopReason], ['off', 'bounced']);
+  await put(true);
+  await report('email.complained', alertId);
+  assert.deepEqual([(await state()).stopReason, (await put(true)).status], ['complained', 409]);
+  assert.equal((await call('GET', `/api/customer/email?workspaceId=${u.ws}`, { token: u.token })).body.consents.length, 0);
+
+  // Nobody can use this to flood an address: three questions a day.
+  await pool.query(`UPDATE workspace_members SET role = 'manager' WHERE id = $1`, [`mem-${run}-al`]);
+  await pool.query(`UPDATE lead_alerts SET confirmed_at = NULL WHERE uid = $1`, [mate.uid]);
+  const again = async () => {
+    await pool.query(`UPDATE email_messages SET created_at = created_at - interval '2 minutes' WHERE email = $1`, [mateMail]);
+    return (await put(true, mate.token)).status;
+  };
+  const answers = [];
+  for (let i = 0; i < 3; i += 1) {
+    answers.push(await again());
+    await until('the question to go out', async () => (await pool.query(`SELECT 1 FROM email_messages WHERE email = $1 AND status = 'queued'`, [mateMail])).rowCount === 0);
+  }
+  assert.deepEqual(answers, [200, 200, 429]);
+});
+
 test('email marketing: a sudden stop, many bounces, and the stand-in', { skip }, async () => {
   const u = earlyAccount;
   const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });
@@ -2076,5 +2191,13 @@ test('email marketing: a sudden stop, many bounces, and the stand-in', { skip },
   assert.ok(look.html.includes('Something new') && !look.html.includes('/e/stop/'), 'looking at an email cannot unsubscribe anyone');
   const after = (await api('GET', '/api/customer/email')).body;
   assert.deepEqual([after.mode, after.usage.used], ['test', used], 'tests do not use up the allowance');
+  // Alerts in test mode: nothing to confirm, and the email can be looked at.
+  const alertState = async () => (await api('GET', '/api/customer/lead-alerts')).body;
+  assert.equal((await api('PUT', '/api/customer/lead-alerts', { on: true })).body.state, 'on');
+  await call('POST', `/api/public/lead-form/${u.ws}`, { headers: { 'X-Forwarded-For': '10.12.0.2' }, body: { name: 'Trial Lead', phone: '12345' } });
+  const { last } = await until('the test alert', async () => { const s = await alertState(); return s.last && s; });
+  assert.equal(last.status, 'test');
+  const alert = (await api('GET', `/api/customer/email/messages/${last.id}`)).body;
+  assert.ok(alert.subject === 'New lead: Trial Lead' && !alert.html.includes('/e/alerts/'));
   assert.equal(calls.filter((c) => c.path.startsWith('/api.resend.com')).length, before);
 });

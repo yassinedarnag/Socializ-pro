@@ -14,6 +14,7 @@ import { buildPageTemplate, parsePageContent, type PageContent } from '../utils/
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 import { loadRecords, newId, recordActivity, requirePeriod } from './businessIntelligenceService.ts';
 import { requestConsent } from './emailService.ts';
+import { queueLeadAlerts } from './leadAlertService.ts';
 import { ensureWorkspaceSubscription, getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
 const DRAFT_AI_CREDITS = 3;
@@ -86,9 +87,10 @@ export async function captureFormLead(
         .limit(1);
     }
     const isNew = !lead;
+    let eventId: string;
     if (lead) {
       await tx.update(clients).set({ nextAction: 'Wrote again: reply to the new message' }).where(eq(clients.id, lead.id));
-      await recordActivity(tx, { workspaceId, type: 'lead.returned', entityType: 'client', entityId: lead.id, properties: { message: person.message } });
+      eventId = await recordActivity(tx, { workspaceId, type: 'lead.returned', entityType: 'client', entityId: lead.id, properties: { message: person.message } });
     } else {
       [lead] = await tx
         .insert(clients)
@@ -107,9 +109,10 @@ export async function captureFormLead(
           notes: [source.campaign && `Campaign: ${source.campaign}`, person.message].filter(Boolean).join(' · '),
         })
         .returning({ id: clients.id, name: clients.name });
-      await recordActivity(tx, { workspaceId, type: 'lead.created', entityType: 'client', entityId: lead.id, properties: { channel: source.channel } });
+      eventId = await recordActivity(tx, { workspaceId, type: 'lead.created', entityType: 'client', entityId: lead.id, properties: { channel: source.channel } });
     }
     await tx.update(webVisits).set({ submittedAt: new Date(), clientId: lead.id }).where(eq(webVisits.id, visitId));
+    await queueLeadAlerts(tx, workspaceId, eventId);
     return { ...lead, isNew };
   });
   if (!saved) return;
