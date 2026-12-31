@@ -198,8 +198,8 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
         </section>
       )}
 
-      <div className={home && !guiding ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'space-y-6'}>
-      <div className="space-y-6 min-w-0">
+      <div className={home && !guiding ? 'grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'space-y-6'}>
+      <div className="flex min-w-0 flex-col gap-6">
       {!guiding && setupFirst && setup}
       {home && (!guiding || tasks.length > 0) && (
         <section aria-label="Tasks for today" className="space-y-3">
@@ -241,10 +241,11 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
       )}
 
       {!guiding && !setupFirst && setup}
+      {home && !guiding && <TrendScreen trend={home.trend} className="flex-1" />}
       </div>
 
       {home && !guiding && (
-      <div className="space-y-6 min-w-0">
+      <div className="flex min-w-0 flex-col gap-6">
         <section aria-label="Next posts" className={`${cardCls} space-y-3`}>
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-base font-semibold">Next posts</h2>
@@ -276,12 +277,12 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
           )}
         </section>
           {home.health && (
-            <section aria-label="Business health" className={`${cardCls} flex flex-col gap-2`}>
+            <section aria-label="Business health" className={`${cardCls} flex flex-1 flex-col gap-2`}>
               <div className="flex items-center justify-between gap-3">
                 <h2 className="font-display text-lg font-semibold">Business health</h2>
                 <button type="button" onClick={() => onOpenSection('health')} className={secondaryBtnCls}>See why</button>
               </div>
-              <ul className="grid grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-1">
+              <ul className="grid flex-1 grid-cols-1 gap-x-8 sm:grid-cols-2 lg:grid-cols-1">
                 {[...home.health].sort((a, b) => HEALTH_ORDER.indexOf(a.status) - HEALTH_ORDER.indexOf(b.status)).map((c) => (
                   <li key={c.key} className="flex min-h-12 items-center gap-3 border-b border-slate-300/60 dark:border-slate-700/60 text-sm">
                     <span aria-hidden="true" className="lamp" style={{ '--lamp': HEALTH[c.status][1] } as React.CSSProperties} />
@@ -298,8 +299,22 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
 
       {home && !guiding && (
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          <TrendScreen trend={home.trend} className="xl:col-span-8" />
 
+          <section aria-label="Open leads" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-8">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-semibold">Open leads</h2>
+              <button type="button" onClick={() => onOpenSection('leads')} className={secondaryBtnCls}>Open</button>
+            </div>
+            <p className="flex flex-wrap items-baseline gap-x-2"><span className="text-4xl font-bold tracking-tight tabular-nums">{openLeads}</span><span className="text-sm text-slate-300">{pipelineValue > 0 ? `worth about ${format(pipelineValue, 'usd')}, your own estimate` : openLeads > 0 ? 'no expected value written yet' : 'no lead is open right now'}</span></p>
+            <ul className="my-auto grid grid-cols-1 gap-3 sm:grid-cols-5 sm:gap-5">
+              {home.pipeline.map((s) => (
+                <li key={s.stage} className="space-y-1.5">
+                  <div className="flex justify-between gap-2 text-sm"><span>{STAGE[s.stage] ?? s.stage}</span><span className="font-semibold tabular-nums">{s.leads}</span></div>
+                  <div className="groove">{s.leads > 0 && <div className="tube bg-[#3987e5]" style={{ width: `${(s.leads / openLeads) * 100}%` }} />}</div>
+                </li>
+              ))}
+            </ul>
+          </section>
           <section aria-label="Where leads come from" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-4">
             <h2 className="font-display text-lg font-semibold">Where new leads come from</h2>
             <div className="flex flex-1 items-center">
@@ -309,21 +324,6 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
                 <p className="w-full text-center text-sm text-slate-300">No new leads this month yet.</p>
               )}
             </div>
-          </section>
-          <section aria-label="Open leads" className="dark screen flex flex-col gap-4 p-5 sm:p-6 xl:col-span-12">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="font-display text-lg font-semibold">Open leads</h2>
-              <button type="button" onClick={() => onOpenSection('leads')} className={secondaryBtnCls}>Open</button>
-            </div>
-            <p className="flex flex-wrap items-baseline gap-x-2"><span className="text-4xl font-bold tracking-tight tabular-nums">{openLeads}</span><span className="text-sm text-slate-300">{pipelineValue > 0 ? `worth about ${format(pipelineValue, 'usd')}, your own estimate` : openLeads > 0 ? 'no expected value written yet' : 'no lead is open right now'}</span></p>
-            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-5 sm:gap-5">
-              {home.pipeline.map((s) => (
-                <li key={s.stage} className="space-y-1.5">
-                  <div className="flex justify-between gap-2 text-sm"><span>{STAGE[s.stage] ?? s.stage}</span><span className="font-semibold tabular-nums">{s.leads}</span></div>
-                  <div className="groove">{s.leads > 0 && <div className="tube bg-[#3987e5]" style={{ width: `${(s.leads / openLeads) * 100}%` }} />}</div>
-                </li>
-              ))}
-            </ul>
           </section>
         </div>
       )}
