@@ -74,6 +74,15 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; icon: Icon; items: read
 const NEEDS_DATA: readonly CustomerTab[] = ['experiments', 'forecast', 'whatif'];
 
 export const tabLabel = (tab: CustomerTab) => [HOME, ...GROUPS.flatMap((g) => g.items)].find((i) => i.id === tab)!.label;
+/** The area a page belongs to. It gives the page its color, see index.css. */
+export const areaOf = (tab: CustomerTab) => groupOf(tab) ?? 'home';
+const ALL_ITEMS = [HOME, ...GROUPS.flatMap((g) => g.items)];
+
+export function AreaTile({ tab, className = 'h-10 w-10' }: { tab: CustomerTab; className?: string }) {
+  const Icon = ALL_ITEMS.find((i) => i.id === tab)!.icon;
+  return <span data-area={areaOf(tab)} aria-hidden="true" className={`tile ${className}`}><Icon className="h-1/2 w-1/2" /></span>;
+}
+
 const groupOf = (tab: CustomerTab) => GROUPS.find((g) => g.items.some((i) => i.id === tab))?.id ?? null;
 
 interface CustomerMenuProps {
@@ -84,7 +93,7 @@ interface CustomerMenuProps {
 }
 
 const rowCls = 'w-full flex items-center gap-2.5 rounded-lg text-left text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
-const idleCls = 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70';
+const idleCls = 'text-slate-600 dark:text-slate-300 hover:bg-white/10';
 
 export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuProps) {
   const [open, setOpen] = useState<string | null>(groupOf(tab));
@@ -95,14 +104,14 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
   }, [tab]);
 
   const badge = newLeads > 0 && (
-    <span className="ml-auto rounded-full bg-orange-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">
+    <span className="ml-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">
       {newLeads > 99 ? '99+' : newLeads}
       <span className="sr-only"> new {newLeads === 1 ? 'lead' : 'leads'}</span>
     </span>
   );
   const item = ({ id, label, icon: Icon }: Item, nested = true) => (
-    <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-6 pr-1' : 'py-2.5 px-3'} ${tab === id ? 'seg-on' : idleCls}`}>
-      <Icon className={`h-4 w-4 shrink-0 ${tab === id ? 'text-orange-700 dark:text-orange-400' : ''}`} />
+    <button key={id} data-area={areaOf(id)} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-6 pr-1' : 'py-2 px-2.5'} ${tab === id ? 'seg-on' : idleCls}`}>
+      {nested ? <Icon className={`h-4 w-4 shrink-0 ${tab === id ? '' : 'text-orange-400'}`} /> : <AreaTile tab={id} className="h-7 w-7" />}
       <span className="truncate">{label}</span>
       {id === 'leads' && tab !== 'leads' && badge}
     </button>
@@ -115,9 +124,9 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
         const expanded = open === g.id;
         const later = g.items.filter((i) => NEEDS_DATA.includes(i.id) && !ready[i.id] && i.id !== tab);
         return (
-          <div key={g.id}>
-            <button type="button" aria-expanded={expanded} aria-controls={`menu-${g.id}`} onClick={() => setOpen(expanded ? null : g.id)} className={`${rowCls} px-3 py-2.5 ${idleCls} ${groupOf(tab) === g.id ? '!text-slate-900 dark:!text-white' : ''}`}>
-              <g.icon className="h-4 w-4 shrink-0" />
+          <div key={g.id} data-area={g.id}>
+            <button type="button" aria-expanded={expanded} aria-controls={`menu-${g.id}`} onClick={() => setOpen(expanded ? null : g.id)} className={`${rowCls} px-2.5 py-2 ${idleCls} ${groupOf(tab) === g.id ? '!text-slate-900 dark:!text-white' : ''}`}>
+              <span className="tile h-7 w-7" aria-hidden="true"><g.icon className="h-1/2 w-1/2" /></span>
               <span className="truncate">{g.label}</span>
               {g.id === 'customers' && !expanded && badge}
               <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${g.id === 'customers' && !expanded && newLeads > 0 ? '' : 'ml-auto'} ${expanded ? 'rotate-180' : ''}`} />

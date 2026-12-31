@@ -5,8 +5,8 @@ import type { HomeData } from '../../services/homeService.ts';
 import { SECTION_PERMISSION, type TodayTask } from '../../utils/todayTasks.ts';
 import { GuidedStart, type GuideKit } from './GuidedStart.tsx';
 import type { LinkedInStatus } from './LinkedInConnection.tsx';
-import type { CustomerTab } from './CustomerMenu.tsx';
-import { cardCls, format, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import { AreaTile, areaOf, type CustomerTab } from './CustomerMenu.tsx';
+import { cardCls, format, METRIC_AREA, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
 interface HomeWorkspaceProps {
   workspaceId: string;
@@ -73,8 +73,9 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
       </div>
       <ul className="divide-y divide-slate-200 dark:divide-slate-800">
         {steps.map((s) => (
-          <li key={s.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
-            <span className="min-w-0">{s.label}</span>
+          <li key={s.id} className="py-2.5 flex items-center gap-3 text-sm">
+            <AreaTile tab={s.section} className="h-8 w-8" />
+            <span className="min-w-0 flex-1">{s.label}</span>
             {mayDoStep(s.section) && <button type="button" aria-label={`Open: ${s.label}`} onClick={() => onOpenSection(s.section)} className={secondaryBtnCls}>Open</button>}
           </li>
         ))}
@@ -118,9 +119,10 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
           ) : (
             <ol className="space-y-3">
               {shown.map((t, i) => (
-                <li key={`${t.kind}-${t.key}-${t.actionId ?? ''}`} className={`${cardCls} flex flex-col sm:flex-row sm:items-center gap-4`}>
-                  <div className="min-w-0 flex-1">
-                    <p className={`text-xs font-semibold ${t.kind === 'now' ? 'text-orange-700 dark:text-orange-400' : 'text-slate-500 dark:text-slate-400'}`}>{KIND[t.kind]}</p>
+                <li key={`${t.kind}-${t.key}-${t.actionId ?? ''}`} data-area={areaOf(t.section)} className={`${cardCls} flex flex-wrap items-center gap-4`}>
+                  <AreaTile tab={t.section} className="h-12 w-12" />
+                  <div className="min-w-0 flex-1 basis-48">
+                    <p className={`text-xs font-semibold ${'text-orange-700 dark:text-orange-400'}`}>{KIND[t.kind]}</p>
                     <p className="mt-0.5 text-base font-semibold break-words">{t.title}</p>
                     <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400 break-words">{t.detail}</p>
                   </div>
@@ -157,10 +159,10 @@ export function HomeWorkspace({ workspaceId, role, businessName, home, error, ch
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
             {home.metrics.map((m) => (
-              <div key={m.key} className={cardCls}>
-                <p className={mutedCls}>{m.label}</p>
-                <p className={`mt-1 font-bold tabular-nums ${m.value === null ? 'text-base text-slate-500 dark:text-slate-400' : 'text-3xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
-                <p className={`mt-1 ${mutedCls}`}>{m.previous === null ? 'No record of last month' : `${format(m.previous, m.unit)} in all of last month`}</p>
+              <div key={m.key} data-area={METRIC_AREA[m.key] ?? 'home'} className="stat p-5">
+                <p className="text-sm font-semibold">{m.label}</p>
+                <p className={`mt-1 font-bold tabular-nums ${m.value === null ? 'text-lg' : 'text-4xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
+                <p className="mt-1 text-xs">{m.previous === null ? 'No record of last month' : `${format(m.previous, m.unit)} in all of last month`}</p>
                 {m.goal && <p className="mt-1 text-xs font-medium">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}
               </div>
             ))}

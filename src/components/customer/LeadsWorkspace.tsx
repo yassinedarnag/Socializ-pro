@@ -292,23 +292,23 @@ export function LeadsWorkspace({
 
       {/* Live Pipeline Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">Total leads</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{pipeline.totalLeads}</div>
+        <div data-area="customers" className="stat p-5">
+          <div className="text-sm font-semibold">Total leads</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">{pipeline.totalLeads}</div>
         </div>
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">Open pipeline</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{fmtMoney(pipeline.openPipelineValueUsd)}</div>
+        <div data-area="content" className="stat p-5">
+          <div className="text-sm font-semibold">Open pipeline</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">{fmtMoney(pipeline.openPipelineValueUsd)}</div>
         </div>
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">Won deal value</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+        <div data-area="sales" className="stat p-5">
+          <div className="text-sm font-semibold">Won deal value</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">
             {fmtMoney(pipeline.wonValueUsd)}
           </div>
         </div>
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">With next follow-up</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{pipeline.followUpsSet}</div>
+        <div data-area="home" className="stat p-5">
+          <div className="text-sm font-semibold">With next follow-up</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">{pipeline.followUpsSet}</div>
         </div>
       </div>
 

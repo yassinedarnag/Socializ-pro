@@ -276,25 +276,25 @@ export function RoiAnalyticsWorkspace({
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">Total ad spend</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{fmtMoney(roi.totalSpendUsd)}</div>
+        <div data-area="home" className="stat p-5">
+          <div className="text-sm font-semibold">Total ad spend</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">{fmtMoney(roi.totalSpendUsd)}</div>
         </div>
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">Attributed revenue</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{fmtMoney(roi.totalRevenueUsd)}</div>
+        <div data-area="customers" className="stat p-5">
+          <div className="text-sm font-semibold">Attributed revenue</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">{fmtMoney(roi.totalRevenueUsd)}</div>
         </div>
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">Net profit / ROAS</div>
-          <div className={`mt-1 font-mono text-2xl font-bold tabular-nums ${roi.netProfitUsd < 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
+        <div data-area={roi.netProfitUsd < 0 ? 'loss' : 'sales'} className="stat p-5">
+          <div className="text-sm font-semibold">Net profit / ROAS</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">
             {fmtMoney(roi.netProfitUsd)}
           </div>
-          <div className="text-xs text-slate-500">{roi.roas !== null ? `${roi.roas}x ROAS` : 'No spend logged yet'}</div>
+          <div className="text-xs">{roi.roas !== null ? `${roi.roas}x ROAS` : 'No spend logged yet'}</div>
         </div>
-        <div className={cardCls}>
-          <div className="text-xs text-slate-500">Cost per lead / sale</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{roi.cplUsd !== null ? `$${roi.cplUsd}` : '—'}</div>
-          <div className="text-xs text-slate-500">{roi.cpaUsd !== null ? `$${roi.cpaUsd} CPA` : `${roi.totalConversions} conversions`}</div>
+        <div data-area="content" className="stat p-5">
+          <div className="text-sm font-semibold">Cost per lead / sale</div>
+          <div className="mt-1 text-3xl tracking-tight font-bold tabular-nums">{roi.cplUsd !== null ? `$${roi.cplUsd}` : '—'}</div>
+          <div className="text-xs">{roi.cpaUsd !== null ? `$${roi.cpaUsd} CPA` : `${roi.totalConversions} conversions`}</div>
         </div>
       </div>
 

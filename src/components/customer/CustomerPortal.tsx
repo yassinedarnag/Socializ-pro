@@ -20,7 +20,7 @@ import {
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
-import { CustomerMenu, tabLabel, type CustomerTab } from './CustomerMenu.tsx';
+import { AreaTile, areaOf, CustomerMenu, tabLabel, type CustomerTab } from './CustomerMenu.tsx';
 import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
@@ -670,7 +670,7 @@ export function CustomerPortal({
   const filteredPosts = (overview?.posts ?? []).filter((p) => calendarFilter === 'all' || p.status === calendarFilter);
 
   const renderSidebar = () => (
-    <div className="flex flex-col h-full bg-[#fafaf9] dark:bg-[#141515] border-r border-slate-200 dark:border-slate-800">
+    <div className="dark side flex flex-col h-full border-r border-slate-200 dark:border-slate-800">
       <div className="px-5 py-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2.5 min-w-0">
           <MultiverseLogo className="h-7 w-7 shrink-0" />
@@ -764,7 +764,7 @@ export function CustomerPortal({
   );
 
   return (
-    <div className="portal min-h-screen flex text-slate-900 dark:text-slate-100">
+    <div data-area={areaOf(tab)} className="portal min-h-screen flex text-slate-900 dark:text-slate-100">
       <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">{renderSidebar()}</aside>
 
       {mobileNavOpen && (
@@ -774,8 +774,8 @@ export function CustomerPortal({
         </div>
       )}
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-14 px-5 border-b border-slate-200 dark:border-slate-800 bg-[#fafaf9]/90 dark:bg-[#141515]/90 backdrop-blur flex items-center justify-between gap-4">
+      <div className="area-light flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-20 h-16 px-5 border-b border-slate-200 dark:border-slate-800 bg-white/75 dark:bg-[#0d1530]/80 backdrop-blur-xl flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -785,6 +785,7 @@ export function CustomerPortal({
             >
               <Menu className="h-4 w-4" />
             </button>
+            <AreaTile tab={tab} className="hidden sm:inline-flex h-9 w-9" />
             <div className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate">
               <span className="text-slate-900 dark:text-white font-semibold">
                 {overview?.brandKit.businessName || overview?.workspace.name || 'Your Brand'}

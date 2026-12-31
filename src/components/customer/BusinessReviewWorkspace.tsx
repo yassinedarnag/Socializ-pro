@@ -12,7 +12,7 @@ import {
   type Metric,
   type Section,
 } from '../../utils/businessIntelligence.ts';
-import { cardCls, format, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import { cardCls, METRIC_AREA, format, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
 interface Action {
   id: string;
@@ -185,21 +185,19 @@ export function BusinessReviewWorkspace({ workspaceId, leads, liveRefreshTick, a
         {data.metrics.map((m) => {
           const change = m.value !== null && m.previous !== null ? Math.round((m.value - m.previous) * 100) / 100 : null;
           return (
-            <div key={m.key} className={cardCls} data-metric={m.key}>
+            <div key={m.key} data-area={METRIC_AREA[m.key] ?? 'home'} className="stat p-5" data-metric={m.key}>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{m.label}</span>
+                <span className="text-sm font-semibold">{m.label}</span>
                 <span
-                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                    m.kind === 'estimate' ? 'border-amber-500/40 text-amber-600 dark:text-amber-400' : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-                  }`}
+                  className="shrink-0 rounded-md bg-black/25 px-1.5 py-0.5 text-xs font-semibold"
                 >
                   {KIND_LABEL[m.kind]}
                 </span>
               </div>
-              <div className="mt-2 font-mono text-2xl font-bold tabular-nums">{format(m.value, m.unit)}</div>
-              <div className={`mt-1 ${mutedCls}`}>{m.note ?? m.source}</div>
+              <div className="mt-2 text-3xl tracking-tight font-bold tabular-nums">{format(m.value, m.unit)}</div>
+              <div className="mt-1 text-xs">{m.note ?? m.source}</div>
               {change !== null && (
-                <div className={`mt-1 inline-flex items-center gap-1 ${mutedCls}`}>
+                <div className="mt-1 inline-flex items-center gap-1 text-xs">
                   {change > 0 && <ArrowUpRight className="h-3 w-3" />}
                   {change < 0 && <ArrowDownRight className="h-3 w-3" />}
                   {format(m.previous, m.unit)} {open ? 'in all of last month' : 'the month before'}
