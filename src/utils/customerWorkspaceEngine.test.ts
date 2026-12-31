@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   buildFallbackLeadFollowUp,
   buildMonthCalendarGrid,
-  computeLeadPipelineSummary,
   computePostStatusSummary,
   sanitizeLeadCaptureInput,
 } from './customerWorkspaceEngine.ts';
@@ -40,20 +39,6 @@ test('computePostStatusSummary counts draft, scheduled, and published accurately
     { id: '4', platform: 'X', caption: 'd', status: 'published' },
   ]);
   assert.deepEqual(summary, { total: 4, draft: 2, scheduled: 1, published: 1, other: 0 });
-});
-
-test('computeLeadPipelineSummary aggregates open vs won USD and follow-ups set', () => {
-  const summary = computeLeadPipelineSummary([
-    { id: 'l1', name: 'A', monthlyValueUsd: 500, status: 'prospect', pipelineStage: 'new_lead', nextAction: 'Call Friday' },
-    { id: 'l2', name: 'B', monthlyValueUsd: 1200, status: 'prospect', pipelineStage: 'proposal' },
-    { id: 'l3', name: 'C', monthlyValueUsd: 2000, status: 'active', pipelineStage: 'won' },
-    { id: 'l4', name: 'D', monthlyValueUsd: 300, status: 'churned', pipelineStage: 'lost' },
-  ]);
-  assert.equal(summary.totalLeads, 4);
-  assert.equal(summary.openPipelineValueUsd, 1700);
-  assert.equal(summary.wonValueUsd, 2000);
-  assert.equal(summary.followUpsSet, 1);
-  assert.equal(summary.stages.find((s) => s.stage === 'won')?.count, 1);
 });
 
 test('sanitizeLeadCaptureInput enforces contact validation and flags honeypot bots', () => {

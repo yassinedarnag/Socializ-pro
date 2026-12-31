@@ -1317,8 +1317,7 @@ export function CustomerPortal({
                 <LeadsWorkspace
                   workspaceId={workspaceId}
                   brandName={overview.brandKit.businessName || overview.workspace.name}
-                  leads={overview.leads}
-                  showAlerts={may('leads')}
+                  canEdit={may('leads')}
                   liveRefreshTick={liveRefreshTick}
                   apiCall={apiCall}
                   notify={notify}

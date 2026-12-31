@@ -23,26 +23,6 @@ export interface MonthCalendarGrid {
   unscheduledPosts: CalendarPostLike[];
 }
 
-export interface LeadLike {
-  id: string;
-  name: string;
-  email?: string;
-  phone?: string;
-  leadSource?: string;
-  monthlyValueUsd: number;
-  status: string;
-  pipelineStage: string;
-  nextAction?: string;
-  notes?: string;
-}
-
-export interface LeadStageBucket {
-  stage: 'new_lead' | 'qualified' | 'proposal' | 'won' | 'lost';
-  label: string;
-  count: number;
-  totalValueUsd: number;
-}
-
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -138,54 +118,6 @@ export function computePostStatusSummary(posts: CalendarPostLike[]) {
     else other += 1;
   }
   return { total: posts.length, draft, scheduled, published, other };
-}
-
-export function computeLeadPipelineSummary(leads: LeadLike[]) {
-  const order: Array<{ stage: LeadStageBucket['stage']; label: string }> = [
-    { stage: 'new_lead', label: 'New' },
-    { stage: 'qualified', label: 'Qualified' },
-    { stage: 'proposal', label: 'Proposal' },
-    { stage: 'won', label: 'Won' },
-    { stage: 'lost', label: 'Lost' },
-  ];
-
-  const buckets = new Map<LeadStageBucket['stage'], LeadStageBucket>(
-    order.map((o) => [o.stage, { stage: o.stage, label: o.label, count: 0, totalValueUsd: 0 }]),
-  );
-
-  let openPipelineValueUsd = 0;
-  let wonValueUsd = 0;
-  let followUpsSet = 0;
-
-  for (const lead of leads) {
-    const rawStage = (lead.pipelineStage || 'new_lead').toLowerCase();
-    const key: LeadStageBucket['stage'] =
-      rawStage === 'qualified' || rawStage === 'contacted'
-        ? 'qualified'
-        : rawStage === 'proposal' || rawStage === 'negotiation'
-          ? 'proposal'
-          : rawStage === 'won'
-            ? 'won'
-            : rawStage === 'lost'
-              ? 'lost'
-              : 'new_lead';
-    const val = Number.isFinite(Number(lead.monthlyValueUsd)) ? Math.max(0, Number(lead.monthlyValueUsd)) : 0;
-    const bucket = buckets.get(key)!;
-    bucket.count += 1;
-    bucket.totalValueUsd += val;
-
-    if (key === 'won') wonValueUsd += val;
-    else if (key !== 'lost') openPipelineValueUsd += val;
-    if (lead.nextAction && lead.nextAction.trim().length > 0) followUpsSet += 1;
-  }
-
-  return {
-    totalLeads: leads.length,
-    openPipelineValueUsd,
-    wonValueUsd,
-    followUpsSet,
-    stages: order.map((o) => buckets.get(o.stage)!),
-  };
 }
 
 export interface SanitizedLeadCapture {

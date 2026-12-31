@@ -2279,3 +2279,36 @@ test('email marketing: a sudden stop, many bounces, and the stand-in', { skip },
   assert.ok(alert.subject === 'New lead: Trial Lead' && !alert.html.includes('/e/alerts/'));
   assert.equal(calls.filter((c) => c.path.startsWith('/api.resend.com')).length, before);
 });
+
+test('lead board: every lead is there, moves are timed, and a sale counts once', { skip }, async () => {
+  const u = await register('boarder', { 'X-Forwarded-For': '10.13.0.1' });
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, token = u.token) => call(method, body ? path : `${path}${path.includes('?') ? '&' : '?'}workspaceId=${u.ws}`, { token, body: body && { workspaceId: u.ws, ...body } });
+  const board = async (query = '') => {
+    const r = await api('GET', `/api/customer/leads/board${query}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body;
+  };
+  const at = (b: any, stage: string) => b.stages.find((s: any) => s.stage === stage);
+  assert.equal((await api('GET', '/api/customer/leads/board', undefined, other.token)).status, 403);
+  assert.equal((await board()).summary.total, 0);
+
+  // More leads than one page holds: all are counted, and search and export reach every one.
+  await pool.query(`INSERT INTO clients (id, workspace_id, code, name, pipeline_stage, created_at) SELECT $1 || '-' || n, $1, 'B' || n, 'Person ' || n, 'new_lead', now() AT TIME ZONE 'UTC' - (n || ' hours')::interval FROM generate_series(1, 120) n`, [u.ws]);
+  let b = await board();
+  assert.deepEqual([at(b, 'new_lead').count, at(b, 'new_lead').leads.length, at(b, 'new_lead').leads[0].name, b.summary.longestWaitDays], [120, 100, 'Person 120', 5]);
+  assert.equal(at(await board('?all=1'), 'new_lead').leads.length, 120);
+  b = await board('?search=person%201');
+  assert.ok(at(b, 'new_lead').leads.some((l: any) => l.name === 'Person 1') && at(b, 'new_lead').count === 120);
+
+  const id = `${u.ws}-120`;
+  assert.equal((await api('PATCH', `/api/customer/leads/${id}`, { pipelineStage: 'negotiation' })).status, 200);
+  b = await board();
+  assert.deepEqual(at(b, 'negotiation').leads.map((l: any) => [l.id, l.daysInStage, l.hasSale]), [[id, 0, false]]);
+  assert.equal((await api('POST', `/api/customer/leads/${id}/convert-to-revenue`, { revenueUsd: 250 })).status, 200);
+  assert.deepEqual(at(await board(), 'won').leads.map((l: any) => [l.id, l.hasSale]), [[id, true]]);
+  // Moving back and winning again keeps the one sale.
+  await api('PATCH', `/api/customer/leads/${id}`, { pipelineStage: 'proposal' });
+  await api('PATCH', `/api/customer/leads/${id}`, { pipelineStage: 'won' });
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM business_transactions WHERE workspace_id = $1', [u.ws])).rows[0].n, 1);
+});

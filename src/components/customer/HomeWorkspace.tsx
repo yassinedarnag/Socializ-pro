@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, Check, RefreshCw } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
+import { STAGE_LABELS, type LeadStage } from '../../utils/leadBoard.ts';
 import { SECTION_PERMISSION, type TodayTask } from '../../utils/todayTasks.ts';
 import { Donut3d, Ring3d, TrendScreen } from './Charts3d.tsx';
 import { GuidedStart, type GuideKit } from './GuidedStart.tsx';
@@ -37,7 +38,6 @@ const METRIC_ICON: Record<string, Icon3dName> = { revenue: 'roi', new_customers:
 const KIND: Record<TodayTask['kind'], string> = { now: 'Waiting for you', chosen: 'You planned this', idea: 'Idea' };
 const GOAL_TEXT = { no_data: 'Nothing recorded yet', reached: 'Goal reached', on_track: 'On track', behind: 'Behind', missed: 'Missed', too_early: 'Too early to say' };
 const POST_STATUS: Record<string, string> = { draft: 'Draft', pending_review: 'Waiting for approval', scheduled: 'Approved', publishing: 'Publishing' };
-const STAGE: Record<string, string> = { new_lead: 'New', contacted: 'Contacted', qualified: 'Qualified', proposal: 'Offer sent', negotiation: 'Negotiating' };
 const HEALTH = { problem: ['Problem', '#e0454f'], watch: ['Watch', '#dd9a1c'], good: ['Good', '#1fa877'], unknown: ['Not enough data', '#8496a6'] } as const;
 const HEALTH_ORDER = ['problem', 'watch', 'good', 'unknown'];
 const METRIC_PAGE: Record<string, CustomerTab> = { revenue: 'review', new_customers: 'journey', new_leads: 'leads' };
@@ -309,7 +309,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
             <ul className="my-auto grid grid-cols-1 gap-3 sm:grid-cols-5 sm:gap-5">
               {home.pipeline.map((s) => (
                 <li key={s.stage} className="space-y-1.5">
-                  <div className="flex justify-between gap-2 text-sm"><span>{STAGE[s.stage] ?? s.stage}</span><span className="font-semibold tabular-nums">{s.leads}</span></div>
+                  <div className="flex justify-between gap-2 text-sm"><span>{STAGE_LABELS[s.stage as LeadStage]}</span><span className="font-semibold tabular-nums">{s.leads}</span></div>
                   <div className="groove">{s.leads > 0 && <div className="tube bg-[#3987e5]" style={{ width: `${(s.leads / openLeads) * 100}%` }} />}</div>
                 </li>
               ))}
