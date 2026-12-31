@@ -83,7 +83,7 @@ interface CustomerMenuProps {
   onSelect: (tab: CustomerTab) => void;
 }
 
-const rowCls = 'w-full flex items-center gap-2.5 px-3 rounded-lg text-left text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
+const rowCls = 'w-full flex items-center gap-2.5 rounded-lg text-left text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
 const idleCls = 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70';
 
 export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuProps) {
@@ -101,7 +101,7 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
     </span>
   );
   const item = ({ id, label, icon: Icon }: Item, nested = true) => (
-    <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-6' : 'py-2.5'} ${tab === id ? 'bg-orange-500 text-white' : idleCls}`}>
+    <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-5 pr-1' : 'py-2.5 px-3'} ${tab === id ? 'bg-orange-500 text-white' : idleCls}`}>
       <Icon className="h-4 w-4 shrink-0" />
       <span className="truncate">{label}</span>
       {id === 'leads' && tab !== 'leads' && badge}
@@ -116,7 +116,7 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
         const later = g.items.filter((i) => NEEDS_DATA.includes(i.id) && !ready[i.id] && i.id !== tab);
         return (
           <div key={g.id}>
-            <button type="button" aria-expanded={expanded} aria-controls={`menu-${g.id}`} onClick={() => setOpen(expanded ? null : g.id)} className={`${rowCls} py-2.5 ${idleCls} ${groupOf(tab) === g.id ? '!text-slate-900 dark:!text-white' : ''}`}>
+            <button type="button" aria-expanded={expanded} aria-controls={`menu-${g.id}`} onClick={() => setOpen(expanded ? null : g.id)} className={`${rowCls} px-3 py-2.5 ${idleCls} ${groupOf(tab) === g.id ? '!text-slate-900 dark:!text-white' : ''}`}>
               <g.icon className="h-4 w-4 shrink-0" />
               <span className="truncate">{g.label}</span>
               {g.id === 'customers' && !expanded && badge}
@@ -127,7 +127,7 @@ export function CustomerMenu({ tab, ready, newLeads, onSelect }: CustomerMenuPro
                 {g.items.filter((i) => !later.includes(i)).map((i) => item(i))}
                 {later.length > 0 && (
                   <>
-                    <button type="button" aria-expanded={showLater === g.id} onClick={() => setShowLater(showLater === g.id ? null : g.id)} className={`${rowCls} py-1.5 pl-6 !text-xs ${idleCls}`}>
+                    <button type="button" aria-expanded={showLater === g.id} onClick={() => setShowLater(showLater === g.id ? null : g.id)} className={`${rowCls} py-1.5 pl-5 pr-1 !text-xs ${idleCls}`}>
                       {showLater === g.id ? 'Show less' : `${later.length} more, once you have more data`}
                     </button>
                     {showLater === g.id && later.map((i) => item(i))}
