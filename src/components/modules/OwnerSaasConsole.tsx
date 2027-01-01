@@ -16,10 +16,22 @@ import {
 } from 'lucide-react';
 import { LegalPagesPanel } from './LegalPagesPanel.tsx';
 import { LaunchCheck } from './LaunchCheck.tsx';
+import type { IncomeKind } from '../../utils/ownerIncome.ts';
 import type { ModuleProps } from './shared.tsx';
 import { computePlanMarginGuidance } from '../../utils/marketingGrowthKit.ts';
 
 type ConsoleTab = 'tenants' | 'plans' | 'legal' | 'system';
+
+const INCOME_LABEL: Record<IncomeKind, string> = {
+  stripe: 'Pays by card',
+  test: 'Test payment, no money',
+  failed: 'Payment failed',
+  custom: 'You bill them yourself',
+  free: 'Free, switched on by you',
+  trial: 'On trial',
+  trial_ended: 'Trial ended',
+  none: 'No plan',
+};
 
 const fmtMoney = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(
@@ -130,6 +142,20 @@ export function OwnerSaasConsole({
       await loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not update subscription.', 'error');
+    }
+  };
+
+  const handleEndPlan = async (t: { workspaceId: string; name: string }) => {
+    if (!window.confirm(`End the paid plan of ${t.name} now? Stripe stops charging at once. There is no automatic refund, and they can no longer create or publish.`)) return;
+    setBusy(true);
+    try {
+      await apiCall(`/api/owner/tenants/${t.workspaceId}/end-plan`, { method: 'POST', body: '{}' });
+      notify('The plan has ended. Stripe stops charging.', 'success');
+      await loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'The plan could not be ended.', 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -266,36 +292,21 @@ export function OwnerSaasConsole({
         <div className="space-y-5">
           {summary && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className={cardCls}>
-                <div className="text-xs text-slate-500">Monthly recurring revenue</div>
-                <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{fmtMoney(summary.totalMrrUsd)}</div>
-                <div className="mt-1 text-xs text-slate-500">ARR {fmtMoney(summary.projectedArrUsd)}</div>
-              </div>
-              <div className={cardCls}>
-                <div className="text-xs text-slate-500">Gross margin after AI</div>
-                <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                  {fmtMoney(summary.totalGrossMarginUsd)}
+              {[
+                { label: 'Income per month', value: fmtMoney(summary.totalMrrUsd), note: summary.outsideStripeUsd > 0 ? `${fmtMoney(summary.outsideStripeUsd)} of it you bill yourself, outside Stripe` : 'Confirmed by Stripe' },
+                { label: 'Left after AI cost', value: fmtMoney(summary.totalGrossMarginUsd), note: `AI cost this month: ${fmtMoney(summary.totalAiCostUsd)}` },
+                { label: 'Failed payments', value: String(summary.failedPayments), note: summary.failedPayments ? `${fmtMoney(summary.atRiskUsd)} a month is not counted as income` : 'None' },
+                { label: 'Customers', value: String(summary.totalTenants), note: `${summary.payingTenants} paying · ${summary.trialingTenants} on trial · ${summary.endedTrials} trial ended · ${summary.freeAccess} free` },
+              ].map((c) => (
+                <div key={c.label} className={cardCls}>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">{c.label}</div>
+                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{c.value}</div>
+                  <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{c.note}</div>
                 </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {summary.portfolioMarginPct !== null ? `${summary.portfolioMarginPct}% margin` : 'No paid MRR yet'}
-                </div>
-              </div>
-              <div className={cardCls}>
-                <div className="text-xs text-slate-500">AI cost this month</div>
-                <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{fmtMoney(summary.totalAiCostUsd)}</div>
-                <div className="mt-1 text-xs text-slate-500">Across {summary.totalTenants} workspace(s)</div>
-              </div>
-              <div className={cardCls}>
-                <div className="text-xs text-slate-500">Paying / Trialing</div>
-                <div className="mt-1 font-mono text-2xl font-bold tabular-nums">
-                  {summary.payingTenants} / {summary.trialingTenants}
-                </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  ARPU {summary.arpuUsd !== null ? fmtMoney(summary.arpuUsd) : '—'}
-                </div>
-              </div>
+              ))}
             </div>
           )}
+          {summary?.testPlans > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">{summary.testPlans === 1 ? '1 plan was' : `${summary.testPlans} plans were`} bought in Stripe’s test mode. Nobody pays for {summary.testPlans === 1 ? 'it' : 'them'}, so it is not counted as income.</p>}
 
           <form onSubmit={handleCreateTenant} className={`${cardCls} grid grid-cols-1 sm:grid-cols-4 gap-3 items-end`}>
             <div>
@@ -328,10 +339,10 @@ export function OwnerSaasConsole({
                   <th className="py-3 px-4 font-medium">Plan</th>
                   <th className="py-3 px-4 font-medium">Status</th>
                   <th className="py-3 px-4 font-medium text-right">Posts</th>
-                  <th className="py-3 px-4 font-medium text-right">MRR</th>
+                  <th className="py-3 px-4 font-medium text-right">Income / month</th>
                   <th className="py-3 px-4 font-medium text-right">AI Cost</th>
-                  <th className="py-3 px-4 font-medium text-right">Margin</th>
-                  <th className="py-3 px-4 font-medium text-right">Preview</th>
+                  <th className="py-3 px-4 font-medium text-right">Left over</th>
+                  <th className="py-3 px-4 font-medium text-right">Look inside</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -342,7 +353,7 @@ export function OwnerSaasConsole({
                       <div className="text-xs text-slate-500">{t.industry} · {t.type === 'internal_company' ? 'HQ' : 'Customer'}</div>
                     </td>
                     <td className="py-3 px-4">
-                      <select
+                      {t.subscription.managedByStripe ? (<span className="text-xs">{t.subscription.planName}</span>) : (<select
                         value={t.subscription.planId}
                         onChange={(e) => void handleUpdateSubscription(t.workspaceId, { planId: e.target.value })}
                         className="rounded-md border border-slate-200 dark:border-slate-700 bg-transparent px-2 py-1 text-xs"
@@ -352,10 +363,15 @@ export function OwnerSaasConsole({
                             {p.name} (${p.monthlyPriceUsd}/mo)
                           </option>
                         ))}
-                      </select>
+                      </select>)}
                     </td>
                     <td className="py-3 px-4">
-                      <select
+                      {t.subscription.managedByStripe ? (
+                        <div className="space-y-1 text-xs">
+                          <div>{INCOME_LABEL[t.subscription.income.kind as IncomeKind]}{t.subscription.cancelsOn ? `, ends ${new Date(t.subscription.cancelsOn).toLocaleDateString()}` : ''}</div>
+                          <button type="button" disabled={busy} onClick={() => void handleEndPlan(t)} className="min-h-8 cursor-pointer font-semibold text-rose-700 underline underline-offset-2 disabled:opacity-50 dark:text-rose-300">End the plan</button>
+                        </div>
+                      ) : (<select
                         value={t.subscription.status}
                         onChange={(e) => void handleUpdateSubscription(t.workspaceId, { status: e.target.value })}
                         className="rounded-md border border-slate-200 dark:border-slate-700 bg-transparent px-2 py-1 text-xs capitalize"
@@ -364,7 +380,8 @@ export function OwnerSaasConsole({
                         <option value="active">active</option>
                         <option value="past_due">past_due</option>
                         <option value="cancelled">cancelled</option>
-                      </select>
+                      </select>)}
+                      {!t.subscription.managedByStripe && t.type !== 'internal_company' && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{INCOME_LABEL[t.subscription.income.kind as IncomeKind]}</div>}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs tabular-nums">
                       {t.usage.postsCreated}/{t.usage.postsLimit}
@@ -385,7 +402,7 @@ export function OwnerSaasConsole({
                           onClick={() => onOpenCustomerPreview(t.workspaceId)}
                           className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
                         >
-                          Open Studio
+                          Open
                         </button>
                       )}
                     </td>

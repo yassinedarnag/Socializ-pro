@@ -280,6 +280,58 @@ test('an owner can still be created after customers sign up, but only with the t
   const { rows: cons } = await pool.query(`SELECT status FROM contracts WHERE id LIKE $1 ORDER BY id`, [`${seeded[0].entity_id}%`]);
   assert.deepEqual(cons.map((c) => c.status), ['active', 'awaiting_approval']);
 
+  // The plan table: what Stripe runs is ended at Stripe, never just renamed here. By hand is not income.
+  const c = earlyAccount;
+  const tenant = async () => (await call('GET', '/api/owner/saas-overview', { token })).body.tenants.find((t: any) => t.workspaceId === c.ws);
+  const change = (body: object) => call('PATCH', `/api/owner/tenants/${c.ws}/subscription`, { token, body });
+  const end = (as = token) => call('POST', `/api/owner/tenants/${c.ws}/end-plan`, { token: as, body: {} });
+  const was = (await pool.query('SELECT * FROM workspace_subscriptions WHERE workspace_id = $1', [c.ws])).rows[0];
+  assert.equal((await change({ status: 'active' })).status, 200);
+  assert.deepEqual([(await tenant()).subscription.income.kind, (await tenant()).economics.effectiveMrrUsd], ['free', 0]);
+  assert.equal((await change({ planId: 'nope' })).status, 400);
+  assert.equal((await end()).status, 409);
+  const ownedSub: any = { id: 'sub_owner', status: 'active', livemode: true, customer: 'cus_o', metadata: { workspaceId: c.ws, planId: was.plan_id, billingCycle: 'annual' }, items: { data: [{ id: 'si', current_period_start: 1_798_761_600, current_period_end: 1_830_297_600, price: { product: 'p', unit_amount: 24_000, recurring: { interval: 'year' } } }] } };
+  stripeSubs.set('sub_owner', ownedSub);
+  await stripeEvent('customer.subscription.created', { id: 'sub_owner' });
+  assert.deepEqual([(await tenant()).subscription.income, (await tenant()).subscription.managedByStripe], [{ kind: 'stripe', monthlyUsd: 20, atRiskUsd: 0 }, true]);
+  for (const body of [{ status: 'cancelled' }, { planId: was.plan_id }]) assert.equal((await change(body)).status, 409);
+  ownedSub.status = 'past_due';
+  await stripeEvent('customer.subscription.updated', { id: 'sub_owner' });
+  assert.deepEqual((await tenant()).subscription.income, { kind: 'failed', monthlyUsd: 0, atRiskUsd: 20 });
+  assert.equal((await end(c.token)).status, 403);
+  stripeDown = true;
+  assert.equal((await end()).status, 502);
+  stripeDown = false;
+  assert.equal((await tenant()).subscription.status, 'past_due', 'still running at Stripe, so still shown');
+  assert.equal((await end()).status, 200);
+  assert.deepEqual([ownedSub.status, (await tenant()).subscription.status], ['canceled', 'cancelled']);
+  // Free access after that is not income, and a late report about the old plan changes nothing.
+  assert.equal((await change({ status: 'active' })).status, 200);
+  await stripeEvent('customer.subscription.deleted', { id: 'sub_owner' });
+  assert.deepEqual([(await tenant()).subscription.status, (await tenant()).subscription.income.kind], ['active', 'free']);
+  await pool.query('UPDATE workspace_subscriptions SET status = $2, plan_id = $3, current_period_end = $4, current_period_start = $5, stripe_customer_id = NULL, billing_cycle = $6, ai_cost_budget_usd = $7 WHERE workspace_id = $1', [c.ws, was.status, was.plan_id, was.current_period_end, was.current_period_start, was.billing_cycle, was.ai_cost_budget_usd]);
+
+  // Looking into a customer's business: yes, and it leaves a trace. Changing something: no.
+  for (const path of ['overview', 'home', 'leads', 'email', 'usage']) assert.notEqual((await call('GET', `/api/customer/${path}?workspaceId=${c.ws}`, { token })).status, 403, path);
+  assert.equal((await call('GET', `/api/customer/overview?workspaceId=${c.ws}`, { token })).body.role, 'viewer');
+  assert.equal((await call('POST', '/api/customer/leads', { token, body: { workspaceId: c.ws, name: 'X' } })).status, 403);
+  assert.equal((await call('GET', `/api/customer/overview?workspaceId=${ws}`, { token: c.token })).status, 403);
+  const { activity } = (await call('GET', `/api/customer/activity?workspaceId=${c.ws}`, { token: c.token })).body;
+  assert.equal(activity.filter((a: any) => a.actorName === 'Platform support').length, 1, 'the customer can see it, once');
+
+  // The invented records can go. What the owner made their own stays.
+  await pool.query(`DELETE FROM contracts WHERE workspace_id = $1 AND id LIKE '%-copy'`, [ws]); // made above
+  const client = async (name: string) => (await pool.query('SELECT id FROM clients WHERE workspace_id = $1 AND name = $2', [ws, name])).rows[0]?.id;
+  await pool.query(`UPDATE clients SET name = 'My real client' WHERE id = $1`, [await client('Digital Morocco Labs')]);
+  await pool.query(`INSERT INTO invoices (id, workspace_id, number, client_id, counterparty, type, category, amount_usd, status, due_date) VALUES ($1, $2, 'MINE-1', $3, 'x', 'receivable', 'x', 5, 'draft', '2027-02-01')`, [`inv-${run}`, ws, await client('Luxury Hotels Group')]);
+  assert.equal((await call('GET', '/api/owner/examples', { token: c.token })).status, 403);
+  const before = (await call('GET', '/api/owner/examples', { token })).body.count;
+  const gone = (await call('POST', '/api/owner/examples/remove', { token, body: {} })).body;
+  assert.ok(gone.removed > 25 && gone.kept === before - gone.removed && gone.count === gone.kept, JSON.stringify({ before, gone }));
+  assert.ok((await client('My real client')) && (await client('Luxury Hotels Group')) && !(await client('Atlas Property Ventures')));
+  assert.deepEqual((await pool.query('SELECT number FROM invoices WHERE workspace_id = $1', [ws])).rows, [{ number: 'MINE-1' }]);
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM campaigns WHERE workspace_id = $1 AND name LIKE $2`, [ws, `%-${run}`])).rows[0].n, 2);
+
   // Labs are off for the owner too.
   for (const path of ['/api/media/podcast', '/api/media/generate-3d', '/api/agents/council-debate', '/api/training-jobs', '/api/resources/human-staff']) {
     assert.equal((await call('POST', path, { token, body: { workspaceId: ws } })).status, 404, path);
@@ -1017,6 +1069,8 @@ test('delete my account: ends the plan, removes everything they own, and only th
   stripeDown = false;
   assert.deepEqual([await exists(), stripeSubs.get('sub_bye').status], [1, 'active'], 'nothing is deleted while the plan could still cost money');
 
+  // Our own status may be wrong. Only Stripe knows if money is still taken.
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'cancelled' WHERE workspace_id = $1`, [u.ws]);
   assert.equal((await bye(u.token, sure)).status, 200);
   assert.equal(stripeSubs.get('sub_bye').status, 'canceled');
   const { rows: tables } = await pool.query(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'workspace_id' AND table_name <> 'account_deletions'`);

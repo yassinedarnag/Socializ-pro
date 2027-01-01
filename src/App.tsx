@@ -42,6 +42,7 @@ import { ResetPasswordPage } from './components/PasswordPages.tsx';
 import { InvitePage } from './components/customer/InvitePage.tsx';
 import { ReturnPage } from './components/customer/ReturnPage.tsx';
 import { PublicLeadFormPage } from './components/customer/PublicLeadFormPage.tsx';
+import { ExampleNotice } from './components/modules/ExampleNotice.tsx';
 import { OwnerSaasConsole } from './components/modules/OwnerSaasConsole.tsx';
 import type { ImportEntityType } from './utils/importExport.ts';
 
@@ -507,7 +508,10 @@ export default function App() {
           onClose={() => setRagHubOpen(false)}
         />
       ) : (
-        renderModule()
+        <>
+          <ExampleNotice apiCall={apiCall} notify={notify} onRemoved={() => void loadBootstrap()} />
+          {renderModule()}
+        </>
       )}
 
       {searchOpen && (

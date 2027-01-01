@@ -37,6 +37,7 @@ import {
   scanWebsiteForBrandKit,
 } from '../services/saasPlatformService.ts';
 import { legalLaunchItem } from './legalRoutes.ts';
+import { countExamples, removeExamples } from '../services/exampleData.ts';
 import { launchItems, runLiveChecks } from '../services/launchCheck.ts';
 import { requirePicture } from '../services/creativeService.ts';
 import { NETWORKS, rulesOf } from '../utils/postPreview.ts';
@@ -68,9 +69,11 @@ import { getSeats } from '../services/teamService.ts';
 import { requirePaidWs, requireWs, sendError, type RouteHelpers } from './workspaceGuards.ts';
 import { publishPost } from '../services/postPublisher.ts';
 import {
+  cancelStripeSubscription,
   createBillingPortalUrl,
   handleStripeEvent,
   startPlanPurchase,
+  syncStripeSubscription,
   verifyStripeSignature,
 } from '../services/stripeBilling.ts';
 
@@ -431,8 +434,19 @@ export function registerSaasRoutes(
       const b = (req.body ?? {}) as Record<string, unknown>;
       const sub = await ensureWorkspaceSubscription(workspaceId);
       const patch: Record<string, unknown> = { updatedAt: new Date() };
+      if (b.planId !== undefined || b.status !== undefined || b.billingCycle !== undefined || b.customMonthlyFeeUsd !== undefined) {
+        if (sub.stripeSubscriptionId && sub.status !== 'cancelled') {
+          throw Object.assign(new Error('Stripe runs this plan. A change here would not change what the customer pays. They change it themselves, or you end the plan.'), { statusCode: 409 });
+        }
+        // The old plan is over at Stripe. What is set here from now on has nothing to do with it.
+        Object.assign(patch, { stripeSubscriptionId: null, stripeMonthlyUsd: null, stripeLive: null, cancelsOn: null });
+      }
 
-      if (b.planId !== undefined) patch.planId = assertNonEmptyString(b.planId, 'planId', { maxLen: 60 });
+      if (b.planId !== undefined) {
+        patch.planId = assertNonEmptyString(b.planId, 'planId', { maxLen: 60 });
+        const [plan] = await db.select({ id: saasPlans.id }).from(saasPlans).where(eq(saasPlans.id, String(patch.planId))).limit(1);
+        if (!plan) throw Object.assign(new Error('This plan does not exist.'), { statusCode: 400 });
+      }
       if (b.status !== undefined) patch.status = assertEnumValue(b.status, 'status', ['trialing', 'active', 'past_due', 'cancelled']);
       if (b.billingCycle !== undefined) patch.billingCycle = assertEnumValue(b.billingCycle, 'billingCycle', ['monthly', 'annual']);
       if (b.customMonthlyFeeUsd !== undefined) {
@@ -447,8 +461,10 @@ export function registerSaasRoutes(
       const [updated] = await db
         .update(workspaceSubscriptions)
         .set(patch)
-        .where(eq(workspaceSubscriptions.id, sub.id))
+        // Not if the customer paid in the meantime.
+        .where(and(eq(workspaceSubscriptions.id, sub.id), sub.stripeSubscriptionId ? eq(workspaceSubscriptions.stripeSubscriptionId, sub.stripeSubscriptionId) : isNull(workspaceSubscriptions.stripeSubscriptionId), eq(workspaceSubscriptions.status, sub.status)))
         .returning();
+      if (!updated) throw Object.assign(new Error('This plan changed just now. Refresh and try again.'), { statusCode: 409 });
 
       await helpers.writeAudit(workspaceId, req, 'saas.subscription_updated', 'workspace_subscription', sub.id, `Updated subscription (${updated.status}, ${updated.billingCycle}).`);
       return res.json({ subscription: updated });
@@ -457,6 +473,34 @@ export function registerSaasRoutes(
       return res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to update subscription.' });
     }
   });
+
+  /** Ends a paid plan at Stripe first. Our own copy follows from what Stripe then says. */
+  app.post('/api/owner/tenants/:workspaceId/end-plan', async (req: AuthReq, res: Response) => {
+    if (!requireOwner(req, res)) return;
+    try {
+      const workspaceId = String(req.params.workspaceId || '');
+      const [sub] = await db.select().from(workspaceSubscriptions).where(eq(workspaceSubscriptions.workspaceId, workspaceId)).limit(1);
+      if (!sub?.stripeSubscriptionId || sub.status === 'cancelled') throw new HttpError(409, 'There is no running plan at Stripe.');
+      await cancelStripeSubscription(sub.stripeSubscriptionId);
+      await syncStripeSubscription(sub.stripeSubscriptionId);
+      await helpers.writeAudit(workspaceId, req, 'saas.plan_ended', 'workspace_subscription', sub.id, 'The platform owner ended the paid plan at Stripe.');
+      return res.json({ ok: true });
+    } catch (err) {
+      return sendError(res, err, 'The plan could not be ended.');
+    }
+  });
+
+  const examples = (fn: (wsId: string) => Promise<object>) => async (req: AuthReq, res: Response) => {
+    if (!requireOwner(req, res)) return;
+    try {
+      const [hq] = await db.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.ownerUid, req.user!.uid), eq(workspaces.type, 'internal_company'))).limit(1);
+      return res.json(hq ? { ...(await fn(hq.id)), count: await countExamples(hq.id) } : { count: 0 });
+    } catch (err) {
+      return sendError(res, err, 'The examples could not be read or removed.');
+    }
+  };
+  app.get('/api/owner/examples', examples(async () => ({})));
+  app.post('/api/owner/examples/remove', examples(removeExamples));
 
   // =========================================================
   // CUSTOMER GROWTH STUDIO ROUTES (workspace-isolated)

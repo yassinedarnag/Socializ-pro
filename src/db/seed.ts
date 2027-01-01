@@ -44,6 +44,7 @@ import {
 import { isPlatformStaffRole } from '../config/features.ts';
 import { chunkDocumentText } from '../utils/ragEngine.ts';
 
+export const seedId = id;
 function id(prefix: string, wsId: string, key: string) {
   const short = crypto.createHash('sha1').update(`${wsId}:${key}`).digest('hex').slice(0, 10);
   return `${prefix}-${short}`;
@@ -515,6 +516,7 @@ export async function seedWorkspaceIfNeeded(
     .onConflictDoNothing();
 
   // Seed initial live operational dataset only for the primary internal company workspace
+  // These records are invented. services/exampleData.ts lists them, so the owner can remove them.
   if (type === 'internal_company') {
     const c1 = id('cli', wsId, 'lhg');
     const c2 = id('cli', wsId, 'dm');

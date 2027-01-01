@@ -18,11 +18,12 @@ export type BillingCycle = 'monthly' | 'annual';
 interface StripeSubscription {
   id: string;
   status: string;
+  livemode?: boolean;
   customer: string;
   cancel_at?: number | null;
   cancel_at_period_end?: boolean;
   metadata: Record<string, string>;
-  items: { data: Array<{ id: string; current_period_start: number; current_period_end: number; price: { product: string } }> };
+  items: { data: Array<{ id: string; current_period_start: number; current_period_end: number; price: { product: string; unit_amount?: number | null; recurring?: { interval: string } | null } }> };
 }
 
 export function isStripeConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -45,7 +46,7 @@ async function stripeRequest<T>(method: 'GET' | 'POST' | 'DELETE', path: string,
     // Card errors are written for the cardholder. Anything else may describe our configuration.
     if (body.error?.type === 'card_error') throw new HttpError(402, body.error.message || 'Your card was declined.');
     console.error('Stripe request failed', { path, status: res.status, message: body.error?.message });
-    throw new HttpError(502, 'The payment provider could not complete this request. Please try again.');
+    throw Object.assign(new HttpError(502, 'The payment provider could not complete this request. Please try again.'), { stripeStatus: res.status });
   }
   return body;
 }
@@ -138,7 +139,7 @@ export async function createBillingPortalUrl(subscription: Subscription): Promis
 
 /** Ends a subscription at once. Stripe takes no further payments for it. Safe to repeat. */
 export async function cancelStripeSubscription(id: string): Promise<void> {
-  if (!isStripeConfigured()) throw new HttpError(503, 'Your paid plan could not be ended, so nothing was deleted. Please contact support.');
+  if (!isStripeConfigured()) throw new HttpError(503, 'The paid plan could not be ended, because card payments are not set up on this server. Please contact support.');
   const path = `/subscriptions/${encodeURIComponent(id)}`;
   const current = await stripeRequest<StripeSubscription>('GET', path);
   if (current.status === 'canceled' || current.status === 'incomplete_expired') return;
@@ -176,7 +177,7 @@ export async function syncStripeSubscription(stripeSubscriptionId: string): Prom
   }
   if (!local || !plan) return false;
   // An old subscription ending must not switch off the one that replaced it.
-  if (local.stripeSubscriptionId && local.stripeSubscriptionId !== remote.id && status !== 'active') return false;
+  if (local.stripeSubscriptionId !== remote.id && (status === 'cancelled' || (local.stripeSubscriptionId && status !== 'active'))) return false;
 
   const item = remote.items.data[0];
   // Stripe reports a planned cancellation in either of these, depending on how it was made.
@@ -190,6 +191,8 @@ export async function syncStripeSubscription(stripeSubscriptionId: string): Prom
       aiCostBudgetUsd: Math.max(5, Math.round(plan.monthlyPriceUsd * 0.25)),
       stripeCustomerId: remote.customer,
       stripeSubscriptionId: remote.id,
+      stripeMonthlyUsd: typeof item?.price.unit_amount === 'number' ? item.price.unit_amount / 100 / (item.price.recurring?.interval === 'year' ? 12 : 1) : null,
+      stripeLive: remote.livemode === true,
       cancelsOn: cancelAt ? new Date(cancelAt * 1000) : null,
       ...(item
         ? {

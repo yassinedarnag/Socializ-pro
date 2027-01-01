@@ -1,5 +1,10 @@
+import crypto from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import type { Response } from 'express';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../config/customerRoles.ts';
+import { isPlatformStaffRole } from '../config/features.ts';
+import { db } from '../db/index.ts';
+import { auditLogs, workspaces } from '../db/schema.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { ensureWorkspaceSubscription } from '../services/saasPlatformService.ts';
 import { getWorkspaceRole } from '../services/teamService.ts';
@@ -9,13 +14,36 @@ export interface RouteHelpers {
   writeAudit: (workspaceId: string, req: AuthRequest, action: string, entityType: string, entityId: string, details: string) => Promise<void>;
 }
 
+const lastNoted = new Map<string, number>();
+
+/**
+ * The owner of the platform may look into a customer's business to help, but not change anything there.
+ * The visit is written into the history of that business, at most once an hour.
+ */
+async function supportRole(req: AuthRequest, workspaceId: string): Promise<CustomerRole | null> {
+  if (req.method !== 'GET' || !isPlatformStaffRole(req.user?.role)) return null;
+  const [ws] = await db.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.id, workspaceId), eq(workspaces.type, 'customer_workspace'))).limit(1);
+  if (!ws) return null;
+  const key = `${req.user!.uid}:${workspaceId}`;
+  if (Date.now() - (lastNoted.get(key) ?? 0) > 3_600_000) {
+    lastNoted.set(key, Date.now()); // before the write: one page sends many requests at once
+    try {
+      await db.insert(auditLogs).values({ id: `aud-${crypto.randomUUID().slice(0, 18)}`, workspaceId, actorUid: req.user!.uid, actorName: 'Platform support', action: 'customer.support_viewed', entityType: 'workspace', entityId: workspaceId, details: 'Looked at this business to help. Nothing can be changed this way.' });
+    } catch (err) {
+      lastNoted.delete(key);
+      throw err;
+    }
+  }
+  return 'viewer';
+}
+
 /** Checks that the caller belongs to the workspace and that their role allows this. Sends the error itself. */
 export async function requireWs(req: AuthRequest, res: Response, workspaceId: string, permission: CustomerPermission): Promise<CustomerRole | null> {
   if (!workspaceId) {
     res.status(400).json({ error: 'workspaceId is required.' });
     return null;
   }
-  const role = req.user?.uid ? await getWorkspaceRole(workspaceId, req.user.uid) : null;
+  const role = req.user?.uid ? ((await getWorkspaceRole(workspaceId, req.user.uid)) ?? (await supportRole(req, workspaceId))) : null;
   if (!role) {
     res.status(403).json({ error: 'You do not have access to this workspace.', code: 'NO_WORKSPACE_ACCESS' });
     return null;

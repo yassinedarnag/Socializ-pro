@@ -20,7 +20,7 @@ export interface AccountSummary {
 
 const FRESH_SIGN_IN_MS = 5 * 60_000;
 const uidHash = (uid: string) => crypto.createHash('sha256').update(uid).digest('hex');
-/** A subscription that may still take money. */
+/** For the list before deleting. Whether Stripe still takes money is asked at Stripe, never read from our own status. */
 const isPaid = (s: { stripeSubscriptionId: string | null; status: string }) => Boolean(s.stripeSubscriptionId) && s.status !== 'cancelled';
 
 /** A Google token stays valid for up to an hour, so an open tab could otherwise bring a deleted account back. */
@@ -64,6 +64,22 @@ async function assertReallyThem(user: AccountUser, password: string): Promise<vo
   }
 }
 
+/** Ends each plan at Stripe. Throws if one may still take money. */
+export async function endPaidPlans(subs: Array<{ stripeSubscriptionId: string | null; status: string }>): Promise<Set<string>> {
+  const ended = new Set<string>();
+  for (const { stripeSubscriptionId: id, status } of subs) {
+    if (!id) continue;
+    try {
+      await cancelStripeSubscription(id);
+    } catch (err) {
+      // Stripe does not know it, for example a test plan from before live mode. Fine only if it had ended here too.
+      if (!(status === 'cancelled' && (err as { stripeStatus?: number }).stripeStatus === 404)) throw err;
+    }
+    ended.add(id);
+  }
+  return ended;
+}
+
 export async function deleteAccount(user: AccountUser, password: string): Promise<void> {
   await assertReallyThem(user, password);
   const owned = await ownedBy(user.uid);
@@ -72,18 +88,14 @@ export async function deleteAccount(user: AccountUser, password: string): Promis
 
   // Money first: if the plan cannot be stopped, nothing is deleted.
   const subs = ids.length ? await db.select().from(workspaceSubscriptions).where(inArray(workspaceSubscriptions.workspaceId, ids)) : [];
-  const ended = new Set<string>();
-  for (const sub of subs.filter(isPaid)) {
-    await cancelStripeSubscription(sub.stripeSubscriptionId!);
-    ended.add(sub.stripeSubscriptionId!);
-  }
+  const ended = await endPaidPlans(subs);
 
   const left = await db.transaction(async (tx) => {
     const [person] = await tx.select().from(users).where(eq(users.uid, user.uid)).limit(1).for('update');
     if (!person) throw new HttpError(410, 'This account was already deleted.');
     const now = await tx.select().from(workspaces).where(eq(workspaces.ownerUid, user.uid)).for('update');
     const plans = ids.length ? await tx.select().from(workspaceSubscriptions).where(inArray(workspaceSubscriptions.workspaceId, ids)).for('update') : [];
-    if (now.some((w) => !ids.includes(w.id)) || plans.some((s) => isPaid(s) && !ended.has(s.stripeSubscriptionId!))) {
+    if (now.some((w) => !ids.includes(w.id)) || plans.some((s) => s.stripeSubscriptionId && !ended.has(s.stripeSubscriptionId))) {
       throw new HttpError(409, 'Your plan or businesses changed just now. Please try again.');
     }
     const memberships = await tx

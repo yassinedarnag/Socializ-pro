@@ -18,6 +18,9 @@ can write the terms and the privacy policy. Publish the result in your dashboard
 
 IP addresses are used in memory to stop abuse and to choose a version during a page test. Your host may write its own logs.
 
+**Who can look at it:** the customer and their team. You, as owner of the platform, can open a customer's business to help.
+You can look, not change, and the visit is written into the history of that business ("Platform support", at most once an hour).
+
 ## Which companies receive data
 
 | Company | When | What |

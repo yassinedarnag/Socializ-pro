@@ -1,3 +1,5 @@
+import { workspaceSubscriptions } from './src/db/schema.ts';
+import { endPaidPlans } from './src/services/accountDeletion.ts';
 import { registerMyAccountRoutes } from './src/routes/myAccountRoutes.ts';
 import { registerOwnerLegalRoutes, registerPublicLegalRoutes } from './src/routes/legalRoutes.ts';
 import { GoogleGenAI } from '@google/genai';
@@ -3380,6 +3382,8 @@ Return ONLY raw JSON with no markdown fences.`,
         res.status(400).json({ error: 'The primary HQ internal company workspace cannot be deleted.' });
         return;
       }
+      // A plan must not go on charging for a business that is gone.
+      await endPaidPlans(await db.select().from(workspaceSubscriptions).where(eq(workspaceSubscriptions.workspaceId, wsId)));
       await db.delete(workspaces).where(and(eq(workspaces.id, wsId), eq(workspaces.ownerUid, req.user!.uid)));
       res.json({ ok: true });
     } catch (error) {

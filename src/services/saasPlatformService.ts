@@ -1,3 +1,4 @@
+import { incomeOf } from '../utils/ownerIncome.ts';
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
@@ -246,20 +247,16 @@ export async function getOwnerSaasOverview() {
     }
     const plan = planById.get(sub.planId) ?? allPlans[0];
     const usage = usageByWs.get(ws.id);
-    const effectiveFee =
-      sub.customMonthlyFeeUsd !== null && sub.customMonthlyFeeUsd !== undefined
-        ? Number(sub.customMonthlyFeeUsd)
-        : sub.billingCycle === 'annual'
-          ? Math.round((plan.annualPriceUsd / 12) * 100) / 100
-          : Number(plan.monthlyPriceUsd);
+    const isHq = ws.type === 'internal_company';
+    const income = isHq ? { kind: 'none' as const, monthlyUsd: 0, atRiskUsd: 0 } : incomeOf(sub, plan);
 
     unitInputs.push({
       workspaceId: ws.id,
       workspaceName: ws.name,
       planName: plan.name,
-      subscriptionStatus: sub.status,
+      subscriptionStatus: income.kind === 'trial_ended' ? 'trial_ended' : sub.status,
       billingCycle: sub.billingCycle,
-      monthlyFeeUsd: ws.type === 'internal_company' && sub.customMonthlyFeeUsd === null ? 0 : effectiveFee,
+      monthlyFeeUsd: income.monthlyUsd,
       aiCostUsd: usage?.aiCostUsd ?? 0,
       postsCreated: usage?.postsCreated ?? 0,
       aiCreditsUsed: usage?.aiCreditsUsed ?? 0,
@@ -279,7 +276,10 @@ export async function getOwnerSaasOverview() {
         planName: plan.name,
         status: sub.status,
         billingCycle: sub.billingCycle,
-        effectiveMonthlyFeeUsd: ws.type === 'internal_company' && sub.customMonthlyFeeUsd === null ? 0 : effectiveFee,
+        income,
+        // While Stripe runs the plan, only Stripe decides about it.
+        managedByStripe: Boolean(sub.stripeSubscriptionId) && sub.status !== 'cancelled',
+        cancelsOn: sub.cancelsOn?.toISOString() ?? null,
         aiCostBudgetUsd: sub.aiCostBudgetUsd,
         currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
         notes: sub.notes,
@@ -297,13 +297,21 @@ export async function getOwnerSaasOverview() {
   }
 
   const portfolio = computeSaasUnitEconomics(unitInputs);
+  const incomes = tenantRows.filter((t) => t.type !== 'internal_company').map((t) => t.subscription.income);
+  const sum = (list: number[]) => Math.round(list.reduce((a, b) => a + b, 0) * 100) / 100;
   const econByWs = new Map(portfolio.tenants.map((t) => [t.workspaceId, t]));
 
   return {
     periodYm,
     plans: allPlans,
     summary: {
-      totalTenants: portfolio.totalTenants,
+      totalTenants: incomes.length,
+      failedPayments: incomes.filter((i) => i.kind === 'failed').length,
+      atRiskUsd: sum(incomes.map((i) => i.atRiskUsd)),
+      outsideStripeUsd: sum(incomes.filter((i) => i.kind === 'custom').map((i) => i.monthlyUsd)),
+      testPlans: incomes.filter((i) => i.kind === 'test').length,
+      freeAccess: incomes.filter((i) => i.kind === 'free').length,
+      endedTrials: incomes.filter((i) => i.kind === 'trial_ended').length,
       payingTenants: portfolio.payingTenants,
       trialingTenants: portfolio.trialingTenants,
       totalMrrUsd: portfolio.totalMrrUsd,

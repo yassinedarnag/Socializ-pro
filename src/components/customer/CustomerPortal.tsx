@@ -811,6 +811,12 @@ export function CustomerPortal({
           })}
         </nav>
         <main className={`flex-1 px-4 py-4 pb-32 sm:px-8 sm:py-6 sm:pb-32 lg:pb-10 ${tab === 'today' ? 'max-w-[110rem]' : 'max-w-[90rem]'} w-full mx-auto space-y-6`}>
+          {onBackToOwner && overview && (
+            <p role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-amber-100 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950/60 dark:text-amber-100">
+              <span className="min-w-0 break-words">You are looking at <strong>{overview.workspace.name}</strong>. {role === 'viewer' ? 'You can look, but not change anything. The customer’s history shows that support was here.' : 'This business is yours, so changes are real.'}</span>
+              <button type="button" onClick={onBackToOwner} className="min-h-10 cursor-pointer font-semibold underline underline-offset-2">Back to my dashboard</button>
+            </p>
+          )}
           {loading && !overview ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[0, 1, 2, 3].map((k) => (

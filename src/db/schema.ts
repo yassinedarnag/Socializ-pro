@@ -1128,6 +1128,8 @@ export const workspaceSubscriptions = pgTable('workspace_subscriptions', {
   currentPeriodEnd: timestamp('current_period_end').notNull(),
   stripeCustomerId: text('stripe_customer_id'),
   stripeSubscriptionId: text('stripe_subscription_id'),
+  stripeMonthlyUsd: doublePrecision('stripe_monthly_usd'), // what Stripe charges, per month; null until it reports
+  stripeLive: boolean('stripe_live'), // false: Stripe test mode, no real money
   cancelsOn: timestamp('cancels_on'), // set when the customer cancelled but the paid time is not over
   notes: text('notes').notNull().default(''),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
