@@ -187,7 +187,7 @@ export interface TaskExecutionRecord {
   fullOutput: string;
   errorMessage: string | null;
   latencyMs: number;
-  estimatedCostUsd: number;
+  estimatedCostUsd: number | null;
   verificationHash: string;
   createdAt: string;
 }
@@ -634,6 +634,17 @@ export interface AuditLogRecord {
   createdAt: string;
 }
 
+/** Tools that need a service of their own on the server. False = not set up, so it cannot work. */
+export interface ServerTools {
+  speech: boolean;
+  transcribe: boolean;
+  image: boolean;
+  imageEdit: boolean;
+  video: boolean;
+  music: boolean;
+  ollama: boolean;
+}
+
 export interface BosBootstrapPayload {
   user: {
     uid: string;
@@ -642,6 +653,7 @@ export interface BosBootstrapPayload {
     role: string;
   };
   aiConfigured: boolean;
+  serverTools: ServerTools;
   workspaces: WorkspaceRecord[];
   activeWorkspaceId: string;
   departments: DepartmentRecord[];
@@ -818,6 +830,7 @@ export interface MediaAssetRecord {
   prompt: string;
   mimeType: string;
   contentUrl: string;
+  fileBytes?: number | null;
   extractedText: string;
   structuredJson: Record<string, unknown> | null;
   linkedEntityType: string | null;

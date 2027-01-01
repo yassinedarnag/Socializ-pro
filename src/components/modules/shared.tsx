@@ -1,5 +1,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
+import { authFetch } from '../../lib/firebase.ts';
+import { useDialog } from '../useDialog.ts';
 import type { BosBootstrapPayload, NavModuleId } from '../../types/bos.ts';
 import type { ImportEntityType } from '../../utils/importExport.ts';
 
@@ -62,7 +64,8 @@ export function StatusBadge({ status }: { status: string }) {
     s === 'succeeded' ||
     s === 'configured' ||
     s === 'resolved' ||
-    s === 'won'
+    s === 'won' ||
+    s === 'verified'
       ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
       : s === 'executing' ||
           s === 'in_progress' ||
@@ -76,7 +79,9 @@ export function StatusBadge({ status }: { status: string }) {
             s === 'pending' ||
             s === 'onboarding' ||
             s === 'negotiation' ||
-            s === 'changes_requested'
+            s === 'changes_requested' ||
+            s === 'warning' ||
+            s === 'partial'
           ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30'
           : s === 'error' ||
               s === 'failed' ||
@@ -127,10 +132,16 @@ export function ModalShell({
   children: React.ReactNode;
   maxWidth?: string;
 }) {
+  const box = useDialog(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
       <div
-        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-700 bg-white dark:bg-[#0c1322] shadow-2xl`}
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        className={`w-full ${maxWidth} max-h-[90dvh] overflow-y-auto rounded-2xl outline-none border border-slate-700 bg-white dark:bg-[#0c1322] shadow-2xl`}
       >
         <div className="sticky top-0 flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1322] z-10">
           <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">
@@ -139,6 +150,7 @@ export function ModalShell({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
           >
             <X className="h-4 w-4" />
@@ -156,3 +168,56 @@ export const btnPrimaryCls =
   'inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 disabled:opacity-50 text-white text-xs font-semibold px-3.5 py-2 shadow-md shadow-orange-500/20 cursor-pointer transition-all';
 export const btnSecondaryCls =
   'inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-[#111a2e] hover:border-orange-500/50 text-slate-800 dark:text-slate-200 text-xs font-medium px-3 py-2 cursor-pointer transition-colors';
+
+/** A date some days from today, as YYYY-MM-DD. */
+export function isoDay(daysFromToday: number): string {
+  return new Date(Date.now() + daysFromToday * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The quarter of today, such as 2027-Q1. */
+export function quarterName(date = new Date()): string {
+  return `${date.getUTCFullYear()}-Q${Math.floor(date.getUTCMonth() / 3) + 1}`;
+}
+
+/** Shown next to a tool whose service is missing on the server. Names the setting that switches it on. */
+export function NotSetUp({ ready, setting }: { ready: boolean | undefined; setting: string }) {
+  if (ready) return null;
+  return (
+    <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-200">
+      Not available yet. Set <code className="font-mono break-all">{setting}</code> on the server to switch it on.
+    </p>
+  );
+}
+
+/** Opens a stored picture, sound or video. Loaded on demand, because files can be large. */
+export function StoredFile({ id, workspaceId, title, mimeType, bytes }: { id: string; workspaceId: string; title: string; mimeType: string; bytes: number }) {
+  const [url, setUrl] = React.useState('');
+  const [state, setState] = React.useState<'closed' | 'loading' | 'failed'>('closed');
+  React.useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const open = async () => {
+    setState('loading');
+    try {
+      const res = await authFetch(`/api/media-assets/${id}/file?workspaceId=${encodeURIComponent(workspaceId)}`);
+      if (!res.ok) throw new Error();
+      setUrl(URL.createObjectURL(await res.blob()));
+      setState('closed');
+    } catch {
+      setState('failed');
+    }
+  };
+  if (!url) {
+    return (
+      <button type="button" onClick={() => void open()} disabled={state === 'loading'} className="text-[11px] text-sky-500 hover:underline cursor-pointer">
+        {state === 'loading' ? 'Opening…' : state === 'failed' ? 'Could not open the file. Try again' : `Open the file (${Math.max(1, Math.round(bytes / 1024)).toLocaleString('en-US')} KB)`}
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      {mimeType.startsWith('image/') && <img src={url} alt={title} className="rounded-lg max-h-40 object-contain" />}
+      {mimeType.startsWith('audio/') && <audio controls src={url} className="w-full h-9" />}
+      {mimeType.startsWith('video/') && <video controls src={url} className="w-full rounded-lg max-h-48" />}
+      <a href={url} download={title} className="text-[11px] text-emerald-500 hover:underline">Save to my device</a>
+    </div>
+  );
+}

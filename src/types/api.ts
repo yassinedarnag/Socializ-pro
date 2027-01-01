@@ -75,9 +75,10 @@ export interface TokenCostEstimate {
   model: string;
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
-  inputRatePerMillionUsd: number;
-  outputRatePerMillionUsd: number;
-  estimatedTotalCostUsd: number;
+  inputRatePerMillionUsd: number | null;
+  outputRatePerMillionUsd: number | null;
+  /** Null when the price of the model is not known. */
+  estimatedTotalCostUsd: number | null;
   isOpenSourceLocal: boolean;
 }
 

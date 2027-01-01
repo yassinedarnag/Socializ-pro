@@ -23,43 +23,22 @@ import {
   computeFinancialStatements,
   computeWorkforceTelemetry,
   formatCurrency,
+  isBooked,
 } from '../../utils/bosMetrics.ts';
 import { analyzeWorkspaceIntelligence } from '../../utils/intelligenceEngine.ts';
-import { buildCumulativeDailySeries, buildDailyCountSeries } from '../../utils/timeSeriesHelpers.ts';
+import { buildCumulativeDailySeries, buildDailyCountSeries, holdUntil, type TimestampPoint } from '../../utils/timeSeriesHelpers.ts';
+import { HistoryLine, LedgerChart, type LedgerPoint } from './OwnerCharts.tsx';
 import { AgentAvatar, AccentDot } from '../MultiverseBranding.tsx';
 import { Panel, StatusBadge, btnPrimaryCls, btnSecondaryCls, type ModuleProps } from './shared.tsx';
+import { copyText } from '../../utils/copyText.ts';
 
 type PeriodKey = 'today' | '7d' | '30d' | '90d' | '12m' | 'custom';
 
-function MiniSparkline({ points, stroke }: { points: number[]; stroke: string }) {
-  if (points.length < 2) {
-    return (
-      <div className="h-7 mt-2 flex items-center text-[10px] font-mono text-slate-400 dark:text-slate-500">
-        Insufficient history ({points.length} pt)
-      </div>
-    );
-  }
-  const min = Math.min(...points);
-  const max = Math.max(...points);
-  const range = Math.max(max - min, 1);
-  const path = points
-    .map((p, idx) => {
-      const x = (idx / (points.length - 1)) * 100;
-      const y = 26 - ((p - min) / range) * 20;
-      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(' ');
-  return (
-    <svg viewBox="0 0 100 30" className="w-full h-7 mt-2 overflow-visible" preserveAspectRatio="none">
-      <path d={path} fill="none" stroke={stroke} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, onOpenApproval, onOpenKnowledgeRag, onOpenImport }: ModuleProps) {
   const [period, setPeriod] = useState<PeriodKey>('30d');
-  const [customStart, setCustomStart] = useState('2026-12-01');
-  const [customEnd, setCustomEnd] = useState('2026-12-31');
+  const today = new Date().toISOString().slice(0, 10);
+  const [customStart, setCustomStart] = useState(`${today.slice(0, 7)}-01`);
+  const [customEnd, setCustomEnd] = useState(today);
   const [briefing, setBriefing] = useState<{ text: string; provider: string; latencyMs: number } | null>(null);
   const [briefingLoading, setBriefingLoading] = useState(false);
   const [dbStatus, setDbStatus] = useState<{ ready: boolean; latencyMs?: number; pgVector?: boolean } | null>(null);
@@ -126,7 +105,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
         body: JSON.stringify({ workspaceId: data.activeWorkspaceId }),
       });
       setBriefing({ text: res.briefing, provider: res.provider, latencyMs: res.latencyMs });
-      notify('AI executive briefing generated from live records.', 'success');
+      notify('Briefing written from the stored records.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to generate AI briefing', 'error');
     } finally {
@@ -134,21 +113,15 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
     }
   };
 
-  const filteredEntries = useMemo(() => {
-    const now = Date.now();
-    const dayMs = 86400000;
-    return data.journalEntries.filter((e) => {
-      const ts = new Date(e.entryDate).getTime();
-      if (!Number.isFinite(ts)) return true;
-      if (period === 'today') return e.entryDate === new Date().toISOString().slice(0, 10);
-      if (period === '7d') return now - ts <= 7 * dayMs;
-      if (period === '30d') return now - ts <= 30 * dayMs;
-      if (period === '90d') return now - ts <= 90 * dayMs;
-      if (period === '12m') return now - ts <= 365 * dayMs;
-      if (period === 'custom') return e.entryDate >= customStart && e.entryDate <= customEnd;
-      return true;
-    });
-  }, [data.journalEntries, period, customStart, customEnd]);
+  const [periodStart, periodEnd] = useMemo(() => {
+    if (period === 'custom') return [customStart, customEnd];
+    const days = { today: 0, '7d': 6, '30d': 29, '90d': 89, '12m': 364 }[period];
+    return [new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10), today];
+  }, [period, customStart, customEnd, today]);
+  const filteredEntries = useMemo(
+    () => data.journalEntries.filter((e) => e.entryDate >= periodStart && e.entryDate <= periodEnd),
+    [data.journalEntries, periodStart, periodEnd],
+  );
 
   const financials = useMemo(
     () => computeFinancialStatements(data.accounts, filteredEntries, data.invoices),
@@ -163,21 +136,30 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
   const activeClients = data.clients.filter((c) => c.status === 'active').length;
   const pendingApprovals = data.approvals.filter((a) => a.status === 'pending');
 
-  // Build real cumulative ledger series by date
-  const chartPoints = useMemo(() => {
-    const sorted = [...filteredEntries].sort((a, b) => a.entryDate.localeCompare(b.entryDate));
-    const revAccs = new Set(data.accounts.filter((a) => a.accountType === 'revenue').map((a) => a.code));
-    const expAccs = new Set(data.accounts.filter((a) => a.accountType === 'expense').map((a) => a.code));
+  // Running totals of the posted entries, from the start of the period to its end
+  const chartPoints = useMemo<LedgerPoint[]>(() => {
+    const typeOf = new Map(data.accounts.map((a) => [a.code, a.accountType]));
+    const posted = filteredEntries.filter(isBooked).sort((a, b) => a.entryDate.localeCompare(b.entryDate));
+    if (posted.length === 0) return [];
     let rev = 0;
     let exp = 0;
-    const byDate = new Map<string, { date: string; rev: number; exp: number; net: number }>();
-    for (const je of sorted) {
-      if (revAccs.has(je.creditAccountCode)) rev += je.amountUsd;
-      if (expAccs.has(je.debitAccountCode)) exp += je.amountUsd;
+    const byDate = new Map<string, LedgerPoint>();
+    if (posted[0].entryDate > periodStart) byDate.set(periodStart, { date: periodStart, rev: 0, exp: 0, net: 0 });
+    for (const je of posted) {
+      const credit = typeOf.get(je.creditAccountCode);
+      const debit = typeOf.get(je.debitAccountCode);
+      // A reversal books the same accounts the other way round, and takes the amount off again.
+      if (credit === 'revenue') rev += je.amountUsd;
+      if (debit === 'revenue') rev -= je.amountUsd;
+      if (debit === 'expense') exp += je.amountUsd;
+      if (credit === 'expense') exp -= je.amountUsd;
       byDate.set(je.entryDate, { date: je.entryDate, rev, exp, net: rev - exp });
     }
+    const end = periodEnd < today ? periodEnd : today;
+    if (posted[posted.length - 1].entryDate < end) byDate.set(end, { date: end, rev, exp, net: rev - exp });
     return Array.from(byDate.values());
-  }, [filteredEntries, data.accounts]);
+  }, [filteredEntries, data.accounts, periodStart, periodEnd, today]);
+  const ledgerHistory = (key: 'rev' | 'exp' | 'net'): TimestampPoint[] => chartPoints.map((p) => ({ date: p.date, value: p[key] }));
 
   const kpis = [
     {
@@ -188,7 +170,8 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-orange-500/15 text-orange-400',
       stroke: '#f97316',
       icon: TrendingUp,
-      pts: chartPoints.map((c) => c.rev),
+      pts: ledgerHistory('rev'),
+      caption: 'Running total',
       target: 'finance' as const,
     },
     {
@@ -199,18 +182,20 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-purple-500/15 text-purple-400',
       stroke: '#a855f7',
       icon: Wallet,
-      pts: chartPoints.map((c) => c.exp),
+      pts: ledgerHistory('exp'),
+      caption: 'Running total',
       target: 'finance' as const,
     },
     {
       label: 'Net Profit',
       value: formatCurrency(financials.netProfit),
-      sub: financials.isBalanced ? 'Trial Balance Balanced' : 'Check Ledger Balance',
+      sub: financials.isBalanced ? 'Revenue less expenses' : `${financials.unmatchedEntries} entries on unknown accounts`,
       border: 'border-emerald-500/40',
       iconCls: 'bg-emerald-500/15 text-emerald-400',
       stroke: '#22c55e',
       icon: DollarSign,
-      pts: chartPoints.map((c) => c.net),
+      pts: ledgerHistory('net'),
+      caption: 'Running total',
       target: 'finance' as const,
     },
     {
@@ -221,9 +206,8 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-sky-500/15 text-sky-400',
       stroke: '#38bdf8',
       icon: Users,
-      pts: buildCumulativeDailySeries(
-        data.clients.filter((c) => c.status === 'active').map((c) => (c as unknown as { createdAt?: string }).createdAt),
-      ).map((p) => p.value),
+      pts: holdUntil(buildCumulativeDailySeries(data.clients.filter((c) => c.status === 'active').map((c) => c.createdAt)), today),
+      caption: 'By date added',
       target: 'crm' as const,
     },
     {
@@ -234,9 +218,8 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-cyan-500/15 text-cyan-400',
       stroke: '#06b6d4',
       icon: Bot,
-      pts: buildDailyCountSeries(
-        data.taskExecutions.map((e) => (e as unknown as { executedAt?: string; createdAt?: string }).executedAt || (e as unknown as { createdAt?: string }).createdAt),
-      ).map((p) => p.value),
+      pts: buildDailyCountSeries(data.taskExecutions.map((e) => e.createdAt), today),
+      caption: 'AI runs per day',
       target: 'workforce' as const,
     },
     {
@@ -247,16 +230,12 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
       iconCls: 'bg-fuchsia-500/15 text-fuchsia-400',
       stroke: '#d946ef',
       icon: CheckSquare,
-      pts: buildCumulativeDailySeries(
-        data.tasks
-          .filter((t) => t.status === 'completed')
-          .map((t) => (t as unknown as { updatedAt?: string; createdAt?: string }).updatedAt || (t as unknown as { createdAt?: string }).createdAt),
-      ).map((p) => p.value),
+      pts: holdUntil(buildCumulativeDailySeries(data.tasks.filter((t) => t.status === 'completed').map((t) => t.completedAt)), today),
+      caption: 'By date completed',
       target: 'tasks' as const,
     },
   ];
 
-  const maxChartVal = Math.max(100, ...chartPoints.flatMap((c) => [c.rev, c.exp, Math.abs(c.net)]));
   const topClients = [...data.clients]
     .sort((a, b) => b.monthlyValueUsd - a.monthlyValueUsd)
     .slice(0, 5);
@@ -271,7 +250,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
             Executive Command Overview
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Live PostgreSQL metrics for {data.workspaces.find((w) => w.id === data.activeWorkspaceId)?.name} · No fabricated baselines
+            Figures from the stored records of {data.workspaces.find((w) => w.id === data.activeWorkspaceId)?.name}, read when this page opened
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -322,7 +301,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                 {k.sub}
               </div>
-              <MiniSparkline points={k.pts} stroke={k.stroke} />
+              <HistoryLine points={k.pts} caption={k.caption} stroke={k.stroke} />
             </button>
           );
         })}
@@ -338,16 +317,18 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                  Live Intelligence &amp; Risk Radar
+                  Business health and risks
                 </h2>
                 <span className={`font-mono text-[10px] font-bold px-2 py-0.5 rounded-md border ${
-                  intelligence.overallHealthScore >= 85
+                  intelligence.overallHealthScore === null
+                    ? 'bg-slate-500/15 text-slate-500 dark:text-slate-300 border-slate-500/30'
+                    : intelligence.overallHealthScore >= 85
                     ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
                     : intelligence.overallHealthScore >= 65
                       ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
                       : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
                 }`}>
-                  {intelligence.overallHealthScore}/100 · GRADE {intelligence.grade}
+                  {intelligence.overallHealthScore === null ? 'NO SCORE YET' : `${intelligence.overallHealthScore}/100 · GRADE ${intelligence.grade}`}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{intelligence.summary}</p>
@@ -370,17 +351,17 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
             ].map((s) => (
               <div key={s.label} className="rounded-xl bg-slate-50 dark:bg-[#070b15] border border-slate-200 dark:border-slate-800 p-2.5">
                 <div className="text-[10px] text-slate-500 uppercase">{s.label}</div>
-                <div className="font-mono text-lg font-bold text-slate-900 dark:text-white mt-0.5">{s.val}</div>
-                <div className="h-1.5 w-full rounded-full bg-slate-800 mt-1.5 overflow-hidden">
-                  <div className={`h-full rounded-full ${s.color}`} style={{ width: `${s.val}%` }} />
+                <div className="font-mono text-lg font-bold text-slate-900 dark:text-white mt-0.5">{s.val ?? '–'}</div>
+                <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 mt-1.5 overflow-hidden">
+                  <div className={`h-full rounded-full ${s.color}`} style={{ width: `${s.val ?? 0}%` }} />
                 </div>
               </div>
             ))}
           </div>
           <div className="lg:col-span-8 flex flex-col gap-2">
             {intelligence.insights.length === 0 ? (
-              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300">
-                Zero active anomalies detected across ledger, tasks, approvals, tickets, and Knowledge Base.
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+                No problem found in the ledger, tasks, approvals, tickets and knowledge base.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -447,8 +428,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
                 <button
                   type="button"
                   onClick={() => {
-                    navigator.clipboard?.writeText(briefing.text);
-                    notify('Executive briefing copied to clipboard.', 'success');
+                    void copyText(briefing.text).then((ok) => (ok ? notify('Executive briefing copied to clipboard.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error')));
                   }}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer"
                 >
@@ -485,7 +465,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
               <h2 className="font-display text-sm font-bold text-slate-900 dark:text-white">
                 Business Performance Overview
               </h2>
-              <p className="text-[11px] text-slate-500">Cumulative posted General Ledger cash flows</p>
+              <p className="text-[11px] text-slate-500">Running totals of the posted ledger entries</p>
             </div>
             <div className="flex flex-wrap items-center gap-1">
               {(['today', '7d', '30d', '90d', '12m', 'custom'] as PeriodKey[]).map((p) => (
@@ -518,43 +498,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
               No posted journal entries in the selected period.
             </div>
           ) : (
-            <div className="flex-1 flex flex-col justify-end">
-              <div className="flex items-center gap-4 text-[11px] mb-2">
-                <span className="flex items-center gap-1.5 text-slate-400"><span className="h-2 w-2 rounded-sm bg-orange-500" /> Revenue</span>
-                <span className="flex items-center gap-1.5 text-slate-400"><span className="h-2 w-2 rounded-sm bg-sky-500" /> Expenses</span>
-                <span className="flex items-center gap-1.5 text-slate-400"><span className="h-2 w-2 rounded-sm bg-emerald-500" /> Net Profit</span>
-              </div>
-              <svg viewBox="0 0 560 180" className="w-full h-44">
-                {[0, 45, 90, 135, 170].map((y) => (
-                  <line key={y} x1="40" y1={y} x2="550" y2={y} stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
-                ))}
-                {(() => {
-                  const toPath = (vals: number[]) =>
-                    vals
-                      .map((v, idx) => {
-                        const x = vals.length === 1 ? 295 : 46 + (idx / (vals.length - 1)) * 498;
-                        const y = 165 - Math.max(0, v / maxChartVal) * 145;
-                        return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-                      })
-                      .join(' ');
-                  return (
-                    <>
-                      <path d={toPath(chartPoints.map((c) => c.rev))} fill="none" stroke="#f97316" strokeWidth="2.5" strokeLinecap="round" />
-                      <path d={toPath(chartPoints.map((c) => c.exp))} fill="none" stroke="#38bdf8" strokeWidth="2.2" strokeLinecap="round" />
-                      <path d={toPath(chartPoints.map((c) => Math.max(0, c.net)))} fill="none" stroke="#22c55e" strokeWidth="2.2" strokeLinecap="round" />
-                      {chartPoints.map((c, idx) => {
-                        const x = chartPoints.length === 1 ? 295 : 46 + (idx / (chartPoints.length - 1)) * 498;
-                        return (
-                          <text key={c.date} x={x} y={178} textAnchor="middle" className="fill-slate-500 text-[9px] font-mono">
-                            {c.date.slice(5)}
-                          </text>
-                        );
-                      })}
-                    </>
-                  );
-                })()}
-              </svg>
-            </div>
+            <LedgerChart points={chartPoints} />
           )}
           <div className="mt-3 pt-2.5 border-t border-slate-200 dark:border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <div className="flex flex-wrap items-center gap-3">
@@ -649,7 +593,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
                     {log.action.replace(/\./g, ' · ')}
                   </span>
                   <span className="text-[9px] font-mono text-slate-500 shrink-0">
-                    {String(log.createdAt).slice(11, 16) || 'live'}
+                    {String(log.createdAt).slice(5, 16).replace('T', ' ')}
                   </span>
                 </div>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
@@ -672,7 +616,7 @@ export function DashboardModule({ data, onRefresh, apiCall, notify, onNavigate, 
               Departments Performance ({data.departments.length})
             </h2>
             <button type="button" onClick={() => onNavigate('departments')} className="text-[11px] text-orange-400 hover:underline cursor-pointer">
-              View All 18 →
+              View all →
             </button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">

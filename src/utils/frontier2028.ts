@@ -186,7 +186,7 @@ export function buildWorkspaceScopedCteSql(cleanedSql: string): string {
 export interface ObservabilitySample {
   status: string;
   latencyMs: number;
-  estimatedCostUsd?: number;
+  estimatedCostUsd?: number | null;
   model?: string;
 }
 

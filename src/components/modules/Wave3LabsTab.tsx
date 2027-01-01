@@ -53,14 +53,12 @@ export function Wave3LabsTab({
   notify,
 }: Pick<ModuleProps, 'data' | 'onRefresh' | 'apiCall' | 'notify'>) {
   // 1. Meeting Diarization
-  const [meetTitle, setMeetTitle] = useState('Weekly Executive Alignment');
-  const [meetTranscript, setMeetTranscript] = useState(
-    '[00:00] Yassine: Let us review Q1 paid acquisition budget and confirm the client onboarding checklist.\n[00:40] Nadia: Agreed. I will finalize the social content calendar and prepare 3 Reels storyboards by Friday.\n[01:20] Marcus: We need to follow up on the overdue Atlas invoice before approving extra spend.',
-  );
+  const [meetTitle, setMeetTitle] = useState('');
+  const [meetTranscript, setMeetTranscript] = useState('');
   const [meetBusy, setMeetBusy] = useState(false);
   const [meetOut, setMeetOut] = useState<{
     summary: string;
-    sentiment: string;
+    sentiment: string | null;
     totalWords: number;
     estimatedMinutes: number;
     modelUsed: string;
@@ -71,15 +69,14 @@ export function Wave3LabsTab({
 
   // 2. Structured Schema Extractor
   const [extSchema, setExtSchema] = useState<'lead' | 'invoice' | 'contract_terms' | 'pii_entities' | 'custom_json'>('contract_terms');
-  const [extText, setExtText] = useState(
-    'Master Services Agreement between MULTIVERSE ADVANCE and Atlas Property Ventures, effective 2027-01-01, annual retainer $42,000 USD, Net 30 payment terms, 30-day termination notice. Contact: finance@atlasproperty.ma.',
-  );
+  const [extText, setExtText] = useState('');
   const [extCustom, setExtCustom] = useState('{"vendor":"","amount":"","dueDate":"","risks":[]}');
   const [extBusy, setExtBusy] = useState(false);
   const [extOut, setExtOut] = useState<{
     extracted: Record<string, unknown>;
     deterministicEntities: Record<string, string[]>;
     missingFields: string[];
+    aiError: string | null;
     modelUsed: string;
   } | null>(null);
 
@@ -88,14 +85,14 @@ export function Wave3LabsTab({
   const [graphData, setGraphData] = useState<GraphData | null>(null);
 
   // 4. Batch Private Translator (NLLB-200)
-  const [trText, setTrText] = useState('MULTIVERSE ADVANCE unites 18 AI-operated departments with a live PostgreSQL double-entry ledger.');
+  const [trText, setTrText] = useState('');
   const [trLangs, setTrLangs] = useState<string[]>(['French', 'Arabic', 'Spanish']);
-  const [trGlossary, setTrGlossary] = useState('MULTIVERSE ADVANCE, PostgreSQL');
+  const [trGlossary, setTrGlossary] = useState('');
   const [trBusy, setTrBusy] = useState(false);
-  const [trOut, setTrOut] = useState<Array<{ language: string; translation: string; engine: string }> | null>(null);
+  const [trOut, setTrOut] = useState<Array<{ language: string; translation: string; engine: string; error?: string }> | null>(null);
 
   // 5. 3D Asset Generator (Hunyuan3D-2 / TRELLIS / TripoSR)
-  const [assetPrompt, setAssetPrompt] = useState('Minimalist matte-black executive hardware hub with subtle amber rim lighting');
+  const [assetPrompt, setAssetPrompt] = useState('');
   const [assetStyle, setAssetStyle] = useState('Studio PBR product render');
   const [assetBusy, setAssetBusy] = useState(false);
   const [assetOut, setAssetOut] = useState<{ mode: string; model: string; assetUrl: string; spec: Record<string, unknown> | null; notice: string } | null>(null);
@@ -133,7 +130,6 @@ export function Wave3LabsTab({
           title: item.task.slice(0, 120),
           description: `Extracted from meeting "${meetTitle}" (Suggested owner: ${item.owner}).`,
           priority: item.priority,
-          status: 'todo',
         }),
       });
       notify('Action item sent to Task Center.', 'success');
@@ -211,10 +207,10 @@ export function Wave3LabsTab({
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
               <Users className="h-4 w-4 text-orange-400" /> Meeting Diarization &amp; Action Items
             </h3>
-            <span className="text-[10px] font-mono text-slate-400">pyannote / WhisperX flow</span>
+            <span className="text-[10px] font-mono text-slate-400">Uses your AI provider</span>
           </div>
-          <input value={meetTitle} onChange={(e) => setMeetTitle(e.target.value)} placeholder="Meeting title" className={inputCls} />
-          <textarea value={meetTranscript} onChange={(e) => setMeetTranscript(e.target.value)} rows={4} className={inputCls} placeholder="Speaker: transcript line..." />
+          <input value={meetTitle} placeholder="Example: Weekly Executive Alignment" onChange={(e) => setMeetTitle(e.target.value)} className={inputCls} />
+          <textarea value={meetTranscript} placeholder="Example: [00:00] Anna: Let us review Q1 paid acquisition budget and confirm the client onboarding checklist. [00:40] Nadia: Agreed. I will finalize the…" onChange={(e) => setMeetTranscript(e.target.value)} rows={4} className={inputCls} />
           <button
             type="button"
             disabled={meetBusy}
@@ -240,7 +236,7 @@ export function Wave3LabsTab({
             <div className="space-y-2.5 text-xs">
               <div className="rounded-xl bg-[#070b15] border border-slate-800 p-3 space-y-1">
                 <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                  <span>{meetOut.totalWords} words · ~{meetOut.estimatedMinutes} min · {meetOut.sentiment}</span>
+                  <span>{meetOut.totalWords} words · ~{meetOut.estimatedMinutes} min · {meetOut.sentiment ?? 'mood not known'}</span>
                   <span>{meetOut.modelUsed}</span>
                 </div>
                 <p className="text-slate-200">{meetOut.summary}</p>
@@ -291,9 +287,9 @@ export function Wave3LabsTab({
         <Panel className="p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <Braces className="h-4 w-4 text-purple-400" /> Zero-Shot Schema Extractor
+              <Braces className="h-4 w-4 text-purple-400" /> Turn a text into fields
             </h3>
-            <span className="text-[10px] font-mono text-slate-400">NuExtract 1.5 / GLiNER</span>
+            <span className="text-[10px] font-mono text-slate-400">Uses your AI provider</span>
           </div>
           <select value={extSchema} onChange={(e) => setExtSchema(e.target.value as typeof extSchema)} className={inputCls}>
             <option value="contract_terms">Schema: Contract Terms</option>
@@ -305,7 +301,7 @@ export function Wave3LabsTab({
           {extSchema === 'custom_json' && (
             <input value={extCustom} onChange={(e) => setExtCustom(e.target.value)} className={`${inputCls} font-mono text-[11px]`} />
           )}
-          <textarea value={extText} onChange={(e) => setExtText(e.target.value)} rows={4} className={inputCls} placeholder="Paste contract, RFP, email, or lead notes..." />
+          <textarea value={extText} placeholder="Example: Master Services Agreement between MULTIVERSE ADVANCE and Atlas Property Ventures, effective 2027-01-01, annual retainer $42,000 USD, Net 30 payment…" onChange={(e) => setExtText(e.target.value)} rows={4} className={inputCls} />
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -362,7 +358,7 @@ export function Wave3LabsTab({
           </div>
           {extOut && (
             <div className="space-y-2 text-xs">
-              <div className="text-[10px] font-mono text-slate-400">Engine: {extOut.modelUsed} {extOut.missingFields.length > 0 ? `· Missing: ${extOut.missingFields.join(', ')}` : '· All fields filled'}</div>
+              <div className="text-[10px] font-mono text-slate-400">Engine: {extOut.modelUsed} {extOut.aiError ? `· ${extOut.aiError}` : extOut.missingFields.length > 0 ? `· Missing: ${extOut.missingFields.join(', ')}` : '· All fields filled'}</div>
               <pre className="rounded-xl bg-[#070b15] border border-slate-800 p-3 text-[11px] font-mono text-emerald-300 overflow-x-auto max-h-52">
                 {JSON.stringify(extOut.extracted, null, 2)}
               </pre>
@@ -376,9 +372,9 @@ export function Wave3LabsTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <Share2 className="h-4 w-4 text-emerald-400" /> Workspace Knowledge Graph (GLiREL / Entity Relations)
+              <Share2 className="h-4 w-4 text-emerald-400" /> Workspace Knowledge Graph
             </h3>
-            <p className="text-[11px] text-slate-400">Live connections across Departments, AI Employees, Clients, and Knowledge Base documents.</p>
+            <p className="text-[11px] text-slate-400">Connections found in your records between Departments, AI Employees, Clients, and Knowledge Base documents.</p>
           </div>
           <button
             type="button"
@@ -449,7 +445,7 @@ export function Wave3LabsTab({
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
             <Languages className="h-4 w-4 text-sky-400" /> Batch Private Translator
           </h3>
-          <textarea value={trText} onChange={(e) => setTrText(e.target.value)} rows={3} className={inputCls} />
+          <textarea value={trText} placeholder="Example: MULTIVERSE ADVANCE unites 18 AI-operated departments with a live PostgreSQL double-entry ledger." onChange={(e) => setTrText(e.target.value)} rows={3} className={inputCls} />
           <div className="flex flex-wrap gap-1">
             {LANG_OPTIONS.map((lang) => (
               <button
@@ -464,7 +460,7 @@ export function Wave3LabsTab({
               </button>
             ))}
           </div>
-          <input value={trGlossary} onChange={(e) => setTrGlossary(e.target.value)} placeholder="Locked glossary terms (comma separated)" className={inputCls} />
+          <input value={trGlossary} placeholder="Example: MULTIVERSE ADVANCE, PostgreSQL" onChange={(e) => setTrGlossary(e.target.value)} className={inputCls} />
           <button
             type="button"
             disabled={trBusy}
@@ -499,7 +495,7 @@ export function Wave3LabsTab({
                     <span>{t.language}</span>
                     <span className="text-slate-500">{t.engine}</span>
                   </div>
-                  <p className="text-slate-200">{t.translation}</p>
+                  <p className={t.error ? 'text-amber-500' : 'text-slate-200'}>{t.error ?? t.translation}</p>
                 </div>
               ))}
             </div>
@@ -511,7 +507,7 @@ export function Wave3LabsTab({
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
             <Box className="h-4 w-4 text-amber-400" /> 3D &amp; Spatial Studio
           </h3>
-          <textarea value={assetPrompt} onChange={(e) => setAssetPrompt(e.target.value)} rows={3} className={inputCls} placeholder="Describe 3D product, logo, or spatial scene..." />
+          <textarea value={assetPrompt} placeholder="Example: Minimalist matte-black executive hardware hub with subtle amber rim lighting" onChange={(e) => setAssetPrompt(e.target.value)} rows={3} className={inputCls} />
           <input value={assetStyle} onChange={(e) => setAssetStyle(e.target.value)} className={inputCls} placeholder="Render style" />
           <button
             type="button"

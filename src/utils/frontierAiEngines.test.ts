@@ -174,4 +174,18 @@ test('computeCohortRetention computes SaaS customer retention percentages', () =
   assert.equal(cohorts[0].retentionPcts[0], 100); // M0
   assert.equal(cohorts[0].retentionPcts[1], 100); // M1 (both active in Oct)
   assert.equal(cohorts[0].retentionPcts[2], 50);  // M2 (1 of 2 active in Nov)
+  // A month that has not come yet is not 0%.
+  assert.deepEqual(computeCohortRetention(customers, 3, '2026-11')[1].retentionPcts, [100, 100, null]);
+});
+
+test('the yearly return is unknown when the numbers do not have exactly one', () => {
+  assert.equal(computeInternalRateOfReturn(1000, [1100]).irrPct, 10);
+  assert.equal(computeInternalRateOfReturn(1000, [-50, -50]).irrPct, null);
+  assert.equal(computeInternalRateOfReturn(1000, [5000, -6000]).irrPct, null);
+  assert.equal(computeInternalRateOfReturn(0, [100]).irrPct, null);
+});
+
+test('preference pairs nobody measured have no margin', () => {
+  const pair = { id: '1', domain: 'd', prompt: 'p', chosen: 'c', rejected: 'r', marginScore: null, rationale: '', source: 'human_feedback' as const };
+  assert.deepEqual([computeDpoPairMetrics([pair]).avgMargin, computeDpoPairMetrics([pair, { ...pair, marginScore: 40 }]).avgMargin], [null, 40]);
 });

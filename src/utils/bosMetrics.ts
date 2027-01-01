@@ -21,6 +21,8 @@ export interface FinancialStatements {
   totalDebits: number;
   totalCredits: number;
   isBalanced: boolean;
+  /** Posted entries that name an account which is not in the list of accounts. */
+  unmatchedEntries: number;
   revenue: number;
   expenses: number;
   netProfit: number;
@@ -36,6 +38,12 @@ export interface FinancialStatements {
 export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
+
+/**
+ * A reversed entry still counts, and the entry that reverses it takes the amount off again.
+ * Leaving the original out would take it off twice.
+ */
+export const isBooked = (entry: Pick<JournalEntryRecord, 'status'>) => entry.status === 'posted' || entry.status === 'reversed';
 
 export function computeFinancialStatements(
   accounts: AccountRecord[],
@@ -55,24 +63,26 @@ export function computeFinancialStatements(
     });
   }
 
+  // An entry on an account that no longer exists adds to one side only, so the check can really fail.
+  let unmatchedEntries = 0;
   let totalDebits = 0;
   let totalCredits = 0;
 
   for (const entry of journalEntries) {
-    if (entry.status !== 'posted' || !Number.isFinite(entry.amountUsd) || entry.amountUsd <= 0) {
+    if (!isBooked(entry) || !Number.isFinite(entry.amountUsd) || entry.amountUsd <= 0) {
       continue;
     }
     const amt = roundMoney(entry.amountUsd);
-    totalDebits = roundMoney(totalDebits + amt);
-    totalCredits = roundMoney(totalCredits + amt);
-
     const debitLine = byCode.get(entry.debitAccountCode);
     if (debitLine) {
       debitLine.debitTotal = roundMoney(debitLine.debitTotal + amt);
+      totalDebits = roundMoney(totalDebits + amt);
     }
     const creditLine = byCode.get(entry.creditAccountCode);
+    if (!debitLine || !creditLine) unmatchedEntries += 1;
     if (creditLine) {
       creditLine.creditTotal = roundMoney(creditLine.creditTotal + amt);
+      totalCredits = roundMoney(totalCredits + amt);
     }
   }
 
@@ -124,7 +134,8 @@ export function computeFinancialStatements(
     trialBalance,
     totalDebits,
     totalCredits,
-    isBalanced: Math.abs(totalDebits - totalCredits) < 0.01,
+    isBalanced: unmatchedEntries === 0 && Math.abs(totalDebits - totalCredits) < 0.01,
+    unmatchedEntries,
     revenue,
     expenses,
     netProfit: roundMoney(revenue - expenses),

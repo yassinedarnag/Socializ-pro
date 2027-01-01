@@ -17,7 +17,8 @@ import {
   estimateOpenSourceHardware,
   generateSovereignComposeStack,
 } from '../../utils/aiModelsCatalog.ts';
-import { Panel, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps } from './shared.tsx';
+import { Panel, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps, NotSetUp } from './shared.tsx';
+import { copyText } from '../../utils/copyText.ts';
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -34,10 +35,8 @@ export function Wave4FrontierTab({
   apiCall,
   notify,
 }: Pick<ModuleProps, 'data' | 'onRefresh' | 'apiCall' | 'notify'>) {
-  // 1. Autonomous Deep Research Agent
-  const [researchTopic, setResearchTopic] = useState(
-    'Q1 revenue trajectory, top client retention risks, and AI automation ROI priorities',
-  );
+  // 1. Research report
+  const [researchTopic, setResearchTopic] = useState('');
   const [includeWeb, setIncludeWeb] = useState(false);
   const [researchBusy, setResearchBusy] = useState(false);
   const [researchOut, setResearchOut] = useState<{
@@ -75,8 +74,8 @@ export function Wave4FrontierTab({
   const stackOut = useMemo(() => generateSovereignComposeStack(stackTier), [stackTier]);
 
   // 4. Browser-Use / UI-TARS Workflow Planner
-  const [cuGoal, setCuGoal] = useState('Open the billing portal, download overdue invoice statements, and verify total receivable amount.');
-  const [cuUrl, setCuUrl] = useState('https://billing.example.com/invoices');
+  const [cuGoal, setCuGoal] = useState('');
+  const [cuUrl, setCuUrl] = useState('');
   const [cuBusy, setCuBusy] = useState(false);
   const [cuOut, setCuOut] = useState<{
     steps: Array<{ step: number; action: string; selectorHint: string; valueHint: string; safetyNote: string }>;
@@ -87,20 +86,13 @@ export function Wave4FrontierTab({
 
   // 5. Image Edit / Upscale / Cutout & Expressive Dubbing
   const [editOp, setEditOp] = useState<'edit' | 'upscale' | 'remove_bg'>('edit');
-  const [editInstr, setEditInstr] = useState('Place product cleanly on a subtle obsidian studio pedestal with warm rim lighting');
+  const [editInstr, setEditInstr] = useState('');
   const [editImgDataUrl, setEditImgDataUrl] = useState('');
   const [editImgMime, setEditImgMime] = useState('image/png');
   const [editBusy, setEditBusy] = useState(false);
-  const [editOut, setEditOut] = useState<{
-    mode: string;
-    contentUrl: string;
-    recipe: Record<string, unknown> | null;
-    provider: string;
-    model: string;
-    notice: string;
-  } | null>(null);
+  const [editOut, setEditOut] = useState<{ contentUrl: string } | null>(null);
 
-  const [dubText, setDubText] = useState('Welcome to MULTIVERSE ADVANCE. Q1 margins expanded 14% across automated enterprise pipelines.');
+  const [dubText, setDubText] = useState('');
   const [dubEmotion, setDubEmotion] = useState<'executive' | 'enthusiastic' | 'calm' | 'urgent'>('executive');
   const [dubVoice, setDubVoice] = useState('Kore');
   const [dubNote, setDubNote] = useState('');
@@ -157,12 +149,12 @@ export function Wave4FrontierTab({
         const session = await g.LanguageModel.create();
         const out = await session.prompt(edgePrompt);
         setEdgeAnswer(out);
-        notify('Completed 100% on-device via Chrome LanguageModel.', 'success');
+        notify('Answered by the AI inside your browser.', 'success');
       } else if (g.ai?.languageModel?.create) {
         const session = await g.ai.languageModel.create();
         const out = await session.prompt(edgePrompt);
         setEdgeAnswer(out);
-        notify('Completed 100% on-device via window.ai.languageModel.', 'success');
+        notify('Answered by the AI inside your browser.', 'success');
       } else {
         notify('Chrome Built-in Gemini Nano / WebGPU Prompt API is not enabled in this browser. Use Ollama/WebLLM on your device or enable chrome://flags/#prompt-api-for-gemini-nano.', 'info');
       }
@@ -175,15 +167,15 @@ export function Wave4FrontierTab({
 
   return (
     <div className="space-y-4">
-      {/* 1. Autonomous Deep Research Agent */}
+      {/* 1. Research report */}
       <Panel className="p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <BookOpen className="h-4 w-4 text-orange-400" /> Autonomous Deep Research Agent (DeerFlow / Open Deep Research)
+              <BookOpen className="h-4 w-4 text-orange-400" /> Research report
             </h3>
             <p className="text-[11px] text-slate-400">
-              Decomposes any executive brief into multi-step sub-queries across Hybrid pgvector KB, live PostgreSQL ledger/CRM signals, and optional web grounding.
+              Splits your question, searches your documents and your stored figures, and writes a report with sources. Web search only when you tick it.
             </p>
           </div>
           {researchOut && (
@@ -235,10 +227,9 @@ export function Wave4FrontierTab({
         <div className="flex flex-wrap gap-2 items-center">
           <input
             aria-label="Deep research topic"
-            value={researchTopic}
+            value={researchTopic} placeholder="Example: Q1 revenue trajectory, top client retention risks, and AI automation ROI priorities"
             onChange={(e) => setResearchTopic(e.target.value)}
             className={`${inputCls} flex-1 min-w-[260px]`}
-            placeholder="Enter strategic topic or due-diligence question…"
           />
           <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 px-2">
             <input type="checkbox" checked={includeWeb} onChange={(e) => setIncludeWeb(e.target.checked)} />
@@ -272,7 +263,7 @@ export function Wave4FrontierTab({
           <div className="space-y-3 pt-1">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
               <div className="rounded-xl bg-[#070b15] border border-slate-800 p-2.5">
-                <div className="text-[10px] text-slate-400">Evidence Coverage</div>
+                <div className="text-[10px] text-slate-400">Sub-questions with a source</div>
                 <div className="font-display font-bold text-emerald-400">{researchOut.coveragePct}%</div>
               </div>
               <div className="rounded-xl bg-[#070b15] border border-slate-800 p-2.5">
@@ -400,7 +391,7 @@ export function Wave4FrontierTab({
                 <span className="text-emerald-300 font-semibold">{hwEstimate.recommendedTier}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Expected Speed:</span>
+                <span className="text-slate-400">Speed (rough guess):</span>
                 <span className="font-mono text-sky-300">{hwEstimate.estimatedTokPerSec}</span>
               </div>
             </div>
@@ -417,8 +408,7 @@ export function Wave4FrontierTab({
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard?.writeText(stackOut.yaml);
-                  notify('Copied docker-compose.yml to clipboard.', 'success');
+                  void copyText(stackOut.yaml).then((ok) => (ok ? notify('Copied docker-compose.yml to clipboard.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error')));
                 }}
                 className={btnSecondaryCls}
               >
@@ -445,9 +435,9 @@ export function Wave4FrontierTab({
             Select target infrastructure tier to export a complete local Docker Compose + server env stack (Ollama, Faster-Whisper, Kokoro TTS, Docling, ComfyUI, vLLM).
           </label>
           <select id="stack-tier" value={stackTier} onChange={(e) => setStackTier(e.target.value as typeof stackTier)} className={inputCls}>
-            <option value="edge_8gb">Edge 8GB / CPU-Friendly (Gemma 3 + Whisper + Kokoro + Docling)</option>
-            <option value="workstation_24gb">Workstation 24GB GPU (DeepSeek R1 + BGE-M3 + ComfyUI FLUX Kontext)</option>
-            <option value="enterprise_80gb">Enterprise 80GB H100/A100 (vLLM Qwen3-32B FP8 + Full Multimodal)</option>
+            <option value="edge_8gb">Small computer, 8GB</option>
+            <option value="workstation_24gb">Workstation 24GB GPU</option>
+            <option value="enterprise_80gb">Server GPU, 80GB</option>
           </select>
           <div className="flex flex-wrap gap-1.5">
             {stackOut.services.map((srv) => (
@@ -474,18 +464,16 @@ export function Wave4FrontierTab({
           </p>
           <input
             aria-label="Target HTTPS URL"
-            value={cuUrl}
+            value={cuUrl} placeholder="Example: https://billing.example.com/invoices"
             onChange={(e) => setCuUrl(e.target.value)}
             className={`${inputCls} font-mono`}
-            placeholder="https://portal.example.com (optional HTTPS origin)"
           />
           <textarea
             aria-label="Browser workflow goal"
             rows={2}
-            value={cuGoal}
+            value={cuGoal} placeholder="Example: Open the billing portal, download overdue invoice statements, and verify total receivable amount."
             onChange={(e) => setCuGoal(e.target.value)}
             className={inputCls}
-            placeholder="Describe the browser workflow goal…"
           />
           <div className="flex flex-wrap gap-2">
             <button
@@ -514,8 +502,7 @@ export function Wave4FrontierTab({
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard?.writeText(cuOut.playwrightScript);
-                  notify('Copied Playwright TypeScript workflow.', 'success');
+                  void copyText(cuOut.playwrightScript).then((ok) => (ok ? notify('Copied Playwright TypeScript workflow.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error')));
                 }}
                 className={btnSecondaryCls}
               >
@@ -556,14 +543,15 @@ export function Wave4FrontierTab({
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
               <Wand2 className="h-4 w-4 text-fuchsia-400" /> Image Edit, Upscale &amp; Background Cutout (FLUX Kontext / Real-ESRGAN / RMBG)
             </h3>
+            <NotSetUp ready={data.serverTools.imageEdit} setting="IMAGE_EDIT_BASE_URL" />
             <p className="text-[11px] text-slate-400">
               Uses <code className="text-orange-300">IMAGE_EDIT_BASE_URL</code> for pixel transformation or outputs an instant ComfyUI recipe.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <select aria-label="Image edit operation" value={editOp} onChange={(e) => setEditOp(e.target.value as typeof editOp)} className={inputCls}>
-                <option value="edit">Instruction Edit (FLUX.1 Kontext)</option>
-                <option value="upscale">4x Upscale (Real-ESRGAN)</option>
-                <option value="remove_bg">Background Cutout (RMBG-2.0)</option>
+                <option value="edit">Edit with words</option>
+                <option value="upscale">Make 4x larger</option>
+                <option value="remove_bg">Remove background</option>
               </select>
               <input
                 aria-label="Upload image for editing"
@@ -587,14 +575,13 @@ export function Wave4FrontierTab({
             <div className="flex gap-2">
               <input
                 aria-label="Image transformation instruction"
-                value={editInstr}
+                value={editInstr} placeholder="Example: Place product cleanly on a subtle obsidian studio pedestal with warm rim lighting"
                 onChange={(e) => setEditInstr(e.target.value)}
                 className={inputCls}
-                placeholder="Describe desired edit, lighting, or cutout…"
               />
               <button
                 type="button"
-                disabled={editBusy || !editImgDataUrl}
+                disabled={editBusy || !editImgDataUrl || !data.serverTools.imageEdit}
                 onClick={async () => {
                   setEditBusy(true);
                   try {
@@ -609,7 +596,7 @@ export function Wave4FrontierTab({
                       }),
                     });
                     setEditOut(res);
-                    notify(res.mode === 'rendered' ? 'Image transformed!' : 'Generated ComfyUI workflow recipe.', 'success');
+                    notify('The new picture is ready.', 'success');
                     await onRefresh();
                   } catch (err) {
                     notify(err instanceof Error ? err.message : 'Image edit failed', 'error');
@@ -624,21 +611,16 @@ export function Wave4FrontierTab({
             </div>
             {editOut && (
               <div className="rounded-xl bg-[#070b15] border border-slate-800 p-2.5 text-xs space-y-2">
-                <div className="text-[11px] text-amber-300">{editOut.notice}</div>
                 {editOut.contentUrl && <img src={editOut.contentUrl} alt="Edited studio asset" className="rounded-lg max-h-40 object-contain" />}
-                {editOut.recipe && (
-                  <pre className="text-[10px] font-mono text-fuchsia-200 overflow-x-auto max-h-36">
-                    {JSON.stringify(editOut.recipe, null, 2)}
-                  </pre>
-                )}
               </div>
             )}
           </div>
 
           <div className="border-t border-slate-800 pt-3 space-y-2.5">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <AudioLines className="h-4 w-4 text-teal-400" /> Expressive Voice Dubbing (Chatterbox / CosyVoice 2 / Gemini TTS)
+              <AudioLines className="h-4 w-4 text-teal-400" /> Expressive Voice Dubbing
             </h3>
+            <NotSetUp ready={data.serverTools.speech} setting="GEMINI_API_KEY or TTS_BASE_URL" />
             <div className="grid grid-cols-3 gap-2">
               <select aria-label="Dubbing emotion" value={dubEmotion} onChange={(e) => setDubEmotion(e.target.value as typeof dubEmotion)} className={inputCls}>
                 <option value="executive">Executive</option>
@@ -662,13 +644,13 @@ export function Wave4FrontierTab({
             <div className="flex gap-2">
               <input
                 aria-label="Script for expressive voice dubbing"
-                value={dubText}
+                value={dubText} placeholder="Example: Welcome to MULTIVERSE ADVANCE. Q1 margins expanded 14% across automated enterprise pipelines."
                 onChange={(e) => setDubText(e.target.value)}
                 className={inputCls}
               />
               <button
                 type="button"
-                disabled={dubBusy}
+                disabled={dubBusy || !data.serverTools.speech}
                 onClick={async () => {
                   setDubBusy(true);
                   try {

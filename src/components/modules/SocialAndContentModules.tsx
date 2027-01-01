@@ -12,13 +12,14 @@ import {
   inputCls,
   type ModuleProps,
 } from './shared.tsx';
+import { copyText } from '../../utils/copyText.ts';
 
 export function SocialMediaModule({ data, onRefresh, apiCall, notify, onOpenImport }: ModuleProps) {
   const [tab, setTab] = useState<'calendar' | 'accounts' | 'inbox'>('calendar');
   const [platform, setPlatform] = useState('LinkedIn');
   const [platformFilter, setPlatformFilter] = useState('all');
   const [caption, setCaption] = useState('');
-  const [scheduledFor, setScheduledFor] = useState('2027-01-08');
+  const [scheduledFor, setScheduledFor] = useState('');
   const [aiTopic, setAiTopic] = useState('');
   const [generatingPost, setGeneratingPost] = useState(false);
   const [editingPost, setEditingPost] = useState<{ id: string; platform: string; caption: string; hashtags: string; scheduledFor: string } | null>(null);
@@ -99,7 +100,7 @@ export function SocialMediaModule({ data, onRefresh, apiCall, notify, onOpenImpo
                   <div className="flex items-center gap-1.5">
                     <StatusBadge status={acc.connectionStatus} />
                     {!isEditing && (
-                      <button
+                      <button aria-label="Edit handle & notes"
                         type="button"
                         onClick={() => {
                           setEditingAccountId(acc.id);
@@ -231,7 +232,7 @@ export function SocialMediaModule({ data, onRefresh, apiCall, notify, onOpenImpo
                       <option value="published">Published (Manual)</option>
                     </select>
                     <StatusBadge status={p.publishMode} />
-                    <button
+                    <button aria-label="Edit post"
                       type="button"
                       onClick={() => setEditingPost({ id: p.id, platform: p.platform, caption: p.caption, hashtags: p.hashtags || '', scheduledFor: p.scheduledFor || '' })}
                       className="text-slate-400 hover:text-orange-400 cursor-pointer"
@@ -239,18 +240,17 @@ export function SocialMediaModule({ data, onRefresh, apiCall, notify, onOpenImpo
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Copy post caption & hashtags"
                       type="button"
                       onClick={async () => {
-                        await navigator.clipboard?.writeText(`${p.caption}${p.hashtags ? `\n\n${p.hashtags}` : ''}`);
-                        notify('Post copy copied to clipboard.', 'success');
+                        void copyText(`${p.caption}${p.hashtags ? `\n\n${p.hashtags}` : ''}`).then((ok) => (ok ? notify('Post copy copied to clipboard.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error')));
                       }}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
                       title="Copy post caption & hashtags"
                     >
                       <Copy className="h-3.5 w-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Delete"
                       type="button"
                       onClick={async () => {
                         await apiCall(`/api/resources/posts/${p.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -426,7 +426,7 @@ export function ContentStudioModule({ data, onRefresh, apiCall, notify }: Module
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Approve
                       </button>
                     )}
-                    <button
+                    <button aria-label="Edit asset"
                       type="button"
                       onClick={() => setEditingAsset({ id: asset.id, title: asset.title, body: asset.body, status: asset.status })}
                       className="text-slate-400 hover:text-orange-400 cursor-pointer"
@@ -434,18 +434,17 @@ export function ContentStudioModule({ data, onRefresh, apiCall, notify }: Module
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Copy content"
                       type="button"
                       onClick={async () => {
-                        await navigator.clipboard?.writeText(`# ${asset.title}\n\n${asset.body}`);
-                        notify('Asset copied to clipboard.', 'success');
+                        void copyText(`# ${asset.title}\n\n${asset.body}`).then((ok) => (ok ? notify('Asset copied to clipboard.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error')));
                       }}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
                       title="Copy content"
                     >
                       <Copy className="h-3.5 w-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Export Markdown"
                       type="button"
                       onClick={() => {
                         const slug = asset.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'asset';
@@ -508,7 +507,7 @@ export function ContentStudioModule({ data, onRefresh, apiCall, notify }: Module
                     >
                       <Music className="h-3.5 w-3.5 text-teal-400" /> {mediaBusyId === `jg-${asset.id}` ? '…' : 'Soundtrack'}
                     </button>
-                    <button type="button" onClick={async () => {
+                    <button aria-label="Delete" type="button" onClick={async () => {
                       await apiCall(`/api/resources/content-assets/${asset.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
                       notify('Asset deleted.', 'info');
                       await onRefresh();
@@ -560,7 +559,7 @@ export function ContentStudioModule({ data, onRefresh, apiCall, notify }: Module
                     <div className="flex items-center gap-2 shrink-0">
                       <span className="h-6 w-6 rounded-lg border border-white/20" style={{ backgroundColor: isEditing ? brandEditForm.primaryColor : b.primaryColor }} />
                       {!isEditing && (
-                        <button
+                        <button aria-label="Edit brand kit"
                           type="button"
                           onClick={() => {
                             setEditingBrandId(b.id);
@@ -572,7 +571,7 @@ export function ContentStudioModule({ data, onRefresh, apiCall, notify }: Module
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <button
+                      <button aria-label="Delete"
                         type="button"
                         onClick={async () => {
                           await apiCall(`/api/resources/brands/${b.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });

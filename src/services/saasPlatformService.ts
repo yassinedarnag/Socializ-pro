@@ -174,7 +174,8 @@ export async function recordWorkspaceUsageDelta(
     postsCreated: number;
     postsScheduled: number;
     aiCreditsUsed: number;
-    aiCostUsd: number;
+    /** Null: the price of the model is not known. It then adds nothing to the recorded cost. */
+    aiCostUsd: number | null;
     imagesGenerated: number;
     videosGenerated: number;
     leadsCaptured: number;

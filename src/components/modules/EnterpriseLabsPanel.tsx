@@ -38,7 +38,8 @@ import {
 } from 'lucide-react';
 import { LABS_ENABLED } from '../../config/features.ts';
 import { getActiveBearerToken } from '../../lib/firebase.ts';
-import { Panel, StatusBadge, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps } from './shared.tsx';
+import { Panel, StatusBadge, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps, NotSetUp, StoredFile } from './shared.tsx';
+import { copyText } from '../../utils/copyText.ts';
 import { Wave3LabsTab } from './Wave3LabsTab.tsx';
 import { Wave4FrontierTab } from './Wave4FrontierTab.tsx';
 import { Wave5AutonomousTab } from './Wave5AutonomousTab.tsx';
@@ -83,7 +84,7 @@ export function EnterpriseLabsPanel({
   const [useRerank, setUseRerank] = useState(data.guardrails?.rerankingEnabled !== false);
   const [streaming, setStreaming] = useState(false);
   const [streamText, setStreamText] = useState('');
-  const [streamMeta, setStreamMeta] = useState<{ model?: string; providerName?: string; latencyMs?: number; rerankerUsed?: string; faithfulness?: { grounded: boolean; scorePct: number; note: string } } | null>(null);
+  const [streamMeta, setStreamMeta] = useState<{ model?: string; providerName?: string; latencyMs?: number; rerankerUsed?: string; faithfulness?: { grounded: boolean | null; scorePct: number | null; note: string } } | null>(null);
   const [streamCitations, setStreamCitations] = useState<Array<{ citationId: string; documentTitle: string; heading: string; score: number }>>([]);
   const [crawlUrl, setCrawlUrl] = useState('');
   const [uploadScope, setUploadScope] = useState('Company Policies');
@@ -93,14 +94,12 @@ export function EnterpriseLabsPanel({
   const [ocrMode, setOcrMode] = useState<'invoice' | 'receipt' | 'contract' | 'general'>('invoice');
   const [ocrPreferOpenSource, setOcrPreferOpenSource] = useState(false);
   const [ocrOut, setOcrOut] = useState<{ extractedText: string; structured: Record<string, unknown> | null; provider?: string; model?: string } | null>(null);
-  const [ttsText, setTtsText] = useState('Good morning. MULTIVERSE ADVANCE systems, PostgreSQL ledger, and Hybrid RAG indexes are operating normally.');
+  const [ttsText, setTtsText] = useState('');
   const [ttsVoice, setTtsVoice] = useState('Kore');
   const [ttsAudioUrl, setTtsAudioUrl] = useState<string | null>(null);
-  const [podcastScript, setPodcastScript] = useState(
-    'Alex: Welcome to your MULTIVERSE ADVANCE executive briefing.\nSam: All 18 departments are online with pgvector hybrid retrieval and automated guardrails.\nAlex: Let us review priority approvals and overdue invoices next.',
-  );
+  const [podcastScript, setPodcastScript] = useState('');
   const [podcastAudioUrl, setPodcastAudioUrl] = useState<string | null>(null);
-  const [translateText, setTranslateText] = useState('Welcome to MULTIVERSE ADVANCE. Your workspace metrics are ready for review.');
+  const [translateText, setTranslateText] = useState('');
   const [targetLang, setTargetLang] = useState('French');
   const [translatedOut, setTranslatedOut] = useState<{ text: string; audioUrl: string } | null>(null);
   const [transcriptOut, setTranscriptOut] = useState<string | null>(null);
@@ -234,7 +233,7 @@ export function EnterpriseLabsPanel({
   const [mediaSearch, setMediaSearch] = useState('');
   const [mediaTypeFilter, setMediaTypeFilter] = useState('all');
 
-  const [consensusPrompt, setConsensusPrompt] = useState('Should we prioritize enterprise retention or outbound acquisition next quarter? Give 3 actionable points.');
+  const [consensusPrompt, setConsensusPrompt] = useState('');
   const [consensusBusy, setConsensusBusy] = useState(false);
   const [consensusOut, setConsensusOut] = useState<{
     modelsQueried: number; succeededCount: number; agreementPct: number; sharedTerms: string[]; synthesis: string;
@@ -252,7 +251,7 @@ export function EnterpriseLabsPanel({
 
   const [modText, setModText] = useState('');
   const [modBusy, setModBusy] = useState(false);
-  const [modOut, setModOut] = useState<{ verdict: string; safetyScore: number; categories: string[]; summary: string; recommendedEdit: string; piiRedactedCount: number; injectionRiskScore: number; model: string } | null>(null);
+  const [modOut, setModOut] = useState<{ verdict: string; safetyScore: number | null; categories: string[]; summary: string; recommendedEdit: string; piiRedactedCount: number; injectionRiskScore: number; model: string } | null>(null);
 
   const [dedupBusy, setDedupBusy] = useState(false);
   const [dedupOut, setDedupOut] = useState<{ thresholdPct: number; conflicts: Array<{ docA: string; docB: string; titleA: string; titleB: string; similarityPct: number }> } | null>(null);
@@ -275,11 +274,11 @@ export function EnterpriseLabsPanel({
     recommendation: string;
   } | null>(null);
 
-  const [dpoPrompt, setDpoPrompt] = useState('How should customer refund requests over $500 be handled?');
-  const [dpoChosen, setDpoChosen] = useState('Verify the transaction ID in the double-entry ledger, draft a pending approval via draft_executive_approval, and upon officer sign-off, notify the client with the transaction reference.');
-  const [dpoRejected, setDpoRejected] = useState('Approve the refund immediately to avoid customer disputes without checking ledger records.');
+  const [dpoPrompt, setDpoPrompt] = useState('');
+  const [dpoChosen, setDpoChosen] = useState('');
+  const [dpoRejected, setDpoRejected] = useState('');
   const [dpoDomain, setDpoDomain] = useState('finance');
-  const [dpoRationale, setDpoRationale] = useState('Enforces segregation of financial duties and prevents unverified ledger anomalies.');
+  const [dpoRationale, setDpoRationale] = useState('');
   const [dpoBusy, setDpoBusy] = useState(false);
   const [dpoDataset, setDpoDataset] = useState<{
     pairs: Array<{ id: string; domain: string; prompt: string; chosen: string; rejected: string; rationale: string; createdAt: string }>;
@@ -521,7 +520,7 @@ export function EnterpriseLabsPanel({
                 </div>
                 {toolResult.toolTrace.length > 0 && (
                   <div className="space-y-1">
-                    <div className="text-[10px] uppercase font-mono text-sky-400">Proof-of-Work Tool Trace</div>
+                    <div className="text-[10px] uppercase font-mono text-sky-400">Tools it used</div>
                     {toolResult.toolTrace.map((t, i) => (
                       <div key={i} className="text-[11px] rounded-lg bg-[#070b15] border border-slate-800 px-2.5 py-1.5 flex justify-between gap-2">
                         <span className="font-mono text-orange-300">{t.tool}</span>
@@ -639,7 +638,7 @@ export function EnterpriseLabsPanel({
                 <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300">rerank: {streamMeta.rerankerUsed}</span>
                 {streamMeta.faithfulness && (
                   <span className={`px-2 py-0.5 rounded ${streamMeta.faithfulness.grounded ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>
-                    faithfulness {streamMeta.faithfulness.scorePct}% · {streamMeta.faithfulness.note}
+                    {streamMeta.faithfulness.scorePct === null ? 'not checked' : `AI check ${streamMeta.faithfulness.scorePct}%`} · {streamMeta.faithfulness.note}
                   </span>
                 )}
               </div>
@@ -795,9 +794,10 @@ export function EnterpriseLabsPanel({
 
           <Panel className="p-4 space-y-3">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Mic className="h-4 w-4 text-emerald-400" /> Live Mic &amp; Meeting Transcription</h3>
+            <NotSetUp ready={data.serverTools.transcribe} setting="GEMINI_API_KEY or WHISPER_BASE_URL" />
             <div className="flex flex-wrap gap-2">
               {!recording ? (
-                <button type="button" onClick={startMicRecording} disabled={mediaBusy === 'stt'} className={btnPrimaryCls}>
+                <button type="button" onClick={startMicRecording} disabled={mediaBusy === 'stt' || !data.serverTools.transcribe} className={btnPrimaryCls}>
                   <Mic className="h-3.5 w-3.5" /> Record Live Voice Note
                 </button>
               ) : (
@@ -806,7 +806,7 @@ export function EnterpriseLabsPanel({
                 </button>
               )}
               {transcriptOut && (
-                <button type="button" onClick={() => { navigator.clipboard?.writeText(transcriptOut); notify('Transcript copied.', 'success'); }} className={btnSecondaryCls}>
+                <button type="button" onClick={() => { void copyText(transcriptOut).then((ok) => (ok ? notify('Transcript copied.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error'))); }} className={btnSecondaryCls}>
                   <Copy className="h-3.5 w-3.5" /> Copy
                 </button>
               )}
@@ -815,6 +815,7 @@ export function EnterpriseLabsPanel({
               {mediaBusy === 'stt' ? 'Transcribing audio…' : 'Or upload MP3, WAV, M4A, WEBM (Gemini Transcribe / Whisper)'}
               <input
                 type="file"
+                disabled={!data.serverTools.transcribe}
                 accept="audio/*"
                 className="hidden"
                 onChange={async (e) => {
@@ -843,14 +844,15 @@ export function EnterpriseLabsPanel({
 
           <Panel className="p-4 space-y-3">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Volume2 className="h-4 w-4 text-sky-400" /> Executive Voice Briefing (TTS)</h3>
-            <textarea rows={2} value={ttsText} onChange={(e) => setTtsText(e.target.value)} className={inputCls} />
+            <NotSetUp ready={data.serverTools.speech} setting="GEMINI_API_KEY or TTS_BASE_URL" />
+            <textarea rows={2} value={ttsText} placeholder="Example: Good morning. MULTIVERSE ADVANCE systems, PostgreSQL ledger, and Hybrid RAG indexes are operating normally." onChange={(e) => setTtsText(e.target.value)} className={inputCls} />
             <div className="flex gap-2">
               <select value={ttsVoice} onChange={(e) => setTtsVoice(e.target.value)} className={inputCls}>
                 {['Kore', 'Puck', 'Charon', 'Fenrir', 'Zephyr'].map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
               <button
                 type="button"
-                disabled={mediaBusy === 'tts'}
+                disabled={mediaBusy === 'tts' || !data.serverTools.speech}
                 onClick={async () => {
                   setMediaBusy('tts');
                   try {
@@ -874,7 +876,7 @@ export function EnterpriseLabsPanel({
           {LABS_ENABLED && (
           <Panel className="p-4 space-y-3">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Radio className="h-4 w-4 text-amber-400" /> Dual-Speaker Podcast Briefing</h3>
-            <textarea rows={3} value={podcastScript} onChange={(e) => setPodcastScript(e.target.value)} className={inputCls} placeholder="Alex: ...\nSam: ..." />
+            <textarea rows={3} value={podcastScript} placeholder="Example: Alex: Welcome to your MULTIVERSE ADVANCE executive briefing. Sam: All 18 departments are online with pgvector hybrid retrieval and automated…" onChange={(e) => setPodcastScript(e.target.value)} className={inputCls} />
             <button
               type="button"
               disabled={mediaBusy === 'podcast'}
@@ -904,7 +906,7 @@ export function EnterpriseLabsPanel({
 
           <Panel className="p-4 space-y-3">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Languages className="h-4 w-4 text-indigo-400" /> Multilingual Voice Translator</h3>
-            <textarea rows={2} value={translateText} onChange={(e) => setTranslateText(e.target.value)} className={inputCls} />
+            <textarea rows={2} value={translateText} placeholder="Example: Welcome to MULTIVERSE ADVANCE. Your workspace metrics are ready for review." onChange={(e) => setTranslateText(e.target.value)} className={inputCls} />
             <div className="flex gap-2">
               <select value={targetLang} onChange={(e) => setTargetLang(e.target.value)} className={inputCls}>
                 {['French', 'Arabic', 'Spanish', 'German', 'Portuguese', 'Italian', 'Japanese', 'Chinese'].map((l) => (
@@ -913,7 +915,7 @@ export function EnterpriseLabsPanel({
               </select>
               <button
                 type="button"
-                disabled={mediaBusy === 'translate'}
+                disabled={mediaBusy === 'translate' || !data.serverTools.speech}
                 onClick={async () => {
                   setMediaBusy('translate');
                   try {
@@ -943,13 +945,13 @@ export function EnterpriseLabsPanel({
           </Panel>
 
           <Panel className="p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><ImageIcon className="h-4 w-4 text-purple-400" /> Open-Source Image Studio (FLUX / SDXL)</h3>
-            <p className="text-[11px] text-slate-400">Uses server-configured <code className="text-orange-300">IMAGE_GEN_BASE_URL</code>. Saved assets: {mediaList.length}.</p>
+            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><ImageIcon className="h-4 w-4 text-purple-400" /> Make a picture</h3>
+            <NotSetUp ready={data.serverTools.image} setting="IMAGE_GEN_BASE_URL" />
             <div className="flex gap-2">
               <input value={imgPrompt} onChange={(e) => setImgPrompt(e.target.value)} className={inputCls} placeholder="Minimal dark SaaS hero illustration…" />
               <button
                 type="button"
-                disabled={mediaBusy === 'img'}
+                disabled={mediaBusy === 'img' || !data.serverTools.image}
                 onClick={async () => {
                   setMediaBusy('img');
                   try {
@@ -972,8 +974,9 @@ export function EnterpriseLabsPanel({
           </Panel>
 
           <Panel className="p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Film className="h-4 w-4 text-rose-400" /> Open-Source Video &amp; Storyboard Studio</h3>
-            <p className="text-[11px] text-slate-400">Clip gen calls <code className="text-orange-300">VIDEO_GEN_BASE_URL</code> (Wan 2.1 / LTX-Video). Storyboard works immediately with any active LLM.</p>
+            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Film className="h-4 w-4 text-rose-400" /> Make a video</h3>
+            <p className="text-[11px] text-slate-400">The storyboard is a written plan. It works with any connected AI model.</p>
+            <NotSetUp ready={data.serverTools.video} setting="VIDEO_GEN_BASE_URL" />
             <select value={videoPlatform} onChange={(e) => setVideoPlatform(e.target.value)} className={inputCls}>
               {['Reels / Shorts / TikTok', 'LinkedIn Launch Video', 'YouTube Pre-Roll Ad', 'Product Hero Loop'].map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
@@ -1001,7 +1004,7 @@ export function EnterpriseLabsPanel({
               </button>
               <button
                 type="button"
-                disabled={mediaBusy === 'video'}
+                disabled={mediaBusy === 'video' || !data.serverTools.video}
                 onClick={async () => {
                   setMediaBusy('video');
                   try {
@@ -1017,7 +1020,7 @@ export function EnterpriseLabsPanel({
                 }}
                 className={btnSecondaryCls}
               >
-                {mediaBusy === 'video' ? 'Rendering…' : 'Render Clip (OSS)'}
+                {mediaBusy === 'video' ? 'Rendering…' : 'Make the video'}
               </button>
             </div>
             {generatedVideoUrl && <video controls src={generatedVideoUrl} className="w-full rounded-xl border border-slate-800 max-h-56" />}
@@ -1025,8 +1028,9 @@ export function EnterpriseLabsPanel({
           </Panel>
 
           <Panel className="p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Music className="h-4 w-4 text-teal-400" /> Open-Source Music &amp; Soundtrack Studio</h3>
-            <p className="text-[11px] text-slate-400">Audio gen calls <code className="text-orange-300">MUSIC_GEN_BASE_URL</code> (ACE-Step / MusicGen). Soundtrack Brief works with any active LLM.</p>
+            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Music className="h-4 w-4 text-teal-400" /> Make music</h3>
+            <p className="text-[11px] text-slate-400">The brief is a written plan. It works with any connected AI model.</p>
+            <NotSetUp ready={data.serverTools.music} setting="MUSIC_GEN_BASE_URL" />
             <input value={musicPrompt} onChange={(e) => setMusicPrompt(e.target.value)} className={inputCls} placeholder="Upbeat modern synth corporate launch intro, 118 BPM…" />
             <div className="flex flex-wrap gap-2">
               <button
@@ -1050,7 +1054,7 @@ export function EnterpriseLabsPanel({
               </button>
               <button
                 type="button"
-                disabled={mediaBusy === 'music'}
+                disabled={mediaBusy === 'music' || !data.serverTools.music}
                 onClick={async () => {
                   setMediaBusy('music');
                   try {
@@ -1066,7 +1070,7 @@ export function EnterpriseLabsPanel({
                 }}
                 className={btnSecondaryCls}
               >
-                {mediaBusy === 'music' ? 'Rendering…' : 'Render Audio (OSS)'}
+                {mediaBusy === 'music' ? 'Rendering…' : 'Make the music'}
               </button>
             </div>
             {generatedMusicUrl && <audio controls src={generatedMusicUrl} className="w-full h-9" />}
@@ -1075,10 +1079,10 @@ export function EnterpriseLabsPanel({
 
           <Panel className="lg:col-span-2 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><PhoneCall className="h-4 w-4 text-emerald-400" /> Live Executive Voice Concierge (STT → Tools → TTS)</h3>
+              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><PhoneCall className="h-4 w-4 text-emerald-400" /> Talk to the AI operator</h3>
               <div className="flex gap-2">
                 {!voiceCallActive ? (
-                  <button type="button" disabled={mediaBusy === 'voice-call'} onClick={startVoiceCallTurn} className={btnPrimaryCls}>
+                  <button type="button" disabled={mediaBusy === 'voice-call' || !data.serverTools.transcribe} onClick={startVoiceCallTurn} className={btnPrimaryCls}>
                     <PhoneCall className="h-3.5 w-3.5" /> {mediaBusy === 'voice-call' ? 'Thinking & Speaking…' : 'Speak Command'}
                   </button>
                 ) : (
@@ -1091,7 +1095,7 @@ export function EnterpriseLabsPanel({
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-slate-400">Talk directly to your AI Operator: queries live PostgreSQL ledger, CRM, tickets, campaigns, math calculator, and KB, then replies aloud (server TTS or browser voice fallback).</p>
+            <p className="text-[11px] text-slate-400">Speak to the AI operator. It can look up your ledger, clients, tickets, campaigns and documents, and answers aloud with the server voice or your browser voice.</p>
             {voiceLog.length > 0 && (
               <div className="space-y-2 max-h-48 overflow-y-auto">
                 {voiceLog.map((entry, idx) => (
@@ -1106,7 +1110,7 @@ export function EnterpriseLabsPanel({
 
           <Panel className="lg:col-span-2 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-white">Saved Multimodal Asset Library ({mediaList.length})</h3>
+              <h3 className="font-display text-sm font-bold text-white">Saved files and results ({mediaList.length})</h3>
               <div className="flex flex-wrap gap-2">
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 text-slate-500 absolute left-2.5 top-2.5" />
@@ -1116,9 +1120,11 @@ export function EnterpriseLabsPanel({
                   <option value="all">All Types</option>
                   <option value="ocr_extract">OCR Extracts</option>
                   <option value="transcript">Transcripts</option>
-                  <option value="audio_tts">Audio / Podcast</option>
+                  <option value="audio_tts">Speech</option>
                   <option value="image">Images</option>
-                  <option value="video_plan">Video / Storyboard</option>
+                  <option value="video">Videos</option>
+                  <option value="music">Music</option>
+                  <option value="video_plan">Storyboards</option>
                 </select>
               </div>
             </div>
@@ -1135,12 +1141,13 @@ export function EnterpriseLabsPanel({
                           <div className="font-semibold text-white truncate">{m.title}</div>
                           <div className="font-mono text-[10px] text-slate-500">{m.mediaType} · {m.provider}</div>
                         </div>
-                        <button type="button" onClick={async () => { await apiCall(`/api/media-assets/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); notify('Asset deleted.', 'info'); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                        <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/media-assets/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); notify('Asset deleted.', 'info'); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                       </div>
+                      {m.fileBytes ? <StoredFile id={m.id} workspaceId={data.activeWorkspaceId} title={m.title} mimeType={m.mimeType} bytes={m.fileBytes} /> : null}
                       {m.contentUrl && m.mediaType === 'image' && <img src={m.contentUrl} alt={m.title} className="rounded-lg max-h-24 object-contain" />}
                       {textPayload && <div className="text-[10px] text-slate-400 line-clamp-3 font-mono whitespace-pre-wrap">{textPayload.slice(0, 220)}</div>}
                       <div className="flex gap-3 pt-1">
-                        {textPayload && <button type="button" onClick={() => { navigator.clipboard?.writeText(textPayload); notify('Copied asset output.', 'success'); }} className="text-[10px] text-sky-400 hover:underline cursor-pointer">Copy</button>}
+                        {textPayload && <button type="button" onClick={() => { void copyText(textPayload).then((ok) => (ok ? notify('Copied asset output.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error'))); }} className="text-[10px] text-sky-400 hover:underline cursor-pointer">Copy</button>}
                         {textPayload && (
                           <button
                             type="button"
@@ -1159,7 +1166,7 @@ export function EnterpriseLabsPanel({
                     </div>
                   );
                 })}
-              {mediaList.length === 0 && <div className="text-[11px] text-slate-500">Generated OCR scans, transcripts, podcasts, storyboards, and images appear here automatically.</div>}
+              {mediaList.length === 0 && <div className="text-[11px] text-slate-500">Nothing saved yet. Pictures, sound, transcripts and storyboards you make appear here.</div>}
             </div>
           </Panel>
         </div>
@@ -1186,7 +1193,7 @@ export function EnterpriseLabsPanel({
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <Panel className="xl:col-span-7 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Layers className="h-4 w-4 text-orange-400" /> Smart Provider Routing &amp; Failover Preview</h3>
+                <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Layers className="h-4 w-4 text-orange-400" /> Which AI provider is tried first</h3>
                 <button
                   type="button"
                   onClick={async () => {
@@ -1249,7 +1256,7 @@ export function EnterpriseLabsPanel({
 
             <Panel className="xl:col-span-5 p-4 space-y-2 text-xs">
               <h3 className="font-display text-sm font-bold text-white">Multimodal &amp; Open-Source Stack</h3>
-              <p className="text-slate-400">Zero vendor lock-in: configure optional server env vars below to unlock self-hosted open-weight models alongside standard Gemini API endpoints.</p>
+              <p className="text-slate-400">A catalogue, not a list of working models. A model works only after you connect a server or key that offers it, and a test call answered.</p>
               <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
                 {['OLLAMA_BASE_URL', 'OPENAI_COMPAT_API_KEY', 'WHISPER_BASE_URL', 'TTS_BASE_URL', 'IMAGE_GEN_BASE_URL', 'IMAGE_EDIT_BASE_URL', 'VIDEO_GEN_BASE_URL', 'MUSIC_GEN_BASE_URL', 'THREE_D_GEN_BASE_URL', 'GEMINI_API_KEY'].map((k) => {
                   const active = catalogModels.some((m) => m.envVarHint === k && m.configured);
@@ -1309,7 +1316,7 @@ export function EnterpriseLabsPanel({
                         {m.envVarHint === 'OLLAMA_BASE_URL' && m.openSource && (
                           <button
                             type="button"
-                            disabled={pullBusyModel === m.id}
+                            disabled={pullBusyModel === m.id || !data.serverTools.ollama}
                             onClick={async () => {
                               setPullBusyModel(m.id);
                               try {
@@ -1340,9 +1347,9 @@ export function EnterpriseLabsPanel({
         <div className="space-y-4">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
             <Panel className="xl:col-span-7 p-4 space-y-3">
-              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Scale className="h-4 w-4 text-orange-400" /> Multi-Model Consensus Arena (Open-Source + Gemini)</h3>
+              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Scale className="h-4 w-4 text-orange-400" /> Ask several AI models at once</h3>
               <p className="text-[11px] text-slate-400">Runs your prompt simultaneously across up to 3 active providers, measures cross-model agreement %, and synthesizes the strongest answer.</p>
-              <textarea rows={2} value={consensusPrompt} onChange={(e) => setConsensusPrompt(e.target.value)} className={inputCls} />
+              <textarea rows={2} value={consensusPrompt} placeholder="Example: Should we prioritize enterprise retention or outbound acquisition next quarter? Give 3 actionable points." onChange={(e) => setConsensusPrompt(e.target.value)} className={inputCls} />
               <button
                 type="button"
                 disabled={consensusBusy}
@@ -1382,8 +1389,8 @@ export function EnterpriseLabsPanel({
             </Panel>
 
             <Panel className="xl:col-span-5 p-4 space-y-3">
-              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><TrendingUp className="h-4 w-4 text-emerald-400" /> Deterministic Cashflow Forecaster</h3>
-              <p className="text-[11px] text-slate-400">Linear trend + confidence bands computed directly from posted PostgreSQL ledger &amp; invoice history.</p>
+              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><TrendingUp className="h-4 w-4 text-emerald-400" /> Cash flow trend line</h3>
+              <p className="text-[11px] text-slate-400">A straight line through your past months, continued forward. An estimate, not a promise.</p>
               <div className="flex gap-2">
                 <select value={forecastHorizon} onChange={(e) => setForecastHorizon(Number(e.target.value))} className={`${inputCls} max-w-[160px]`}>
                   <option value={3}>Next 3 Months</option>
@@ -1434,7 +1441,7 @@ export function EnterpriseLabsPanel({
 
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             <Panel className="p-4 space-y-3">
-              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-amber-400" /> Safety &amp; Brand Moderation (Llama-Guard Rubric)</h3>
+              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><ShieldAlert className="h-4 w-4 text-amber-400" /> Safety &amp; Brand Moderation</h3>
               <textarea rows={2} value={modText} onChange={(e) => setModText(e.target.value)} className={inputCls} placeholder="Paste social draft, email, or user input to screen for safety, PII, and prompt injection…" />
               <button
                 type="button"
@@ -1458,7 +1465,7 @@ export function EnterpriseLabsPanel({
                 <div className="rounded-xl bg-[#070b15] border border-slate-800 p-3 text-xs space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge status={modOut.verdict} />
-                    <span className="font-mono text-emerald-300">Safety {modOut.safetyScore}/100</span>
+                    <span className="font-mono text-emerald-300">{modOut.safetyScore === null ? 'No safety score' : `Safety ${modOut.safetyScore}/100 (AI opinion)`}</span>
                     <span className="font-mono text-[10px] text-slate-400">PII redacted: {modOut.piiRedactedCount} · Injection: {modOut.injectionRiskScore} · {modOut.model}</span>
                   </div>
                   <div className="text-slate-300">{modOut.summary}</div>
@@ -1508,19 +1515,19 @@ export function EnterpriseLabsPanel({
           <Panel className="p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-                <TrendingUp className="h-4 w-4 text-emerald-400" /> Frontier Financial IRR &amp; Capital Hurdle Rate Engine
+                <TrendingUp className="h-4 w-4 text-emerald-400" /> Is this investment worth it? (IRR and NPV)
               </h3>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                Newton-Raphson Solver + Double-Entry Extrapolation
+                Calculated from your numbers only
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Deterministic capital expenditure evaluation solving Internal Rate of Return (IRR), Net Present Value (NPV), and payback horizon against your corporate hurdle rate.
+              Enter what you would pay and what you expect to get back each year. The result is only as good as those expectations.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Initial Capital Outlay ($ USD)</label>
+                <label className="text-[11px] text-slate-400 block mb-1">You pay now ($)</label>
                 <input
                   type="number"
                   value={irrOutlay}
@@ -1530,7 +1537,7 @@ export function EnterpriseLabsPanel({
                 />
               </div>
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Hurdle Discount Rate (%)</label>
+                <label className="text-[11px] text-slate-400 block mb-1">Yearly return you want (%)</label>
                 <input
                   type="number"
                   value={irrDiscount}
@@ -1540,7 +1547,7 @@ export function EnterpriseLabsPanel({
                 />
               </div>
               <div>
-                <label className="text-[11px] text-slate-400 block mb-1">Projected Cashflows (Y1 to Y5, comma-separated)</label>
+                <label className="text-[11px] text-slate-400 block mb-1">You expect back, year by year (with commas)</label>
                 <input
                   type="text"
                   value={irrCashflows}
@@ -1554,22 +1561,22 @@ export function EnterpriseLabsPanel({
             <div className="flex justify-end gap-2 pt-1">
               <button
                 type="button"
-                disabled={irrBusy}
+                disabled={irrBusy || !irrOutlay || !irrCashflows.trim()}
                 onClick={async () => {
                   setIrrBusy(true);
                   try {
-                    const cfs = irrCashflows.split(',').map((s) => Number(s.trim())).filter((n) => !isNaN(n));
+                    const cfs = irrCashflows.split(',').map((s) => s.trim()).filter(Boolean).map(Number);
                     const res = await apiCall('/api/analytics/financial-model', {
                       method: 'POST',
                       body: JSON.stringify({
                         workspaceId: data.activeWorkspaceId,
-                        initialOutlay: irrOutlay ? Number(irrOutlay) : undefined,
-                        cashflows: cfs.length > 0 ? cfs : undefined,
-                        discountRate: (irrDiscount || 10) / 100,
+                        initialOutlay: Number(irrOutlay),
+                        cashflows: cfs,
+                        discountRate: irrDiscount / 100,
                       }),
                     });
                     setIrrOut(res);
-                    notify(`Financial analysis complete: ${res.verdict} (IRR ${res.irrPercentage ?? 'N/A'}%)`, 'success');
+                    notify(`Financial analysis complete: ${res.verdict} (IRR ${res.irrPercentage === null ? 'not defined' : `${res.irrPercentage}%`})`, 'success');
                   } catch (err) {
                     notify(err instanceof Error ? err.message : 'Financial analysis failed', 'error');
                   } finally {
@@ -1578,7 +1585,7 @@ export function EnterpriseLabsPanel({
                 }}
                 className={`${btnPrimaryCls} !bg-emerald-600 hover:!bg-emerald-500 text-white font-bold flex items-center gap-2`}
               >
-                {irrBusy ? 'Solving IRR & NPV...' : 'Run Financial IRR Solver'}
+                {irrBusy ? 'Calculating…' : 'Calculate'}
               </button>
             </div>
 
@@ -1608,7 +1615,7 @@ export function EnterpriseLabsPanel({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-5 gap-2 text-center font-mono text-[11px]">
+                <div className="grid grid-cols-3 gap-2 text-center font-mono text-[11px] sm:grid-cols-5">
                   {irrOut.cashflows.map((cf, i) => (
                     <div key={i} className="p-2 rounded-lg bg-slate-900 border border-slate-800">
                       <div className="text-[10px] uppercase text-slate-500">Year {i + 1}</div>
@@ -1618,7 +1625,7 @@ export function EnterpriseLabsPanel({
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 text-xs text-slate-300">
-                  <span className="font-bold text-slate-200">AI Financial Executive Summary: </span>
+                  <span className="font-bold text-slate-200">Result: </span>
                   {irrOut.recommendation}
                 </div>
               </div>
@@ -1630,7 +1637,7 @@ export function EnterpriseLabsPanel({
       {/* 4. CALIBRATED DECISION SCORING */}
       {tab === 'scoring' && (
         <Panel className="p-4 space-y-3 max-w-3xl">
-          <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Gauge className="h-4 w-4 text-orange-400" /> Calibrated Business Decision Engine</h3>
+          <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Gauge className="h-4 w-4 text-orange-400" /> AI score for one case</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <select value={scoreType} onChange={(e) => setScoreType(e.target.value as typeof scoreType)} className={inputCls}>
               <option value="lead_score">Lead Conversion Score</option>
@@ -1762,7 +1769,7 @@ export function EnterpriseLabsPanel({
                   <div className="flex justify-between gap-2"><span className="font-semibold text-white">{w.name} ({w.direction})</span><StatusBadge status={w.lastStatus} /></div>
                   <div className="font-mono text-[10px] text-slate-500 truncate">{w.direction === 'inbound' ? `/api/webhooks/inbound/${w.id}` : w.url}</div>
                   <div className="flex gap-2">
-                    {w.direction === 'outbound' && <button type="button" onClick={async () => { const r = await apiCall(`/api/webhooks/${w.id}/test`, { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId }) }); notify(`Dispatched ${r.sent}/${r.matched}.`, 'success'); await onRefresh(); }} className="text-[10px] text-sky-400 hover:underline cursor-pointer">Send Test</button>}
+                    {w.direction === 'outbound' && <button type="button" onClick={async () => { const r = await apiCall(`/api/webhooks/${w.id}/test`, { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId }) }); notify(r.sent ? `The webhook accepted the test (${r.lastAnswer}).` : `The webhook did not accept the test: ${r.lastAnswer}`, r.sent ? 'success' : 'error'); await onRefresh(); }} className="text-[10px] text-sky-400 hover:underline cursor-pointer">Send Test</button>}
                     <button type="button" onClick={async () => { await apiCall(`/api/webhooks/${w.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-[10px] text-rose-400 hover:underline cursor-pointer">Delete</button>
                   </div>
                 </div>
@@ -1860,7 +1867,7 @@ export function EnterpriseLabsPanel({
                   e.preventDefault();
                   await apiCall('/api/members', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, ...memberForm }) });
                   setMemberForm({ email: '', displayName: '', role: 'manager', mfaRequired: false });
-                  notify('Member invited.', 'success');
+                  notify('Member added to the list. No email was sent: tell them yourself.', 'success');
                   await onRefresh();
                 }}
                 className="grid grid-cols-1 sm:grid-cols-3 gap-2"
@@ -1875,7 +1882,7 @@ export function EnterpriseLabsPanel({
                 {members.map((m) => (
                   <div key={m.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#070b15] border border-slate-800 px-3 py-2 text-xs">
                     <div><div className="text-white font-semibold">{m.email}</div><div className="text-[10px] text-slate-500 uppercase">{m.role} · {m.status}{m.mfaRequired ? ' · MFA' : ''}</div></div>
-                    <button type="button" onClick={async () => { await apiCall(`/api/members/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-rose-400 hover:underline text-[10px] cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/members/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-rose-400 hover:underline text-[10px] cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 ))}
                 {members.length === 0 && <div className="text-[11px] text-slate-500">Only workspace owner currently has access. Invite team members above.</div>}
@@ -1885,7 +1892,7 @@ export function EnterpriseLabsPanel({
 
           {LABS_ENABLED && (
           <Panel className="p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Cpu className="h-4 w-4 text-purple-400" /> LoRA / QLoRA / Modelfile Training Job Registry</h3>
+            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Cpu className="h-4 w-4 text-purple-400" /> Training settings files</h3>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1960,7 +1967,7 @@ export function EnterpriseLabsPanel({
             </div>
             {selectedConfig && (
               <div className="relative">
-                <button type="button" onClick={() => { navigator.clipboard?.writeText(selectedConfig); notify('Config copied.', 'success'); }} className="absolute top-2 right-2 px-2 py-1 rounded bg-slate-800 text-[10px] text-white inline-flex items-center gap-1 cursor-pointer"><Copy className="h-3 w-3" /> Copy</button>
+                <button type="button" onClick={() => { void copyText(selectedConfig).then((ok) => (ok ? notify('Config copied.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error'))); }} className="absolute top-2 right-2 px-2 py-1 rounded bg-slate-800 text-[10px] text-white inline-flex items-center gap-1 cursor-pointer"><Copy className="h-3 w-3" /> Copy</button>
                 <pre className="rounded-xl bg-[#070b15] border border-slate-800 p-3 text-[10px] font-mono text-sky-300 overflow-x-auto max-h-56">{selectedConfig}</pre>
               </div>
             )}
@@ -2049,9 +2056,8 @@ export function EnterpriseLabsPanel({
                 <label className="text-[11px] text-slate-400 block mb-1">Prompt / Scenario</label>
                 <input
                   required
-                  value={dpoPrompt}
+                  value={dpoPrompt} placeholder="Example: How should customer refund requests over $500 be handled?"
                   onChange={(e) => setDpoPrompt(e.target.value)}
-                  placeholder="Enter employee prompt or operational instruction..."
                   className={inputCls}
                 />
               </div>
@@ -2064,9 +2070,8 @@ export function EnterpriseLabsPanel({
                   <textarea
                     rows={3}
                     required
-                    value={dpoChosen}
+                    value={dpoChosen} placeholder="Example: Verify the transaction ID in the double-entry ledger, draft a pending approval via draft_executive_approval, and upon officer sign-off, notify the…"
                     onChange={(e) => setDpoChosen(e.target.value)}
-                    placeholder="Precise, policy-compliant, verified answer..."
                     className={`${inputCls} border-emerald-500/40 focus:border-emerald-500`}
                   />
                 </div>
@@ -2077,9 +2082,8 @@ export function EnterpriseLabsPanel({
                   <textarea
                     rows={3}
                     required
-                    value={dpoRejected}
+                    value={dpoRejected} placeholder="Example: Approve the refund immediately to avoid customer disputes without checking ledger records."
                     onChange={(e) => setDpoRejected(e.target.value)}
-                    placeholder="Sloppy, unverified, or non-compliant answer..."
                     className={`${inputCls} border-rose-500/40 focus:border-rose-500`}
                   />
                 </div>
@@ -2088,9 +2092,8 @@ export function EnterpriseLabsPanel({
               <div>
                 <label className="text-[11px] text-slate-400 block mb-1">Alignment Rationale / Rubric</label>
                 <input
-                  value={dpoRationale}
+                  value={dpoRationale} placeholder="Example: Enforces segregation of financial duties and prevents unverified ledger anomalies."
                   onChange={(e) => setDpoRationale(e.target.value)}
-                  placeholder="Explain why the chosen response aligns with company policy over the rejected one..."
                   className={inputCls}
                 />
               </div>

@@ -25,6 +25,8 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
   const [topic, setTopic] = useState('');
   const [sending, setSending] = useState(false);
   const [generatingMtg, setGeneratingMtg] = useState<string | null>(null);
+  const [notesFor, setNotesFor] = useState<string | null>(null);
+  const [mtgNotes, setMtgNotes] = useState('');
   const [directBody, setDirectBody] = useState('');
   const [mtgTitle, setMtgTitle] = useState('');
   const [mtgObj, setMtgObj] = useState('');
@@ -123,7 +125,7 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
     });
     setMtgTitle('');
     setMtgObj('');
-    notify('AI meeting scheduled.', 'success');
+    notify('Meeting saved.', 'success');
     await onRefresh();
   };
 
@@ -132,9 +134,11 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
     try {
       await apiCall(`/api/meetings/${mtgId}/generate-minutes`, {
         method: 'POST',
-        body: JSON.stringify({ workspaceId: data.activeWorkspaceId }),
+        body: JSON.stringify({ workspaceId: data.activeWorkspaceId, notes: mtgNotes }),
       });
-      notify('AI meeting minutes generated and saved.', 'success');
+      notify('Minutes written from your notes and saved.', 'success');
+      setNotesFor(null);
+      setMtgNotes('');
       await onRefresh();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to generate minutes', 'error');
@@ -149,7 +153,7 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
     <div>
       <PageHeader
         title="06 · Communication Center"
-        subtitle="Internal AI messaging channels, agent-to-agent AI memos, AI meeting minutes, announcements, and escalations."
+        subtitle="Internal AI messaging channels, agent-to-agent AI memos, meeting minutes from your notes, announcements, and escalations."
         actions={
           <button
             type="button"
@@ -228,7 +232,7 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-[10px] text-slate-500">{String(m.createdAt).slice(0, 16).replace('T', ' ')}</span>
-                    <button
+                    <button aria-label="Delete"
                       type="button"
                       onClick={async () => {
                         await apiCall(`/api/resources/messages/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -251,7 +255,7 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
       {tab === 'meetings' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <Panel className="lg:col-span-4 p-4">
-            <h3 className="font-display text-sm font-bold text-white mb-3">Schedule AI Review Meeting</h3>
+            <h3 className="font-display text-sm font-bold text-white mb-3">Plan a meeting</h3>
             <form onSubmit={handleAddMeeting} className="space-y-3">
               <input required value={mtgTitle} onChange={(e) => setMtgTitle(e.target.value)} className={inputCls} placeholder="Meeting Title" />
               <textarea required rows={3} value={mtgObj} onChange={(e) => setMtgObj(e.target.value)} className={inputCls} placeholder="Objective & expected decisions" />
@@ -265,13 +269,22 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
                   <span className="text-sm font-bold text-white">{m.title}</span>
                   <div className="flex items-center gap-2">
                     <StatusBadge status={m.status} />
-                    <button type="button" disabled={generatingMtg === m.id} onClick={() => handleGenerateMinutes(m.id)} className={btnSecondaryCls}>
-                      <Sparkles className="h-3 w-3 text-orange-400" /> {generatingMtg === m.id ? 'Running…' : 'AI Minutes'}
+                    <button type="button" onClick={() => { setNotesFor(notesFor === m.id ? null : m.id); setMtgNotes(''); }} className={btnSecondaryCls}>
+                      <Sparkles className="h-3 w-3 text-orange-400" /> Write minutes
                     </button>
-                    <button type="button" onClick={async () => { await apiCall(`/api/resources/meetings/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/meetings/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
                 <p className="text-slate-400">{m.objective}</p>
+                {notesFor === m.id && (
+                  <div className="space-y-2">
+                    <label className="block text-slate-400" htmlFor={`notes-${m.id}`}>Paste your notes or the transcript. The AI writes the minutes from this text only.</label>
+                    <textarea id={`notes-${m.id}`} rows={5} value={mtgNotes} onChange={(e) => setMtgNotes(e.target.value)} className={inputCls} />
+                    <button type="button" disabled={generatingMtg === m.id || mtgNotes.trim().length < 20} onClick={() => handleGenerateMinutes(m.id)} className={btnPrimaryCls}>
+                      {generatingMtg === m.id ? 'Writing…' : 'Write the minutes'}
+                    </button>
+                  </div>
+                )}
                 {m.discussionSummary && <p className="text-slate-300 bg-[#0c1322] p-2.5 rounded-lg border border-slate-800 whitespace-pre-wrap">{m.discussionSummary}</p>}
                 {m.actionItems?.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300 pt-1">
@@ -322,7 +335,7 @@ export function CommunicationModule({ data, onRefresh, apiCall, notify, onOpenAp
                   <div className="text-[10px] text-orange-400 mt-0.5">By {a.authorName}</div>
                   <p className="text-xs text-slate-300 mt-1.5">{a.body}</p>
                 </div>
-                <button type="button" onClick={async () => { await apiCall(`/api/resources/announcements/${a.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 shrink-0 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/announcements/${a.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 shrink-0 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             ))}
           </Panel>
@@ -450,7 +463,6 @@ export function CrmModule({ data, onRefresh, apiCall, notify, onOpenImport }: Mo
           method: 'POST',
           body: JSON.stringify({
             workspaceId: data.activeWorkspaceId,
-            number: `INV-${Math.floor(1000 + Math.random() * 8999)}`,
             clientId: selectedClient.id,
             counterparty: selectedClient.name,
             type: 'receivable',

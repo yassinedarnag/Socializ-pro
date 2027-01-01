@@ -36,7 +36,7 @@ interface SwarmRunResult {
     role: string;
     subTask: string;
     output: string;
-    confidencePct: number;
+    error?: string | null;
     latencyMs: number;
   }>;
   critiqueNotes: string;
@@ -64,7 +64,7 @@ export function Wave5AutonomousTab({
   apiCall,
   notify,
 }: Pick<ModuleProps, 'data' | 'apiCall' | 'notify'>) {
-  // 1. Live LLM Observability + Red-Team Security Suite
+  // 1. Live LLM Observability + Built-in rule checks
   const [obs, setObs] = useState<ObservabilityData | null>(null);
   const [obsLoading, setObsLoading] = useState(false);
   const [redTeamBusy, setRedTeamBusy] = useState(false);
@@ -76,9 +76,7 @@ export function Wave5AutonomousTab({
   } | null>(null);
 
   // 2. A2A Multi-Agent Swarm & Reflection Engine
-  const [swarmObjective, setSwarmObjective] = useState(
-    'Design a 30-day Q2 revenue expansion and overdue-invoice recovery plan across Finance, Sales, and Operations.',
-  );
+  const [swarmObjective, setSwarmObjective] = useState('');
   const [swarmBusy, setSwarmBusy] = useState(false);
   const [swarmOut, setSwarmOut] = useState<SwarmRunResult | null>(null);
   const [a2aCard, setA2aCard] = useState<Record<string, unknown> | null>(null);
@@ -86,7 +84,7 @@ export function Wave5AutonomousTab({
   // 3. Persistent Agent Episodic Memory (Mem0 / Letta)
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [memType, setMemType] = useState<'semantic' | 'episodic' | 'procedural' | 'preference'>('semantic');
-  const [memTopic, setMemTopic] = useState('client_policy');
+  const [memTopic, setMemTopic] = useState('');
   const [memContent, setMemContent] = useState('');
   const [memAgentId, setMemAgentId] = useState('');
   const [memQuery, setMemQuery] = useState('');
@@ -145,12 +143,12 @@ export function Wave5AutonomousTab({
 
   return (
     <div className="space-y-4">
-      {/* 1. Real-Time LLM Observability & Red-Team Security Suite */}
+      {/* 1. Real-Time LLM Observability & Built-in rule checks */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         <Panel className="xl:col-span-7 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <Activity className="h-4 w-4 text-emerald-400" /> Live AI Observability &amp; Cost Telemetry
+              <Activity className="h-4 w-4 text-emerald-400" /> AI use and estimated cost
             </h3>
             <button type="button" onClick={loadTelemetryAndMemories} className={btnSecondaryCls}>
               {obsLoading ? 'Refreshing…' : 'Refresh Metrics'}
@@ -200,7 +198,7 @@ export function Wave5AutonomousTab({
         <Panel className="xl:col-span-5 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-orange-400" /> Red-Team Security Suite
+              <ShieldCheck className="h-4 w-4 text-orange-400" /> Built-in rule checks
             </h3>
             <button
               type="button"
@@ -222,11 +220,11 @@ export function Wave5AutonomousTab({
               }}
               className={btnPrimaryCls}
             >
-              {redTeamBusy ? 'Probing…' : 'Run Security Probes'}
+              {redTeamBusy ? 'Probing…' : 'Run the checks'}
             </button>
           </div>
           <p className="text-[11px] text-slate-400">
-            Tests prompt-injection firewall, secret/PII redaction, SSRF cloud-metadata blocking, and NL2SQL tenant isolation.
+            Gives the built-in filters a fixed list of bad examples and shows which were stopped. It is not a full security test.
           </p>
           {redTeamOut && (
             <div className="space-y-1.5">
@@ -255,10 +253,10 @@ export function Wave5AutonomousTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <Network className="h-4 w-4 text-orange-400" /> A2A Multi-Agent Swarm &amp; Critique Loop
+              <Network className="h-4 w-4 text-orange-400" /> Team of AI employees
             </h3>
             <p className="text-[11px] text-slate-400">
-              Lead Orchestrator recalls persistent memories, delegates subtasks across 3 specialist AI employees in parallel, critiques outputs, and persists an executive plan.
+              Three AI employees answer the same goal at the same time, each from their own role. The lead compares the answers and writes one plan. Each is one AI call; they do not carry out the plan.
             </p>
           </div>
           <button
@@ -281,10 +279,9 @@ export function Wave5AutonomousTab({
         <div className="flex flex-wrap gap-2">
           <input
             aria-label="Multi-agent swarm objective"
-            value={swarmObjective}
+            value={swarmObjective} placeholder="Example: Design a 30-day Q2 revenue expansion and overdue-invoice recovery plan across Finance, Sales, and Operations."
             onChange={(e) => setSwarmObjective(e.target.value)}
             className={`${inputCls} flex-1 min-w-[260px]`}
-            placeholder="Describe a cross-departmental strategic objective…"
           />
           <button
             type="button"
@@ -329,15 +326,14 @@ export function Wave5AutonomousTab({
                 <div key={s.agentId} className="rounded-xl bg-[#070b15] border border-slate-800 p-3 text-xs space-y-1">
                   <div className="flex justify-between gap-2">
                     <span className="font-bold text-white">{s.agentName}</span>
-                    <span className="font-mono text-[10px] text-emerald-300">{s.confidencePct}%</span>
                   </div>
                   <div className="text-[10px] text-orange-300">{s.role}</div>
-                  <div className="text-[11px] text-slate-300 whitespace-pre-wrap max-h-36 overflow-y-auto">{s.output}</div>
+                  <div className="text-[11px] text-slate-300 whitespace-pre-wrap max-h-36 overflow-y-auto">{s.error ? <span className="text-amber-500">Did not answer: {s.error}</span> : s.output}</div>
                 </div>
               ))}
             </div>
             <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2.5 text-[11px] text-amber-200">
-              <span className="font-bold">Reflection Critique:</span> {swarmOut.critiqueNotes}
+              <span className="font-bold">Remarks of the lead:</span> {swarmOut.critiqueNotes}
             </div>
             <div className="rounded-xl bg-[#070b15] border border-emerald-500/30 p-3 text-xs text-slate-100 whitespace-pre-wrap max-h-60 overflow-y-auto">
               {swarmOut.finalSynthesis}
@@ -386,7 +382,7 @@ export function Wave5AutonomousTab({
                 <option value="procedural">Procedural Rule</option>
                 <option value="preference">Owner Preference</option>
               </select>
-              <input aria-label="Memory topic" value={memTopic} onChange={(e) => setMemTopic(e.target.value)} className={inputCls} placeholder="Topic tag" />
+              <input aria-label="Memory topic" value={memTopic} placeholder="Example: client_policy" onChange={(e) => setMemTopic(e.target.value)} className={inputCls} />
               <select aria-label="Target agent" value={memAgentId} onChange={(e) => setMemAgentId(e.target.value)} className={inputCls}>
                 <option value="">Workspace Shared</option>
                 {agents.map((a) => (

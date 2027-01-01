@@ -252,7 +252,7 @@ export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleP
                       </select>
                     </td>
                     <td className="p-3 text-right whitespace-nowrap space-x-2">
-                      <button
+                      <button aria-label="Edit position"
                         type="button"
                         onClick={() => setEditingPos({ id: pos.id, title: pos.title, tier: pos.tier })}
                         className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -260,7 +260,7 @@ export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleP
                       >
                         <Edit3 className="h-3.5 w-3.5 inline" />
                       </button>
-                      <button
+                      <button aria-label="Delete"
                         type="button"
                         onClick={async () => {
                           await apiCall(`/api/resources/positions/${pos.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -295,7 +295,7 @@ export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleP
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs font-bold text-orange-400">{obj.progressPct}%</span>
-                    <button
+                    <button aria-label="Edit objective"
                       type="button"
                       onClick={() => setEditingObj({ id: obj.id, title: obj.title, targetDate: obj.targetDate || '', outcome: obj.outcome || '' })}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -303,7 +303,7 @@ export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleP
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Delete"
                       type="button"
                       onClick={async () => {
                         await apiCall(`/api/resources/objectives/${obj.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -351,7 +351,7 @@ export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleP
                   <td className="p-3"><StatusBadge status={d.approvalStatus} /></td>
                   <td className="p-3 text-slate-400">{d.outcome}</td>
                   <td className="p-3 text-right whitespace-nowrap space-x-2">
-                    <button
+                    <button aria-label="Edit decision"
                       type="button"
                       onClick={() => setEditingDec({ id: d.id, title: d.title, approvalStatus: d.approvalStatus, outcome: d.outcome || '' })}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -359,7 +359,7 @@ export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleP
                     >
                       <Edit3 className="h-3.5 w-3.5 inline" />
                     </button>
-                    <button
+                    <button aria-label="Delete"
                       type="button"
                       onClick={async () => {
                         await apiCall(`/api/resources/decisions/${d.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -527,7 +527,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
   const [newTool, setNewTool] = useState('');
   const [newScope, setNewScope] = useState('');
   const [workforceTab, setWorkforceTab] = useState<'roster' | 'council'>('roster');
-  const [initiative, setInitiative] = useState('Evaluate allocating $25,000 capital outlay to acquire an open-source AI workflow automation engine.');
+  const [initiative, setInitiative] = useState('');
   const [councilBudget, setCouncilBudget] = useState<number | ''>(25000);
   const [recordDecision, setRecordDecision] = useState(true);
   const [debating, setDebating] = useState(false);
@@ -792,7 +792,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
                     <span className="text-[10px] font-mono text-slate-500">{runs.length} verified runs</span>
                     <div className="flex items-center gap-1.5">
                       {a.status === 'error' && (
-                        <button
+                        <button aria-label="Restart / clear error"
                           type="button"
                           onClick={() => updateAgent(a.id, { status: 'active' })}
                           className="p-1.5 rounded-lg border border-amber-500/40 text-amber-400 hover:bg-amber-500/10 cursor-pointer"
@@ -801,7 +801,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
                           <RotateCw className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <button type="button" onClick={() => cloneAgent(a)} className="p-1.5 rounded-lg border border-slate-700/60 text-slate-400 hover:text-sky-400 cursor-pointer" title="Clone AI employee">
+                      <button aria-label="Clone AI employee" type="button" onClick={() => cloneAgent(a)} className="p-1.5 rounded-lg border border-slate-700/60 text-slate-400 hover:text-sky-400 cursor-pointer" title="Clone AI employee">
                         <Copy className="h-3.5 w-3.5" />
                       </button>
                       <button
@@ -882,9 +882,8 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
               </label>
               <textarea
                 rows={3}
-                value={initiative}
+                value={initiative} placeholder="Example: Evaluate allocating $25,000 capital outlay to acquire an open-source AI workflow automation engine."
                 onChange={(e) => setInitiative(e.target.value)}
-                placeholder="Describe the high-stakes initiative, investment, M&A target, or policy change for the Executive Board..."
                 className={`${inputCls} w-full resize-none`}
               />
 
@@ -1201,7 +1200,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
                 {(selected.memoryNotes || []).map((note, idx) => (
                   <div key={idx} className="flex items-center justify-between gap-2 rounded-lg bg-[#070b15] border border-slate-800 px-2.5 py-1.5 text-[11px] text-slate-300">
                     <span className="truncate">{note}</span>
-                    <button
+                    <button aria-label="Delete memory note"
                       type="button"
                       onClick={async () => {
                         const updatedNotes = (selected.memoryNotes || []).filter((_, i) => i !== idx);
@@ -1317,7 +1316,7 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
                       <div className="min-w-0">
                         <div className="text-slate-200 truncate">{ex.outputSummary || ex.errorMessage || 'Run recorded'}</div>
                         <div className="font-mono text-slate-500">
-                          {ex.model} · {ex.latencyMs}ms · ${ex.estimatedCostUsd.toFixed(4)} · #{ex.verificationHash}
+                          {ex.model} · {ex.latencyMs}ms · {ex.estimatedCostUsd === null ? 'cost not known' : `about $${ex.estimatedCostUsd.toFixed(4)}`} · #{ex.verificationHash}
                         </div>
                       </div>
                       <StatusBadge status={ex.status} />

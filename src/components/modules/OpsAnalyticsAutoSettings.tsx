@@ -8,6 +8,7 @@ import {
   formatCurrency,
 } from '../../utils/bosMetrics.ts';
 import {
+  WORKFLOW_TRIGGERS,
   analyzeWorkspaceIntelligence,
   buildExecutiveMarkdownReport,
   computeDepartmentScorecards,
@@ -163,7 +164,7 @@ export function OperationsModule({ data, onRefresh, apiCall, notify, onOpenImpor
                       <option value="on_hold">on_hold</option>
                       <option value="completed">completed</option>
                     </select>
-                    <button
+                    <button aria-label="Edit project"
                       type="button"
                       onClick={() => setEditingProj({ id: p.id, name: p.name, budgetUsd: p.budgetUsd })}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -171,7 +172,7 @@ export function OperationsModule({ data, onRefresh, apiCall, notify, onOpenImpor
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" onClick={async () => { await apiCall(`/api/resources/projects/${p.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/projects/${p.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
                 <input type="range" min={0} max={100} value={p.progressPct} onChange={async (e) => { await apiCall(`/api/resources/projects/${p.id}`, { method: 'PATCH', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, progressPct: Number(e.target.value) }) }); await onRefresh(); }} className="w-full accent-orange-500 cursor-pointer" />
@@ -190,7 +191,7 @@ export function OperationsModule({ data, onRefresh, apiCall, notify, onOpenImpor
                   <p className="text-slate-400 mt-1 whitespace-pre-wrap">{s.content}</p>
                 </div>
                 <div className="flex items-start gap-2 shrink-0">
-                  <button
+                  <button aria-label="Edit SOP"
                     type="button"
                     onClick={() => setEditingSop({ id: s.id, title: s.title, category: s.category, version: s.version, content: s.content })}
                     className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -198,7 +199,7 @@ export function OperationsModule({ data, onRefresh, apiCall, notify, onOpenImpor
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                   </button>
-                  <button type="button" onClick={async () => { await apiCall(`/api/resources/sops/${s.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/sops/${s.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
             ))}
@@ -251,7 +252,7 @@ export function OperationsModule({ data, onRefresh, apiCall, notify, onOpenImpor
                       Mark Delivered
                     </button>
                   )}
-                  <button type="button" onClick={async () => { await apiCall(`/api/resources/procurements/${pr.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/procurements/${pr.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
             ))}
@@ -399,7 +400,7 @@ export function AnalyticsModule({ data }: ModuleProps) {
       />
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-        <Panel className="p-4"><div className="text-[10px] uppercase text-slate-500">Intelligence Score</div><div className="font-mono text-xl font-bold text-sky-400 mt-1">{intelligence.overallHealthScore}/100 ({intelligence.grade})</div></Panel>
+        <Panel className="p-4"><div className="text-[10px] uppercase text-slate-500">Intelligence Score</div><div className="font-mono text-xl font-bold text-sky-400 mt-1">{intelligence.overallHealthScore === null ? 'No score yet' : `${intelligence.overallHealthScore}/100 (${intelligence.grade})`}</div></Panel>
         <Panel className="p-4"><div className="text-[10px] uppercase text-slate-500">Posted Revenue / Net</div><div className="font-mono text-xl font-bold text-emerald-400 mt-1">{formatCurrency(fs.revenue)} / {formatCurrency(fs.netProfit)}</div></Panel>
         <Panel className="p-4"><div className="text-[10px] uppercase text-slate-500">AI Execution Success</div><div className="font-mono text-xl font-bold text-white mt-1">{telemetry.successRatePct !== null ? `${telemetry.successRatePct}%` : 'No runs'}</div></Panel>
         <Panel className="p-4"><div className="text-[10px] uppercase text-slate-500">RAG Queries / Avg Score</div><div className="font-mono text-xl font-bold text-orange-400 mt-1">{ragStats.totalQueries} / {ragStats.avgTopScore ?? 'N/A'}</div></Panel>
@@ -529,7 +530,7 @@ export function AutomationModule({ data, onRefresh, apiCall, notify }: ModulePro
     <div>
       <PageHeader
         title="17 · Automation & Workflows"
-        subtitle="Real PostgreSQL rule evaluation engine, batch execution, templates, run history, and alerts."
+        subtitle="Rules that check your records and send a notification, with the history of every run."
         actions={
           <button
             type="button"
@@ -541,7 +542,7 @@ export function AutomationModule({ data, onRefresh, apiCall, notify }: ModulePro
                   method: 'POST',
                   body: JSON.stringify({ workspaceId: data.activeWorkspaceId }),
                 });
-                notify(`Executed ${res.executedCount} enabled rule(s) (${res.alertCount} alert(s)).`, res.alertCount > 0 ? 'info' : 'success');
+                notify(`Checked ${res.executedCount - res.failedCount} of ${res.executedCount} rule(s), ${res.alertCount} alert(s).`, res.failedCount > 0 ? 'error' : res.alertCount > 0 ? 'info' : 'success');
                 await onRefresh();
               } catch (err) {
                 notify(err instanceof Error ? err.message : 'Batch run failed', 'error');
@@ -556,8 +557,8 @@ export function AutomationModule({ data, onRefresh, apiCall, notify }: ModulePro
         }
       />
       <HonestNotice
-        title="Built-In Rule Engine Active"
-        message="All enabled workflow rules evaluate live PostgreSQL records (tasks, invoices, budgets, campaigns, KB index status) and emit real notifications. External n8n webhooks remain optional for self-hosted deployments."
+        title="What a rule does"
+        message="A rule looks at the stored records when you press Run, or on a schedule (Settings, Jobs, Workflow Rule Sweep). When it finds something it sends you a notification. It does not run by itself at the moment a record changes, and the note you write is for you: it does not make the rule do anything else."
       />
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Panel className="lg:col-span-4 p-4 space-y-4">
@@ -565,12 +566,7 @@ export function AutomationModule({ data, onRefresh, apiCall, notify }: ModulePro
           <form onSubmit={async (e) => { e.preventDefault(); await apiCall('/api/resources/workflows', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, name, triggerEvent: trigger, actionSummary, enabled: true, approvalThresholdUsd: 1000 }) }); setName(''); setActionSummary(''); notify('Automation rule created.', 'success'); await onRefresh(); }} className="space-y-3">
             <input required value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="Workflow Name" />
             <select value={trigger} onChange={(e) => setTrigger(e.target.value)} className={inputCls}>
-              <option value="task.failed">task.failed</option>
-              <option value="invoice.overdue">invoice.overdue</option>
-              <option value="budget.exceeded">budget.exceeded</option>
-              <option value="kb.unindexed">kb.unindexed</option>
-              <option value="campaign.created">campaign.created</option>
-              <option value="client.onboarded">client.onboarded</option>
+              {Object.entries(WORKFLOW_TRIGGERS).map(([event, text]) => <option key={event} value={event}>{text}</option>)}
             </select>
             <textarea required rows={3} value={actionSummary} onChange={(e) => setActionSummary(e.target.value)} className={inputCls} placeholder="Action summary…" />
             <button type="submit" className={`${btnPrimaryCls} w-full justify-center`}><Plus className="h-3.5 w-3.5" /> Add Workflow</button>
@@ -622,7 +618,7 @@ export function AutomationModule({ data, onRefresh, apiCall, notify }: ModulePro
                   <button type="button" onClick={async () => { await apiCall(`/api/workflows/${w.id}/run`, { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId }) }); notify('Rule check completed.', 'success'); await onRefresh(); }} className={btnSecondaryCls}>
                     <Play className="h-3 w-3 text-emerald-400" /> Run
                   </button>
-                  <button
+                  <button aria-label="Edit workflow rule"
                     type="button"
                     onClick={() => setEditingWf({ id: w.id, name: w.name, triggerEvent: w.triggerEvent, actionSummary: w.actionSummary, approvalThresholdUsd: w.approvalThresholdUsd || 1000 })}
                     className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -630,7 +626,7 @@ export function AutomationModule({ data, onRefresh, apiCall, notify }: ModulePro
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                   </button>
-                  <button type="button" onClick={async () => { await apiCall(`/api/resources/workflows/${w.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/workflows/${w.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
             ))}
@@ -672,12 +668,7 @@ export function AutomationModule({ data, onRefresh, apiCall, notify }: ModulePro
             <input required value={editingWf.name} onChange={(e) => setEditingWf({ ...editingWf, name: e.target.value })} className={inputCls} />
             <div className="grid grid-cols-2 gap-2">
               <select value={editingWf.triggerEvent} onChange={(e) => setEditingWf({ ...editingWf, triggerEvent: e.target.value })} className={inputCls}>
-                <option value="task.failed">task.failed</option>
-                <option value="invoice.overdue">invoice.overdue</option>
-                <option value="budget.exceeded">budget.exceeded</option>
-                <option value="kb.unindexed">kb.unindexed</option>
-                <option value="campaign.created">campaign.created</option>
-                <option value="client.onboarded">client.onboarded</option>
+                {Object.entries(WORKFLOW_TRIGGERS).map(([event, text]) => <option key={event} value={event}>{text}</option>)}
               </select>
               <input type="number" min="0" value={editingWf.approvalThresholdUsd} onChange={(e) => setEditingWf({ ...editingWf, approvalThresholdUsd: Number(e.target.value) })} className={inputCls} placeholder="Threshold $" />
             </div>
@@ -833,7 +824,7 @@ export function SettingsModule({ data, onRefresh, apiCall, notify, onOpenKnowled
                 <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
                   <ShieldCheck className="h-4 w-4 text-emerald-400" /> Workspace Security Posture
                 </h3>
-                <p className="text-[11px] text-slate-400 mt-0.5">Live server check covering auth boundaries, headers, rate limits, secret isolation, execution hashing, and audit coverage.</p>
+                <p className="text-[11px] text-slate-400 mt-0.5">Checks seven basic points of this server and workspace. It is not a full security audit.</p>
               </div>
               <button type="button" onClick={runSecurityScan} disabled={scanning} className={btnPrimaryCls}>
                 <ShieldCheck className="h-3.5 w-3.5" /> {scanning ? 'Scanning…' : 'Run Security Scan'}

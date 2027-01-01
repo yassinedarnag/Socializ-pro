@@ -8,6 +8,7 @@ import {
   computeRagAnalytics,
   computeSecurityPosture,
   evaluateWorkflowTriggerCondition,
+  WORKFLOW_TRIGGERS,
 } from './intelligenceEngine.ts';
 import { csvEscape } from './bosMetrics.ts';
 
@@ -39,7 +40,7 @@ test('analyzeWorkspaceIntelligence detects unbalanced ledger, overdue invoices, 
     knowledgeItems: [],
   });
 
-  assert.ok(report.overallHealthScore < 80);
+  assert.ok(report.overallHealthScore !== null && report.overallHealthScore < 80);
   assert.ok(report.insights.some((i) => i.id === 'fin-overdue-invoices'));
   assert.ok(report.insights.some((i) => i.id === 'ops-failed-tasks'));
   assert.ok(report.insights.some((i) => i.id === 'fin-negative-margin'));
@@ -150,4 +151,21 @@ test('computeDepartmentScorecards, computeModelPerformance, computeRagAnalytics,
   assert.ok(md.includes('Multiverse HQ — Executive Intelligence Report'));
   assert.ok(md.includes('Marketing'));
   assert.ok(md.includes('gemini-helium'));
+});
+
+test('a workspace without records has no health score', () => {
+  const empty = { accounts: [], journalEntries: [], invoices: [], agents: [], tasks: [], taskExecutions: [], approvals: [], knowledgeItems: [] };
+  const report = analyzeWorkspaceIntelligence(empty);
+  assert.deepEqual([report.overallHealthScore, report.grade], [null, null]);
+  const text = buildExecutiveMarkdownReport({
+    workspaceName: 'Shop', revenue: 0, expenses: 0, netProfit: 0, isBalanced: true, report,
+    deptScorecards: [], modelStats: computeModelPerformance([]), ragStats: computeRagAnalytics([]),
+  });
+  assert.doesNotMatch(text, /null|NaN|undefined/);
+});
+
+test('a rule nobody can check fails, and every rule on offer can be checked', () => {
+  const state = { tasks: [], invoices: [], campaigns: [], clientsCount: 0, budgets: [], knowledgeItems: [] };
+  assert.equal(evaluateWorkflowTriggerCondition('moon.full', state).status, 'failed');
+  for (const trigger of Object.keys(WORKFLOW_TRIGGERS)) assert.notEqual(evaluateWorkflowTriggerCondition(trigger, state).status, 'failed', trigger);
 });

@@ -1,3 +1,4 @@
+import { useDialog } from '../useDialog.ts';
 import React, { useEffect, useState } from 'react';
 import { Search, Sparkles, X, CheckCircle2, XCircle, Send } from 'lucide-react';
 import type { ApprovalRecord, BosBootstrapPayload, NavModuleId, SearchHit } from '../../types/bos.ts';
@@ -108,6 +109,7 @@ export function AiCommandDrawer({
   onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
+  const box = useDialog(onClose);
   const [prompt, setPrompt] = useState('');
   const [running, setRunning] = useState(false);
   const [history, setHistory] = useState<Array<{ prompt: string; action: string; details: string; provider?: string; latencyMs?: number; isError?: boolean }>>([]);
@@ -144,7 +146,7 @@ export function AiCommandDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-md h-full bg-[#070b15] border-l border-slate-800 flex flex-col">
+      <div ref={box} role="dialog" aria-modal="true" aria-label="AI command center" tabIndex={-1} className="w-full max-w-md h-full bg-[#070b15] border-l border-slate-800 flex flex-col outline-none">
         <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-orange-400" />
@@ -160,7 +162,7 @@ export function AiCommandDrawer({
                 Clear
               </button>
             )}
-            <button type="button" onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer">
+            <button aria-label="Close" type="button" onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -225,7 +227,7 @@ export function AiCommandDrawer({
             className={inputCls}
             disabled={running}
           />
-          <button type="submit" disabled={running} className={btnPrimaryCls}>
+          <button aria-label="Send" type="submit" disabled={running} className={btnPrimaryCls}>
             <Send className="h-3.5 w-3.5" />
           </button>
         </form>
@@ -376,6 +378,7 @@ export function NotificationsDrawer({
   notify: (m: string, t?: 'success' | 'error' | 'info') => void;
   onClose: () => void;
 }) {
+  const box = useDialog(onClose);
   const [marking, setMarking] = useState(false);
   const unreadCount = data.notifications.filter((n) => !n.read).length;
 
@@ -397,7 +400,7 @@ export function NotificationsDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-sm h-full bg-[#070b15] border-l border-slate-800 flex flex-col">
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Notifications" tabIndex={-1} className="w-full max-w-sm h-full bg-[#070b15] border-l border-slate-800 flex flex-col outline-none">
         <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h3 className="font-display text-sm font-bold text-white">Notifications</h3>
@@ -418,7 +421,7 @@ export function NotificationsDrawer({
                 {marking ? 'Saving…' : 'Mark All Read'}
               </button>
             )}
-            <button type="button" onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer"><X className="h-4 w-4" /></button>
+            <button aria-label="Close" type="button" onClick={onClose} className="text-slate-400 hover:text-white cursor-pointer"><X className="h-4 w-4" /></button>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto p-3 space-y-2">

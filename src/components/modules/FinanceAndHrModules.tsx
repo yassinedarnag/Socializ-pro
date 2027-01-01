@@ -17,6 +17,8 @@ import {
   btnPrimaryCls,
   btnSecondaryCls,
   inputCls,
+  isoDay,
+  quarterName,
   type ModuleProps,
 } from './shared.tsx';
 
@@ -32,12 +34,12 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
     amountUsd: 500,
   });
   const [inv, setInv] = useState({
-    number: `INV-2027-${Math.floor(100 + Math.random() * 899)}`,
+    number: '',
     counterparty: '',
     clientId: '',
     type: 'receivable',
     amountUsd: 1000,
-    dueDate: '2027-01-31',
+    dueDate: isoDay(30),
   });
   const [accForm, setAccForm] = useState({ code: '', name: '', accountType: 'expense' });
   const [invSearch, setInvSearch] = useState('');
@@ -47,7 +49,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
   const [editingInv, setEditingInv] = useState<{ id: string; number: string; counterparty: string; amountUsd: number; dueDate: string; status: string } | null>(null);
   const [editingAcc, setEditingAcc] = useState<{ id: string; code: string; name: string } | null>(null);
   const [editingBdg, setEditingBdg] = useState<{ id: string; period: string; allocatedUsd: number; spentUsd: number } | null>(null);
-  const [bdgForm, setBdgForm] = useState({ departmentId: data.departments[0]?.id || '', period: '2027-Q1', allocatedUsd: 5000, spentUsd: 0 });
+  const [bdgForm, setBdgForm] = useState({ departmentId: data.departments[0]?.id || '', period: quarterName(), allocatedUsd: 5000, spentUsd: 0 });
   const [cfoFocus, setCfoFocus] = useState('');
   const [cfoLoading, setCfoLoading] = useState(false);
   const [cfoReport, setCfoReport] = useState<{ text: string; provider: string; latencyMs: number } | null>(null);
@@ -309,13 +311,13 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
               onSubmit={async (e) => {
                 e.preventDefault();
                 await apiCall('/api/resources/invoices', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, ...inv, clientId: inv.clientId || null, category: 'Services', currency: 'USD', status: 'sent' }) });
-                setInv({ ...inv, number: `INV-2027-${Math.floor(100 + Math.random() * 899)}`, counterparty: '', clientId: '' });
+                setInv({ ...inv, number: '', counterparty: '', clientId: '' });
                 notify('Invoice created.', 'success');
                 await onRefresh();
               }}
               className="space-y-2.5"
             >
-              <input value={inv.number} onChange={(e) => setInv({ ...inv, number: e.target.value })} className={inputCls} required />
+              <input value={inv.number} onChange={(e) => setInv({ ...inv, number: e.target.value })} className={inputCls} placeholder="Number (empty: the next free one)" aria-label="Invoice number" />
               <select
                 value={inv.clientId}
                 onChange={(e) => {
@@ -364,7 +366,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
                     <td className="p-3 font-mono font-bold text-white">{formatCurrency(i.amountUsd)}</td>
                     <td className="p-3"><StatusBadge status={overdue ? 'overdue' : i.status} /></td>
                     <td className="p-3 text-right flex justify-end gap-1.5">
-                      <button
+                      <button aria-label="Edit invoice"
                         type="button"
                         onClick={() => setEditingInv({ id: i.id, number: i.number, counterparty: i.counterparty, amountUsd: i.amountUsd, dueDate: i.dueDate || '', status: i.status })}
                         className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -372,7 +374,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
-                      <button type="button" onClick={() => setPreviewInv(i)} className={btnSecondaryCls} title="Printable Invoice">
+                      <button aria-label="Printable Invoice" type="button" onClick={() => setPreviewInv(i)} className={btnSecondaryCls} title="Printable Invoice">
                         <Printer className="h-3 w-3 text-sky-400" />
                       </button>
                       {i.status !== 'paid' && (
@@ -380,7 +382,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
                           <CheckCircle2 className="h-3 w-3 text-emerald-400" /> Paid
                         </button>
                       )}
-                      <button type="button" onClick={async () => { await apiCall(`/api/resources/invoices/${i.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/invoices/${i.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                     </td>
                   </tr>
                   );
@@ -504,7 +506,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
                     <td className="p-3 text-white font-semibold">{a.name}</td>
                     <td className="p-3 uppercase text-[10px] text-slate-400">{a.accountType}</td>
                     <td className="p-3 text-right whitespace-nowrap space-x-2">
-                      <button
+                      <button aria-label="Rename GL account"
                         type="button"
                         onClick={() => setEditingAcc({ id: a.id, code: a.code, name: a.name })}
                         className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -512,7 +514,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
                       >
                         <Edit3 className="h-3.5 w-3.5 inline" />
                       </button>
-                      <button
+                      <button aria-label="Delete unused GL account"
                         type="button"
                         onClick={async () => {
                           try {
@@ -584,7 +586,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
                       <div className="text-[10px] text-slate-500">{u.period}</div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <button
+                      <button aria-label="Edit budget"
                         type="button"
                         onClick={() => setEditingBdg({ id: u.id, period: u.period, allocatedUsd: u.allocatedUsd, spentUsd: u.spentUsd })}
                         className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -592,7 +594,7 @@ export function FinanceModule({ data, onRefresh, apiCall, notify, onOpenImport }
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
-                      <button
+                      <button aria-label="Delete"
                         type="button"
                         onClick={async () => {
                           await apiCall(`/api/resources/budgets/${u.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -865,7 +867,7 @@ export function HrModule({ data, onRefresh, apiCall, notify, onOpenImport }: Mod
                         <option value="active">active</option>
                         <option value="inactive">inactive</option>
                       </select>
-                      <button
+                      <button aria-label="Edit team member"
                         type="button"
                         onClick={() => setEditingStaff({ id: h.id, fullName: h.fullName, jobTitle: h.jobTitle, email: h.email, departmentId: h.departmentId || '' })}
                         className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -873,7 +875,7 @@ export function HrModule({ data, onRefresh, apiCall, notify, onOpenImport }: Mod
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
-                      <button
+                      <button aria-label="Delete"
                         type="button"
                         onClick={async () => {
                           await apiCall(`/api/resources/human-staff/${h.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });

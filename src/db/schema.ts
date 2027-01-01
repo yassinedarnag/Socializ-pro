@@ -27,6 +27,8 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
+
 const pgVector = customType<{ data: number[] | null; driverData: string | null }>({
   dataType() {
     return 'vector';
@@ -257,7 +259,8 @@ export const taskExecutions = pgTable('task_executions', {
   fullOutput: text('full_output').notNull().default(''),
   errorMessage: text('error_message'),
   latencyMs: integer('latency_ms').notNull().default(0),
-  estimatedCostUsd: doublePrecision('estimated_cost_usd').notNull().default(0),
+  /** Tokens times list price. Null when the price of the model or the use of tokens is not known. */
+  estimatedCostUsd: doublePrecision('estimated_cost_usd'),
   verificationHash: text('verification_hash').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
@@ -966,7 +969,7 @@ export const mediaAssets = pgTable('media_assets', {
     .references(() => workspaces.id, { onDelete: 'cascade' })
     .notNull(),
   title: text('title').notNull(),
-  mediaType: text('media_type').notNull().default('ocr_extract'), // image | audio_tts | transcript | ocr_extract | video_plan
+  mediaType: text('media_type').notNull().default('ocr_extract'), // image | audio_tts | music | video | model_3d | transcript | ocr_extract | video_plan
   provider: text('provider').notNull().default('gemini'),
   model: text('model').notNull().default(''),
   prompt: text('prompt').notNull().default(''),
@@ -976,7 +979,16 @@ export const mediaAssets = pgTable('media_assets', {
   structuredJson: jsonb('structured_json').$type<Record<string, unknown> | null>(),
   linkedEntityType: text('linked_entity_type'),
   linkedEntityId: text('linked_entity_id'),
+  fileBytes: integer('file_bytes'), // size of the file kept in media_files; empty = no file here
   createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// The file of a media asset that was made or received here. In its own table, so lists stay light.
+export const mediaFiles = pgTable('media_files', {
+  assetId: text('asset_id')
+    .primaryKey()
+    .references(() => mediaAssets.id, { onDelete: 'cascade' }),
+  data: bytea('data').notNull(),
 });
 
 // 36. Workspace Security Guardrails & AI Policy
@@ -1092,7 +1104,7 @@ export const swarmRuns = pgTable('swarm_runs', {
   objective: text('objective').notNull(),
   leadAgentName: text('lead_agent_name').notNull().default('CEO'),
   specialistSteps: jsonb('specialist_steps')
-    .$type<Array<{ agentId: string; agentName: string; role: string; subTask: string; output: string; confidencePct: number; latencyMs: number }>>()
+    .$type<Array<{ agentId: string; agentName: string; role: string; subTask: string; output: string; error?: string | null; latencyMs: number }>>()
     .notNull()
     .default([]),
   critiqueNotes: text('critique_notes').notNull().default(''),
@@ -1730,8 +1742,6 @@ export const competitorSnapshots = pgTable(
   },
   (t) => [index('competitor_snapshots_page').on(t.pageId, t.createdAt), index('competitor_snapshots_workspace').on(t.workspaceId, t.createdAt)],
 );
-
-const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 // 73. Pictures of a brand: uploaded, or made in the studio. A file never changes; a new version is a new row.
 // After deleting, an empty row stays, so the record of published posts remains correct.

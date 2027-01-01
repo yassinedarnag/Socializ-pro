@@ -28,76 +28,31 @@ export interface CircuitBreakerOptions {
 export interface ModelPricingRate {
   inputPerMillionUsd: number;
   outputPerMillionUsd: number;
-  isOpenSourceLocal: boolean;
 }
 
-const MODEL_PRICING_TABLE: ReadonlyArray<{
-  match: RegExp;
-  rate: ModelPricingRate;
-}> = [
-  // Open-source / local / self-hosted models ($0 marginal API cost)
-  {
-    match: /(ollama|llama|qwen|mistral|deepseek|gemma|phi-|nomic|bge-|whisper|kokoro|flux|sdxl|wan|ltx|ace-step|musicgen|hunyuan|trellis|nllb|local|vllm)/i,
-    rate: { inputPerMillionUsd: 0, outputPerMillionUsd: 0, isOpenSourceLocal: true },
-  },
-  // Gemini family (approximate reference rates)
-  {
-    match: /gemini-3\.5-flash-lite|flash-lite/i,
-    rate: { inputPerMillionUsd: 0.075, outputPerMillionUsd: 0.3, isOpenSourceLocal: false },
-  },
-  {
-    match: /gemini-embedding/i,
-    rate: { inputPerMillionUsd: 0.025, outputPerMillionUsd: 0, isOpenSourceLocal: false },
-  },
-  {
-    match: /gemini-3\.5-transcribe/i,
-    rate: { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0.3, isOpenSourceLocal: false },
-  },
-  {
-    match: /gemini-3\.8-flash-lite-tts/i,
-    rate: { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.4, isOpenSourceLocal: false },
-  },
-  {
-    match: /gemini-3\.8-flash-tts/i,
-    rate: { inputPerMillionUsd: 0.25, outputPerMillionUsd: 1.0, isOpenSourceLocal: false },
-  },
-  {
-    match: /gemini-4-hydrogen|hydrogen|pro|reasoning/i,
-    rate: { inputPerMillionUsd: 1.25, outputPerMillionUsd: 5.0, isOpenSourceLocal: false },
-  },
-  {
-    match: /gemini-helium|helium|flash/i,
-    rate: { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0.6, isOpenSourceLocal: false },
-  },
-  // OpenAI-compatible external models
-  {
-    match: /gpt-4o-mini|gpt-4\.1-mini/i,
-    rate: { inputPerMillionUsd: 0.15, outputPerMillionUsd: 0.6, isOpenSourceLocal: false },
-  },
-  {
-    match: /gpt-4o|gpt-4\.1/i,
-    rate: { inputPerMillionUsd: 2.5, outputPerMillionUsd: 10.0, isOpenSourceLocal: false },
-  },
-  {
-    match: /claude/i,
-    rate: { inputPerMillionUsd: 3.0, outputPerMillionUsd: 15.0, isOpenSourceLocal: false },
-  },
-];
-
-const DEFAULT_MODEL_RATE: ModelPricingRate = {
-  inputPerMillionUsd: 0.2,
-  outputPerMillionUsd: 0.8,
-  isOpenSourceLocal: false,
+/**
+ * List prices in USD per million tokens on the paid standard tier, from 1 January 2027.
+ * Source: https://aistudio.google.com/docs/pricing. The Gemini 4 Hydrogen price was only confirmed
+ * through price comparison sites. Compare this table with the page when a price or model changes.
+ * A model that is not listed has an unknown price: its cost is null, never a guess.
+ */
+const MODEL_PRICES: Readonly<Record<string, ModelPricingRate>> = {
+  'gemini-helium': { inputPerMillionUsd: 1.5, outputPerMillionUsd: 7.5 },
+  'gemini-4-hydrogen': { inputPerMillionUsd: 1.5, outputPerMillionUsd: 7.5 },
+  'gemini-3.5-flash-lite': { inputPerMillionUsd: 0.3, outputPerMillionUsd: 2.5 },
+  'gemini-embedding-2': { inputPerMillionUsd: 0.2, outputPerMillionUsd: 0 },
+  'gemini-3.5-transcribe': { inputPerMillionUsd: 2, outputPerMillionUsd: 12 },
+  'gemini-3.8-flash-tts': { inputPerMillionUsd: 1, outputPerMillionUsd: 18 },
+  'gemini-3.8-flash-lite-tts': { inputPerMillionUsd: 1, outputPerMillionUsd: 12 },
 };
 
-export function resolveModelPricing(model: string): ModelPricingRate {
-  const normalized = model.trim();
-  for (const entry of MODEL_PRICING_TABLE) {
-    if (entry.match.test(normalized)) {
-      return entry.rate;
-    }
-  }
-  return DEFAULT_MODEL_RATE;
+/** Models on the owner's own Ollama server are named "ollama/…" here and have no price per token. */
+const isLocalModel = (model: string) => model.startsWith('ollama/');
+
+export function resolveModelPricing(model: string): ModelPricingRate | null {
+  const name = model.trim();
+  if (isLocalModel(name)) return { inputPerMillionUsd: 0, outputPerMillionUsd: 0 };
+  return MODEL_PRICES[name] ?? null;
 }
 
 export function estimateTokenCount(text: string): number {
@@ -113,18 +68,18 @@ export function estimateModelCost(
   const safeInput = Math.max(0, Math.round(Number.isFinite(inputTokens) ? inputTokens : 0));
   const safeOutput = Math.max(0, Math.round(Number.isFinite(outputTokens) ? outputTokens : 0));
   const rate = resolveModelPricing(model);
-  const inputCost = (safeInput / 1_000_000) * rate.inputPerMillionUsd;
-  const outputCost = (safeOutput / 1_000_000) * rate.outputPerMillionUsd;
-  const total = Math.round((inputCost + outputCost) * 1_000_000) / 1_000_000;
+  const total = rate
+    ? Math.round(safeInput * rate.inputPerMillionUsd + safeOutput * rate.outputPerMillionUsd) / 1_000_000
+    : null;
 
   return {
     model: model.trim() || 'unknown',
     estimatedInputTokens: safeInput,
     estimatedOutputTokens: safeOutput,
-    inputRatePerMillionUsd: rate.inputPerMillionUsd,
-    outputRatePerMillionUsd: rate.outputPerMillionUsd,
+    inputRatePerMillionUsd: rate?.inputPerMillionUsd ?? null,
+    outputRatePerMillionUsd: rate?.outputPerMillionUsd ?? null,
     estimatedTotalCostUsd: total,
-    isOpenSourceLocal: rate.isOpenSourceLocal,
+    isOpenSourceLocal: isLocalModel(model.trim()),
   };
 }
 

@@ -42,18 +42,29 @@ export function buildCumulativeDailySeries(
   });
 }
 
+/** A total keeps its value after the last record: repeats it on `date`, so the line ends there. */
+export function holdUntil(points: TimestampPoint[], date: string): TimestampPoint[] {
+  const last = points[points.length - 1];
+  return last && last.date < date ? [...points, { date, value: last.value }] : points;
+}
+
 /**
- * Builds a real per-day event count series (e.g. AI executions per day)
- * strictly from actual persisted records.
+ * Number of events on each day from the first event until `lastDate`. A day without events
+ * counts 0, because nothing was recorded on it.
  */
-export function buildDailyCountSeries(dates: Array<unknown>): TimestampPoint[] {
+export function buildDailyCountSeries(dates: Array<unknown>, lastDate?: string): TimestampPoint[] {
   const counts = new Map<string, number>();
   for (const raw of dates) {
     const key = toDateKey(raw);
-    if (!key) continue;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return Array.from(counts.keys())
-    .sort()
-    .map((date) => ({ date, value: counts.get(date) ?? 0 }));
+  const days = Array.from(counts.keys()).sort();
+  if (days.length === 0) return [];
+  const end = [days[days.length - 1], lastDate ?? ''].sort()[1];
+  const series: TimestampPoint[] = [];
+  for (let at = Date.parse(days[0]); at <= Date.parse(end); at += 86_400_000) {
+    const date = new Date(at).toISOString().slice(0, 10);
+    series.push({ date, value: counts.get(date) ?? 0 });
+  }
+  return series;
 }

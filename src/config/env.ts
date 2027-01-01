@@ -22,6 +22,8 @@ export interface ModalityCapabilityStatus {
   openSource: boolean;
 }
 
+import type { ServerTools } from '../types/bos.ts';
+
 export interface ServerConfig {
   port: number;
   nodeEnv: string;
@@ -88,6 +90,21 @@ export function getModalityCapabilityList(env: NodeJS.ProcessEnv = process.env):
     ...def,
     configured: Boolean(getEnvSecret(def.envVar, env)),
   }));
+}
+
+/** Which media and local-model tools this server can really run. The screens switch off the others. */
+export function getServerTools(env: NodeJS.ProcessEnv = process.env): ServerTools {
+  const has = (name: string) => Boolean(getEnvSecret(name, env));
+  const gemini = has('GEMINI_API_KEY');
+  return {
+    speech: gemini || has('TTS_BASE_URL'),
+    transcribe: gemini || has('WHISPER_BASE_URL'),
+    image: has('IMAGE_GEN_BASE_URL'),
+    imageEdit: has('IMAGE_EDIT_BASE_URL'),
+    video: has('VIDEO_GEN_BASE_URL'),
+    music: has('MUSIC_GEN_BASE_URL'),
+    ollama: has('OLLAMA_BASE_URL'),
+  };
 }
 
 export function parsePositiveInt(raw: string | undefined, fallback: number, min: number, max: number): number {

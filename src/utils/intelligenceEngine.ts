@@ -43,11 +43,12 @@ export interface IntelligenceInsight {
 
 export interface IntelligenceReport {
   generatedAt: string;
-  overallHealthScore: number;
-  financialHealthScore: number;
-  operationalHealthScore: number;
-  aiReadinessScore: number;
-  grade: 'A' | 'B' | 'C' | 'D' | 'F';
+  /** A score is null while there are no records in that area. */
+  overallHealthScore: number | null;
+  financialHealthScore: number | null;
+  operationalHealthScore: number | null;
+  aiReadinessScore: number | null;
+  grade: 'A' | 'B' | 'C' | 'D' | 'F' | null;
   summary: string;
   insights: IntelligenceInsight[];
   recommendedWorkflows: Array<{ triggerEvent: string; reason: string; matchedCount: number }>;
@@ -153,7 +154,7 @@ export function analyzeWorkspaceIntelligence(input: IntelligenceInput): Intellig
       severity: 'critical',
       category: 'finance',
       title: 'Trial Balance Out of Balance',
-      evidence: `Total Debits ($${fs.totalDebits.toLocaleString()}) differ from Total Credits ($${fs.totalCredits.toLocaleString()}).`,
+      evidence: `${fs.unmatchedEntries} posted ${fs.unmatchedEntries === 1 ? 'entry names an account' : 'entries name accounts'} that no longer exist. Debits $${fs.totalDebits.toLocaleString()}, credits $${fs.totalCredits.toLocaleString()}.`,
       recommendation: 'Inspect recent journal entries and post a correcting balanced entry.',
       targetModule: 'finance',
       suggestedTaskTitle: 'Reconcile unbalanced General Ledger trial balance',
@@ -346,17 +347,26 @@ export function analyzeWorkspaceIntelligence(input: IntelligenceInput): Intellig
   };
   insights.sort((a, b) => severityWeight[a.severity] - severityWeight[b.severity]);
 
-  const financialHealthScore = clampScore(finScore);
-  const operationalHealthScore = clampScore(opsScore);
-  const aiReadinessScore = clampScore(aiScore);
-  const overallHealthScore = clampScore(
-    financialHealthScore * 0.4 + operationalHealthScore * 0.38 + aiReadinessScore * 0.22,
-  );
+  // No records means "not known", never "healthy".
+  const financialHealthScore = input.journalEntries.length + input.invoices.length > 0 ? clampScore(finScore) : null;
+  const operationalHealthScore =
+    input.tasks.length + input.approvals.length + (input.tickets || []).length > 0 ? clampScore(opsScore) : null;
+  const aiReadinessScore = telemetry.execCount + kbItems.length + ragLogs.length > 0 ? clampScore(aiScore) : null;
+  const known = [
+    { score: financialHealthScore, weight: 0.4 },
+    { score: operationalHealthScore, weight: 0.38 },
+    { score: aiReadinessScore, weight: 0.22 },
+  ].filter((part): part is { score: number; weight: number } => part.score !== null);
+  const totalWeight = known.reduce((sum, part) => sum + part.weight, 0);
+  const overallHealthScore =
+    totalWeight > 0 ? clampScore(known.reduce((sum, part) => sum + part.score * part.weight, 0) / totalWeight) : null;
+  const grade = overallHealthScore === null ? null : gradeFromScore(overallHealthScore);
 
+  const scoreText = overallHealthScore === null ? 'No score yet: there are no business records' : `Health ${overallHealthScore}/100 (Grade ${grade})`;
   const summary =
     insights.length === 0
-      ? `All core systems healthy (${overallHealthScore}/100): ledger balanced, zero overdue invoices, zero failed AI tasks.`
-      : `Health ${overallHealthScore}/100 (Grade ${gradeFromScore(overallHealthScore)}) with ${insights.length} prioritized finding${insights.length > 1 ? 's' : ''}: ${insights[0].title}.`;
+      ? `${scoreText}. No problem found in the records.`
+      : `${scoreText} with ${insights.length} finding${insights.length > 1 ? 's' : ''}: ${insights[0].title}.`;
 
   return {
     generatedAt: new Date().toISOString(),
@@ -364,7 +374,7 @@ export function analyzeWorkspaceIntelligence(input: IntelligenceInput): Intellig
     financialHealthScore,
     operationalHealthScore,
     aiReadinessScore,
-    grade: gradeFromScore(overallHealthScore),
+    grade,
     summary,
     insights,
     recommendedWorkflows,
@@ -383,6 +393,16 @@ export function analyzeWorkspaceIntelligence(input: IntelligenceInput): Intellig
   };
 }
 
+/** The events a rule can check. */
+export const WORKFLOW_TRIGGERS: Record<string, string> = {
+  'task.failed': 'AI tasks that failed',
+  'invoice.overdue': 'Unpaid invoices past their due date',
+  'budget.exceeded': 'Budgets that are overspent',
+  'kb.unindexed': 'Documents the AI cannot search yet',
+  'campaign.created': 'Campaigns that wait as a draft or for approval',
+  'client.onboarded': 'Number of clients (report only, no alert)',
+};
+
 export function evaluateWorkflowTriggerCondition(
   triggerEvent: string,
   state: {
@@ -394,7 +414,7 @@ export function evaluateWorkflowTriggerCondition(
     knowledgeItems: KnowledgeItemRecord[];
     todayIso?: string;
   },
-): { matchedCount: number; status: 'succeeded' | 'warning'; summary: string; shouldAlert: boolean } {
+): { matchedCount: number; status: 'succeeded' | 'warning' | 'failed'; summary: string; shouldAlert: boolean } {
   const todayIso = state.todayIso || new Date().toISOString().slice(0, 10);
   const ev = (triggerEvent || '').toLowerCase();
 
@@ -404,7 +424,7 @@ export function evaluateWorkflowTriggerCondition(
       matchedCount: failed.length,
       status: failed.length > 0 ? 'warning' : 'succeeded',
       summary: failed.length > 0
-        ? `Matched ${failed.length} failed task(s): ${failed.slice(0, 3).map((t) => t.taskCode || t.title).join(', ')}. Escalation alert issued.`
+        ? `Matched ${failed.length} failed task(s): ${failed.slice(0, 3).map((t) => t.taskCode || t.title).join(', ')}.`
         : 'Checked task queue: 0 failed tasks detected.',
       shouldAlert: failed.length > 0,
     };
@@ -418,7 +438,7 @@ export function evaluateWorkflowTriggerCondition(
       matchedCount: overdue.length,
       status: overdue.length > 0 ? 'warning' : 'succeeded',
       summary: overdue.length > 0
-        ? `Matched ${overdue.length} overdue invoice(s) totaling $${total.toLocaleString()}. Follow-up notification issued.`
+        ? `Matched ${overdue.length} overdue invoice(s) totaling $${total.toLocaleString()}.`
         : 'Checked AR/AP ledger: 0 overdue unpaid invoices.',
       shouldAlert: overdue.length > 0,
     };
@@ -465,8 +485,8 @@ export function evaluateWorkflowTriggerCondition(
 
   return {
     matchedCount: 0,
-    status: 'succeeded',
-    summary: `Executed built-in condition check for trigger "${triggerEvent}".`,
+    status: 'failed',
+    summary: `There is no check for "${triggerEvent}", so this rule did nothing. Choose another trigger.`,
     shouldAlert: false,
   };
 }
@@ -489,8 +509,8 @@ export function computeSecurityPosture(input: {
     area: 'Authentication Boundary',
     status: input.authEnforced ? 'pass' : 'fail',
     detail: input.authEnforced
-      ? 'All protected API routes require verified Firebase Auth Bearer tokens and workspace ownership checks.'
-      : 'Protected route authentication is not active.',
+      ? 'Checked now: a call to a private route without a sign-in was refused.'
+      : 'Checked now: a call to a private route without a sign-in was not refused, or the server could not call itself.',
   });
   if (!input.authEnforced) score -= 40;
 
@@ -499,8 +519,8 @@ export function computeSecurityPosture(input: {
     area: 'HTTP Security Headers',
     status: input.securityHeadersActive ? 'pass' : 'warn',
     detail: input.securityHeadersActive
-      ? 'Response hardening active (nosniff, Referrer-Policy, Permissions-Policy, request IDs).'
-      : 'Security headers middleware not active.',
+      ? 'Checked now: this answer carries nosniff, Referrer-Policy and Permissions-Policy.'
+      : 'Checked now: one or more security headers are missing.',
   });
   if (!input.securityHeadersActive) score -= 10;
 
@@ -509,7 +529,7 @@ export function computeSecurityPosture(input: {
     area: 'API Rate Limiting',
     status: input.rateLimiterActive ? 'pass' : 'warn',
     detail: input.rateLimiterActive
-      ? 'Sliding-window rate limits active for general API and compute-heavy AI endpoints.'
+      ? 'Checked now: this request was counted by the request limit.'
       : 'Rate limiting is disabled.',
   });
   if (!input.rateLimiterActive) score -= 10;
@@ -536,8 +556,8 @@ export function computeSecurityPosture(input: {
     status: completedTasks.length === 0 || verifiedCompleted.length === completedTasks.length ? 'pass' : 'warn',
     detail:
       completedTasks.length === 0
-        ? 'No completed AI tasks yet; SHA-256 hashing is enabled for every future execution.'
-        : `${verifiedCompleted.length}/${completedTasks.length} completed task(s) carry verifiable SHA-256 hashes.`,
+        ? 'No completed AI tasks yet, so there is nothing to check.'
+        : `${verifiedCompleted.length}/${completedTasks.length} completed task(s) have a fingerprint (SHA-256) of the result.`,
   });
   if (completedTasks.length > 0 && verifiedCompleted.length < completedTasks.length) score -= 8;
 
@@ -635,20 +655,23 @@ export interface ModelPerformanceStat {
   successRatePct: number;
   avgLatencyMs: number;
   totalCostUsd: number;
+  /** Runs whose cost is not known, and so not in the total. */
+  unknownCostRuns: number;
 }
 
 export function computeModelPerformance(
   executions: Pick<TaskExecutionRecord, 'model' | 'status' | 'latencyMs' | 'estimatedCostUsd'>[],
 ): ModelPerformanceStat[] {
-  const map = new Map<string, { runs: number; succeeded: number; failed: number; latencySum: number; costSum: number }>();
+  const map = new Map<string, { runs: number; succeeded: number; failed: number; latencySum: number; costSum: number; unknown: number }>();
   for (const e of executions) {
     const key = e.model || 'unknown';
-    const cur = map.get(key) || { runs: 0, succeeded: 0, failed: 0, latencySum: 0, costSum: 0 };
+    const cur = map.get(key) || { runs: 0, succeeded: 0, failed: 0, latencySum: 0, costSum: 0, unknown: 0 };
     cur.runs += 1;
     if (e.status === 'completed') cur.succeeded += 1;
     if (e.status === 'failed') cur.failed += 1;
     cur.latencySum += e.latencyMs || 0;
-    cur.costSum += e.estimatedCostUsd || 0;
+    if (e.estimatedCostUsd === null) cur.unknown += 1;
+    else cur.costSum += e.estimatedCostUsd;
     map.set(key, cur);
   }
   return Array.from(map.entries())
@@ -660,6 +683,7 @@ export function computeModelPerformance(
       successRatePct: v.runs > 0 ? roundMoney((v.succeeded / v.runs) * 100) : 0,
       avgLatencyMs: v.runs > 0 ? Math.round(v.latencySum / v.runs) : 0,
       totalCostUsd: Math.round((v.costSum + Number.EPSILON) * 10000) / 10000,
+      unknownCostRuns: v.unknown,
     }))
     .sort((a, b) => b.runs - a.runs);
 }
@@ -713,15 +737,16 @@ export function buildExecutiveMarkdownReport(params: {
   ragStats: RagAnalyticsSummary;
 }): string {
   const { workspaceName, revenue, expenses, netProfit, isBalanced, report, deptScorecards, modelStats, ragStats } = params;
+  const scoreLine = (score: number | null) => (score === null ? 'No records yet' : `${score}/100`);
   const lines = [
     `# ${workspaceName} — Executive Intelligence Report`,
     `Generated: ${report.generatedAt}`,
     '',
     '## Overall Health Pulse',
-    `- **Overall Score:** ${report.overallHealthScore}/100 (Grade ${report.grade})`,
-    `- **Finance Health:** ${report.financialHealthScore}/100`,
-    `- **Operational Health:** ${report.operationalHealthScore}/100`,
-    `- **AI & RAG Readiness:** ${report.aiReadinessScore}/100`,
+    `- **Overall Score:** ${scoreLine(report.overallHealthScore)}${report.grade ? ` (Grade ${report.grade})` : ''}`,
+    `- **Finance Health:** ${scoreLine(report.financialHealthScore)}`,
+    `- **Operational Health:** ${scoreLine(report.operationalHealthScore)}`,
+    `- **AI & RAG Readiness:** ${scoreLine(report.aiReadinessScore)}`,
     `- **Summary:** ${report.summary}`,
     '',
     '## Financial Ledger Snapshot',
@@ -732,7 +757,7 @@ export function buildExecutiveMarkdownReport(params: {
     '',
     '## Active Findings & Risks',
     ...(report.insights.length === 0
-      ? ['- Zero active anomalies detected.']
+      ? ['- No problem found in the records.']
       : report.insights.map((i) => `- **[${i.severity.toUpperCase()}] ${i.title}** — ${i.evidence} *(Action: ${i.recommendation})*`)),
     '',
     '## Department Velocity & Cost',

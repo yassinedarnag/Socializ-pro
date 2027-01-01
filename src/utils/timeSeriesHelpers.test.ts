@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCumulativeDailySeries,
   buildDailyCountSeries,
+  holdUntil,
   toDateKey,
 } from './timeSeriesHelpers.ts';
 
@@ -43,5 +44,17 @@ describe('utils/timeSeriesHelpers', () => {
       { date: '2026-12-09', value: 1 },
       { date: '2026-12-10', value: 2 },
     ]);
+  });
+
+  it('counts a day without events as 0 and ends on the day asked for', () => {
+    const counts = buildDailyCountSeries(['2026-12-28T10:00:00Z', '2026-12-30T10:00:00Z'], '2027-01-01');
+    assert.deepEqual(counts.map((c) => c.value), [1, 0, 1, 0, 0]);
+    assert.equal(counts.at(-1)!.date, '2027-01-01');
+    assert.deepEqual(buildDailyCountSeries([], '2027-01-01'), []);
+  });
+
+  it('keeps a total at its last value until today', () => {
+    assert.deepEqual(holdUntil([{ date: '2026-12-01', value: 3 }], '2027-01-01').at(-1), { date: '2027-01-01', value: 3 });
+    assert.deepEqual(holdUntil([], '2027-01-01'), []);
   });
 });

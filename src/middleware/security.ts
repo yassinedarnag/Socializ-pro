@@ -47,7 +47,7 @@ export function securityHeadersAndTiming(): RequestHandler {
     res.setHeader('X-Request-Id', requestId);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
     if (req.path.startsWith('/api')) {
       res.setHeader('Cache-Control', 'no-store');
@@ -99,6 +99,8 @@ export function createRateLimiter(options: { windowMs?: number; maxKeys?: number
       const windowStart = now - windowMs;
 
       const hits = (rateBuckets.get(key) || []).filter((t) => t > windowStart);
+      res.setHeader('RateLimit-Limit', String(maxPerWindow));
+      res.setHeader('RateLimit-Remaining', String(Math.max(0, maxPerWindow - hits.length - 1)));
       if (hits.length >= maxPerWindow) {
         const retryAfterSec = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
         res.setHeader('Retry-After', String(retryAfterSec));

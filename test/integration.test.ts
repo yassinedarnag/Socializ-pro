@@ -81,12 +81,31 @@ const fake = http.createServer((req, res) => {
       return send(200, { id: known.id });
     }
     if (path.startsWith('/identitytoolkit.googleapis.com/')) return send(200, { users: [{ localId: JSON.parse(body).localId[0] }] });
+    if (path === '/ai.example.com/v1/images/generations' || path === '/ai.example.com/v1/videos/generations') {
+      const file = path.includes('/images/') ? { b64_json: ONE_PIXEL } : { url: 'https://files.site.test/clip.mp4' };
+      return send(200, { data: [file] });
+    }
+    if (path === '/files.site.test/clip.mp4') {
+      res.setHeader('Content-Type', 'video/mp4');
+      return void res.end(Buffer.from([0, 255, 128, 7]));
+    }
+    if (path === '/ai.example.com/v1/chat/completions') {
+      const asked = JSON.parse(body);
+      const text = aiAnswer(asked.messages[0].content, asked.messages.at(-1).content);
+      if (text === null) return send(500, { error: 'down' });
+      return send(200, { choices: [{ message: { content: text } }], usage: { prompt_tokens: 100, completion_tokens: 20 } });
+    }
+    if (path === '/hooks.example.com/ok') return send(200, {});
+    if (path === '/hooks.example.com/broken') return send(500, {});
     const site = sites.get(path);
     if (site) return res.writeHead(site[0], { 'Content-Type': 'text/html', ...site[2] }).end(site[1]);
     return send(404, {});
   });
 });
 const mailsTo = (address: string) => [...mailbox.values()].filter((m) => m.mail.to[0] === address);
+/** What the stand-in AI answers, from the instructions and the question. Null: it is down. */
+const ONE_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+let aiAnswer: (system: string, user: string) => string | null = () => null;
 let mediaStatus = 201;
 let uploadUrlFromLinkedIn = 'https://api.linkedin.com/mediaUpload/pic1/0?ca=x';
 const linkedInPosts = () => calls.filter((c) => c.path.includes('/ugcPosts'));
@@ -105,6 +124,7 @@ async function call(method: string, path: string, opts: { token?: string; body?:
 let strangerAccount: ReturnType<typeof register> | undefined;
 const stranger = () => (strangerAccount ??= register('stranger'));
 
+let owner: { token: string; ws: string };
 let earlyAccount: Awaited<ReturnType<typeof register>>;
 
 async function register(name: string, headers?: Record<string, string>) {
@@ -149,6 +169,8 @@ async function startServer(extra: Record<string, string> = {}) {
       ...process.env,
       NODE_ENV: 'production',
       PORT: String(PORT),
+      IMAGE_GEN_BASE_URL: 'https://ai.example.com/v1',
+      VIDEO_GEN_BASE_URL: 'https://ai.example.com/v1',
       FAKE_PROVIDER_URL: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`,
       APP_URL: 'https://app.example.com',
       OWNER_SETUP_TOKEN: SETUP_TOKEN,
@@ -218,6 +240,7 @@ test('an owner can still be created after customers sign up, but only with the t
   const token = ok.body.token as string;
   const boot = (await call('GET', '/api/bootstrap', { token })).body;
   const ws = boot.activeWorkspaceId as string;
+  owner = { token, ws };
 
   // Ready to launch? For the owner only, without any secret, and checked at Stripe.
   for (const method of ['GET', 'POST']) assert.equal((await call(method, '/api/owner/launch-check', { token: earlyAccount.token })).status, 403);
@@ -402,6 +425,111 @@ test('an owner can still be created after customers sign up, but only with the t
   for (const path of ['/api/media/podcast', '/api/media/generate-3d', '/api/agents/council-debate', '/api/training-jobs', '/api/resources/human-staff']) {
     assert.equal((await call('POST', path, { token, body: { workspaceId: ws } })).status, 404, path);
   }
+});
+
+test('company tools use real records, and say so when something is not known or fails', { skip }, async () => {
+  const { token, ws } = owner;
+  const api = (method: string, path: string, body?: object) => call(method, path, { token, body: body && { workspaceId: ws, ...body } });
+  const boot = async () => (await api('GET', `/api/bootstrap?workspaceId=${ws}`)).body;
+  const count = async (table: string, where = '') => Number((await pool.query(`SELECT count(*) FROM ${table} WHERE workspace_id = $1 ${where}`, [ws])).rows[0].count);
+
+  // Without an AI nothing is made up.
+  assert.equal((await boot()).aiConfigured, false);
+  const noAi = await api('POST', '/api/agents/swarm', { objective: 'Grow sales' });
+  assert.ok(noAi.status >= 400, JSON.stringify(noAi.body));
+  assert.equal(await count('swarm_runs'), 0);
+
+  // Connect the stand-in AI. Its model has no known price.
+  const provider = await api('POST', '/api/ai-providers', { name: 'Stand-in', providerType: 'openai_compat', baseUrl: 'https://ai.example.com/v1', chatModel: 'test-model', isDefault: true });
+  assert.equal(provider.status, 201, JSON.stringify(provider.body));
+  assert.equal((await boot()).aiConfigured, true);
+
+  // An AI employee does a task; the run is stored with the real answer and an unknown cost.
+  const agent = (await api('POST', '/api/agents', { name: 'Nora', role: 'Writer', autonomyLevel: 'autonomous' })).body;
+  assert.equal((await api('POST', '/api/agents', { name: 'X', role: 'Y', model: 'gpt-9' })).status, 400, 'an unknown model is refused, not swapped');
+  await api('PATCH', `/api/agents/${agent.id}`, { model: 'gemini-3.5-flash-lite' });
+  const edited = (await api('PATCH', `/api/agents/${agent.id}`, { thinkingLevel: 'high' })).body;
+  assert.deepEqual([edited.model, edited.thinkingLevel], ['gemini-3.5-flash-lite', 'high']);
+  const newTask = async (title: string) => (await api('POST', '/api/tasks', { title, assigneeId: agent.id })).body;
+  const task = await newTask('Write a note');
+  const second = await newTask('Write another note');
+  assert.notEqual(task.taskCode, second.taskCode);
+  aiAnswer = () => 'The note.';
+  const done = await api('POST', `/api/tasks/${task.id}/execute`, {});
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual([done.body.task.output, done.body.execution.estimatedCostUsd], ['The note.', null]);
+  assert.equal((await api('POST', `/api/tasks/${task.id}/verify`, {})).body.verified, true);
+  aiAnswer = () => null;
+  assert.equal((await api('POST', `/api/tasks/${second.id}/execute`, {})).status, 502);
+  assert.equal((await boot()).tasks.find((t: any) => t.id === second.id).status, 'failed');
+
+  // Rules look at real records; an unknown rule is refused, and an old one fails instead of passing.
+  assert.equal((await api('POST', '/api/resources/workflows', { name: 'Odd', triggerEvent: 'moon.full' })).status, 400);
+  const rule = (await api('POST', '/api/resources/workflows', { name: 'Failed tasks', triggerEvent: 'task.failed', actionSummary: 'Tell me' })).body;
+  const ran = await api('POST', `/api/workflows/${rule.id}/run`, {});
+  assert.equal(ran.status, 201, JSON.stringify(ran.body));
+  assert.match(ran.body.outputSummary, /1/);
+  await pool.query(`UPDATE workflows SET trigger_event = 'moon.full' WHERE id = $1`, [rule.id]);
+  const all = await api('POST', '/api/workflows/run-all', {});
+  assert.equal(all.body.failedCount, 1, JSON.stringify(all.body));
+  const job = (await api('POST', '/api/jobs', { name: 'Sweep', jobType: 'workflow_rule_sweep', intervalMinutes: 60 })).body.job;
+  assert.notEqual((await api('POST', `/api/jobs/${job.id}/run`, {})).body.status, 'succeeded', 'a rule that could not be checked is no success');
+  await api('DELETE', `/api/resources/workflows/${rule.id}?workspaceId=${ws}`);
+  assert.equal((await api('POST', `/api/jobs/${job.id}/run`, {})).body.status, 'succeeded');
+  assert.equal((await api('POST', '/api/jobs', { jobType: 'magic' })).status, 400);
+
+  // A webhook test goes to that address only, and a refusal is not "sent".
+  const hook = async (path: string) => (await api('POST', '/api/webhooks', { name: path, url: `https://hooks.example.com/${path}` })).body.webhook.id;
+  const [good, broken] = [await hook('ok'), await hook('broken')];
+  const hits = (path: string) => calls.filter((c) => c.path === `/hooks.example.com/${path}`).length;
+  assert.deepEqual([(await api('POST', `/api/webhooks/${good}/test`, {})).body.sent, hits('ok'), hits('broken')], [1, 1, 0]);
+  const refused = (await api('POST', `/api/webhooks/${broken}/test`, {})).body;
+  assert.deepEqual([refused.sent, refused.lastAnswer], [0, 'HTTP 500']);
+
+  // A decision is final.
+  const { rows: [open] } = await pool.query(`SELECT id FROM approvals WHERE workspace_id = $1 AND status = 'pending' LIMIT 1`, [ws]);
+  const decide = (decision: string) => api('POST', `/api/approvals/${open.id}/decide`, { decision });
+  const answers = await Promise.all([decide('approved'), decide('rejected')]);
+  assert.deepEqual(answers.map((a) => a.status).sort(), [200, 409]);
+
+  // Team of AI employees: who did not answer is shown as such, and nothing is saved when nobody did.
+  aiAnswer = () => null;
+  assert.ok((await api('POST', '/api/agents/swarm', { objective: 'Grow sales' })).status >= 400);
+  assert.equal(await count('swarm_runs'), 0);
+  aiAnswer = (system) => (/JSON/.test(system) ? '{"critiqueNotes": "Fine.", "finalSynthesis": "Call three clients."}' : 'My part.');
+  const swarm = await api('POST', '/api/agents/swarm', { objective: 'Grow sales' });
+  assert.equal(swarm.status, 200, JSON.stringify(swarm.body));
+  assert.equal(swarm.body.finalSynthesis, 'Call three clients.');
+  assert.ok(swarm.body.specialistSteps.every((s: any) => s.error === null && s.confidencePct === undefined));
+
+  // Minutes need notes; scores and translations are never filled in.
+  const meeting = (await api('POST', '/api/resources/meetings', { title: 'Weekly', objective: 'Plan' })).body;
+  assert.equal((await api('POST', `/api/meetings/${meeting.id}/generate-minutes`, {})).status, 400);
+  aiAnswer = () => '{"discussionSummary": "We planned the week.", "decisions": "none"}';
+  const minutes = (await api('POST', `/api/meetings/${meeting.id}/generate-minutes`, { notes: 'We talked about the plan for this week.' })).body;
+  assert.deepEqual([minutes.discussionSummary, minutes.decisions, minutes.actionItems], ['We planned the week.', [], []]);
+  aiAnswer = () => '{"fr": "x", "French": "Bonjour"}';
+  const words = (await api('POST', '/api/media/translate-text', { text: 'Hello', targetLanguages: ['French', 'German'] })).body.translations;
+  assert.deepEqual(words.map((w: any) => [w.translation, Boolean(w.error)]), [['Bonjour', false], ['', true]]);
+
+  // The investment sum uses only the numbers given.
+  assert.equal((await api('POST', '/api/analytics/financial-model', {})).status, 400);
+  const sum = (await api('POST', '/api/analytics/financial-model', { initialOutlay: 1000, cashflows: [1100], discountRate: 0.05 })).body;
+  assert.equal(sum.irrPercentage, 10);
+
+  // Reversing an entry twice at the same moment works once.
+  const report = async () => (await api('POST', '/api/analytics/forecast', { horizonMonths: 3 })).body;
+  const before = await report();
+  const entry = (await api('POST', '/api/journal-entries', { entryDate: '2026-12-20', description: 'Test', debitAccountCode: '1000', creditAccountCode: '4000', amountUsd: 777 })).body;
+  assert.notDeepEqual((await report()).historical, before.historical);
+  const reversals = await Promise.all([1, 2].map(() => api('POST', `/api/journal-entries/${entry.id}/reverse`, {})));
+  assert.deepEqual(reversals.map((r) => r.status).sort((a, b) => a - b), [201, 409], JSON.stringify(reversals));
+
+  // The security check measures this server.
+  const security = await api('POST', '/api/security/audit-check', {});
+  assert.equal(security.status, 200, JSON.stringify(security.body));
+  aiAnswer = () => null;
+  await pool.query('UPDATE ai_providers SET is_default = false WHERE id = $1', [provider.body.id]);
 });
 
 test('customers are kept out of company tools and other workspaces', { skip }, async () => {
@@ -2592,4 +2720,48 @@ test('lead board: every lead is there, moves are timed, and a sale counts once',
   await api('PATCH', `/api/customer/leads/${id}`, { pipelineStage: 'proposal' });
   await api('PATCH', `/api/customer/leads/${id}`, { pipelineStage: 'won' });
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM business_transactions WHERE workspace_id = $1', [u.ws])).rows[0].n, 1);
+});
+
+test('made pictures and videos are kept, and a big campaign budget always waits for an approval', { skip }, async () => {
+  const { token, ws } = owner;
+  const api = (method: string, path: string, body?: object) => call(method, path, { token, body: body && { workspaceId: ws, ...body } });
+  const boot = async () => (await api('GET', `/api/bootstrap?workspaceId=${ws}`)).body;
+  const file = (id: string, auth = token) => fetch(`${BASE}/api/media-assets/${id}/file?workspaceId=${ws}`, { headers: { Authorization: `Bearer ${auth}` } });
+
+  const tools = (await boot()).serverTools;
+  assert.deepEqual([tools.image, tools.video, tools.music, tools.speech], [true, true, false, false]);
+  const picture = await api('POST', '/api/media/generate-image', { prompt: 'A shop window' });
+  assert.equal(picture.status, 200, JSON.stringify(picture.body));
+  const stored = await file(picture.body.id);
+  assert.equal(stored.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await stored.arrayBuffer()).toString('base64'), ONE_PIXEL);
+  const clip = await api('POST', '/api/media/generate-video', { prompt: 'A shop window' });
+  assert.deepEqual([...Buffer.from(await (await file(clip.body.id)).arrayBuffer())], [0, 255, 128, 7], 'the linked file is copied, byte for byte');
+  const listed = (await boot()).mediaAssets;
+  assert.deepEqual([listed.find((m: any) => m.id === clip.body.id).mediaType, listed.find((m: any) => m.id === clip.body.id).fileBytes], ['video', 4]);
+  const music = await api('POST', '/api/media/generate-music', { prompt: 'Calm' });
+  assert.equal(music.status, 502);
+  const edit = await api('POST', '/api/media/edit-image', { imageBase64: ONE_PIXEL, operation: 'upscale' });
+  assert.ok(edit.status >= 400 && /not set up/.test(edit.body.error), 'no recipe pretending to be a picture');
+  await api('DELETE', `/api/media-assets/${picture.body.id}?workspaceId=${ws}`);
+  assert.equal((await file(picture.body.id)).status, 404);
+
+  const made = (await api('POST', '/api/campaigns', { name: 'Spring', budgetUsd: 200 })).body;
+  assert.equal(made.status, 'approved');
+  const change = (body: object) => api('PATCH', `/api/resources/campaigns/${made.id}`, body);
+  const open = async () => (await pool.query(`SELECT id, amount_usd FROM approvals WHERE entity_id = $1 AND status = 'pending'`, [made.id])).rows;
+  assert.equal((await change({ name: 'Spring sale', budgetUsd: 300, spentUsd: 9 })).body.name, 'Spring sale');
+  assert.equal((await change({ budgetUsd: -1 })).status, 400);
+  assert.equal((await change({ status: 'won' })).status, 400);
+  const raised = (await change({ budgetUsd: 1500, status: 'active' })).body;
+  assert.deepEqual([raised.status, raised.spentUsd], ['pending_approval', 0]);
+  assert.equal((await change({ status: 'active' })).status, 409);
+  assert.equal((await change({ status: 'paused' })).status, 409, 'no way around it');
+  await change({ budgetUsd: 2000 });
+  const waiting = await open();
+  assert.deepEqual(waiting.map((a) => Number(a.amount_usd)), [2000]);
+  const decided = await api('POST', `/api/approvals/${waiting[0].id}/decide`, { decision: 'approved' });
+  assert.equal(decided.status, 200, JSON.stringify(decided.body));
+  assert.equal((await change({ status: 'active' })).body.status, 'active');
+  assert.equal((await api('DELETE', `/api/resources/campaigns/${made.id}?workspaceId=${ws}`)).status, 200);
 });

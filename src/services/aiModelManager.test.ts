@@ -62,6 +62,10 @@ describe('services/aiModelManager', () => {
 
     const heliumCost = estimateModelCost('gemini-helium', 1_000_000, 1_000_000);
     assert.equal(heliumCost.isOpenSourceLocal, false);
-    assert.equal(heliumCost.estimatedTotalCostUsd, 0.75);
+    assert.equal(heliumCost.estimatedTotalCostUsd, 9);
+
+    // A model without a listed price has an unknown cost, not a cheap one
+    assert.equal(estimateModelCost('llama-3.3-70b-versatile', 1_000_000, 0).estimatedTotalCostUsd, null);
+    assert.equal(estimateModelCost('gemini-9-future', 1_000_000, 0).estimatedTotalCostUsd, null);
   });
 });

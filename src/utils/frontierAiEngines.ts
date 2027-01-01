@@ -126,14 +126,16 @@ export interface DpoPairItem {
   prompt: string;
   chosen: string;
   rejected: string;
-  marginScore: number; // 0 to 100
+  /** How much better the chosen answer is (0 to 100). Null when nobody measured it. */
+  marginScore: number | null;
   rationale: string;
   source: 'human_feedback' | 'rlaif_benchmark' | 'policy_audit';
 }
 
 export function computeDpoPairMetrics(pairs: DpoPairItem[]): {
   totalPairs: number;
-  avgMargin: number;
+  /** Over the pairs that were measured. Null when none was. */
+  avgMargin: number | null;
   highConfidencePairs: number;
   avgChosenLength: number;
   avgRejectedLength: number;
@@ -142,7 +144,7 @@ export function computeDpoPairMetrics(pairs: DpoPairItem[]): {
   if (!pairs || pairs.length === 0) {
     return {
       totalPairs: 0,
-      avgMargin: 0,
+      avgMargin: null,
       highConfidencePairs: 0,
       avgChosenLength: 0,
       avgRejectedLength: 0,
@@ -150,15 +152,12 @@ export function computeDpoPairMetrics(pairs: DpoPairItem[]): {
     };
   }
 
-  let totalMargin = 0;
+  const margins = pairs.map((p) => p.marginScore).filter((m) => m !== null);
   let totalChosenLen = 0;
   let totalRejectedLen = 0;
-  let highConf = 0;
   const domainCounts: Record<string, number> = {};
 
   for (const p of pairs) {
-    totalMargin += p.marginScore;
-    if (p.marginScore >= 25) highConf += 1;
     totalChosenLen += p.chosen.length;
     totalRejectedLen += p.rejected.length;
     domainCounts[p.domain] = (domainCounts[p.domain] || 0) + 1;
@@ -166,8 +165,8 @@ export function computeDpoPairMetrics(pairs: DpoPairItem[]): {
 
   return {
     totalPairs: pairs.length,
-    avgMargin: Math.round((totalMargin / pairs.length) * 10) / 10,
-    highConfidencePairs: highConf,
+    avgMargin: margins.length > 0 ? Math.round((margins.reduce((a, b) => a + b, 0) / margins.length) * 10) / 10 : null,
+    highConfidencePairs: margins.filter((m) => m >= 25).length,
     avgChosenLength: Math.round(totalChosenLen / pairs.length),
     avgRejectedLength: Math.round(totalRejectedLen / pairs.length),
     domainCounts,
@@ -205,49 +204,30 @@ export function computeNetPresentValue(
 export function computeInternalRateOfReturn(
   initialOutlay: number,
   cashflows: number[],
-  maxIterations = 100,
-  tolerance = 1e-6,
+  maxIterations = 200,
+  tolerance = 1e-7,
 ): { irrPct: number | null; converged: boolean; iterations: number } {
-  if (initialOutlay <= 0 || cashflows.length === 0) {
-    return { irrPct: null, converged: false, iterations: 0 };
+  const none = { irrPct: null, converged: false, iterations: 0 };
+  const flows = [-initialOutlay, ...cashflows];
+  if (!(initialOutlay > 0) || flows.some((f) => !Number.isFinite(f))) return none;
+  // Exactly one change from paying to receiving gives exactly one rate. Otherwise there is none, or several.
+  const signs = flows.filter((f) => f !== 0).map(Math.sign);
+  if (signs.filter((sign, i) => i > 0 && sign !== signs[i - 1]).length !== 1) return none;
+
+  const npv = (rate: number) => flows.reduce((sum, flow, year) => sum + flow / (1 + rate) ** year, 0);
+  let low = -0.99;
+  let high = 1;
+  while (npv(high) > 0 && high < 1000) high *= 2;
+  if (npv(low) < 0 || npv(high) > 0) return none;
+
+  let iterations = 0;
+  while (high - low > tolerance && iterations < maxIterations) {
+    const middle = (low + high) / 2;
+    if (npv(middle) > 0) low = middle;
+    else high = middle;
+    iterations += 1;
   }
-
-  const sumCF = cashflows.reduce((a, b) => a + b, 0);
-  if (sumCF <= initialOutlay) {
-    return { irrPct: null, converged: false, iterations: 0 };
-  }
-
-  // Initial estimate
-  let rate = 0.1;
-
-  for (let i = 0; i < maxIterations; i += 1) {
-    let npv = -initialOutlay;
-    let dNpv = 0;
-
-    for (let t = 0; t < cashflows.length; t += 1) {
-      const period = t + 1;
-      const denom = Math.pow(1 + rate, period);
-      npv += cashflows[t] / denom;
-      dNpv -= (period * cashflows[t]) / (denom * (1 + rate));
-    }
-
-    if (Math.abs(npv) < tolerance) {
-      return { irrPct: Math.round(rate * 10000) / 100, converged: true, iterations: i + 1 };
-    }
-
-    if (Math.abs(dNpv) < 1e-12) {
-      break;
-    }
-
-    const nextRate = rate - npv / dNpv;
-    if (nextRate <= -0.99 || nextRate > 10.0) {
-      // Divergence guard
-      break;
-    }
-    rate = nextRate;
-  }
-
-  return { irrPct: Math.round(rate * 10000) / 100, converged: true, iterations: maxIterations };
+  return { irrPct: Math.round(((low + high) / 2) * 10000) / 100, converged: high - low <= tolerance, iterations };
 }
 
 // 4. SaaS Customer Cohort Retention Matrix
@@ -260,12 +240,14 @@ export interface CustomerSignupRecord {
 export interface CohortRow {
   cohort: string;
   size: number;
-  retentionPcts: number[]; // M0, M1, M2, M3...
+  /** Month 0, 1, 2… Null for a month that has not come yet. */
+  retentionPcts: Array<number | null>;
 }
 
 export function computeCohortRetention(
   customers: CustomerSignupRecord[],
   maxPeriods = 6,
+  currentMonth = new Date().toISOString().slice(0, 7),
 ): CohortRow[] {
   const cohortsMap = new Map<string, CustomerSignupRecord[]>();
   for (const c of customers) {
@@ -286,12 +268,16 @@ export function computeCohortRetention(
     const baseYear = Number(yStr);
     const baseMonth = Number(mStr);
 
-    const retentionPcts: number[] = [];
+    const retentionPcts: Array<number | null> = [];
 
     for (let p = 0; p < maxPeriods; p += 1) {
       const targetDate = new Date(Date.UTC(baseYear, baseMonth - 1 + p, 1));
       const targetKey = `${targetDate.getUTCFullYear()}-${String(targetDate.getUTCMonth() + 1).padStart(2, '0')}`;
 
+      if (targetKey > currentMonth) {
+        retentionPcts.push(null);
+        continue;
+      }
       let activeCount = 0;
       for (const m of members) {
         if (p === 0 || m.activeMonths.includes(targetKey)) {

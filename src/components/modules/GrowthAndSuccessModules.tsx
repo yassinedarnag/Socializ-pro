@@ -10,6 +10,7 @@ import {
   btnPrimaryCls,
   btnSecondaryCls,
   inputCls,
+  isoDay,
   type ModuleProps,
 } from './shared.tsx';
 
@@ -166,7 +167,7 @@ export function MarketingModule({ data, onRefresh, apiCall, notify, onOpenImport
                       </select>
                     </td>
                     <td className="p-3 text-right whitespace-nowrap space-x-2">
-                      <button
+                      <button aria-label="Edit campaign"
                         type="button"
                         onClick={() => setEditingCamp({ id: c.id, name: c.name, objective: c.objective || '', audience: c.audience || '', channels: c.channels || '', budgetUsd: c.budgetUsd })}
                         className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -174,7 +175,7 @@ export function MarketingModule({ data, onRefresh, apiCall, notify, onOpenImport
                       >
                         <Edit3 className="h-3.5 w-3.5 inline" />
                       </button>
-                      <button
+                      <button aria-label="Delete"
                         type="button"
                         onClick={async () => {
                           await apiCall(`/api/resources/campaigns/${c.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -246,7 +247,7 @@ export function MarketingModule({ data, onRefresh, apiCall, notify, onOpenImport
                       <option value="in_progress">in_progress</option>
                       <option value="resolved">resolved</option>
                     </select>
-                    <button
+                    <button aria-label="Edit SEO item"
                       type="button"
                       onClick={() => setEditingSeo({ id: s.id, keyword: s.keyword, priority: s.priority || 'medium', recommendation: s.recommendation || '' })}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -254,7 +255,7 @@ export function MarketingModule({ data, onRefresh, apiCall, notify, onOpenImport
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
-                    <button
+                    <button aria-label="Delete"
                       type="button"
                       onClick={async () => {
                         await apiCall(`/api/resources/seo-items/${s.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -469,7 +470,7 @@ export function SalesModule({ data, onRefresh, apiCall, notify, onOpenImport }: 
                       >
                         <Sparkles className="h-3 w-3 text-sky-400" /> {analyzingOppId === o.id ? '…' : 'AI Strategy'}
                       </button>
-                      <button
+                      <button aria-label="Edit opportunity"
                         type="button"
                         onClick={() => setEditingOpp({ id: o.id, title: o.title, clientId: o.clientId || '', valueUsd: o.valueUsd, probabilityPct: o.probabilityPct })}
                         className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -477,7 +478,7 @@ export function SalesModule({ data, onRefresh, apiCall, notify, onOpenImport }: 
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
-                      <button type="button" onClick={async () => { await apiCall(`/api/resources/opportunities/${o.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/opportunities/${o.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                     </td>
                   </tr>
                   );
@@ -504,7 +505,7 @@ export function SalesModule({ data, onRefresh, apiCall, notify, onOpenImport }: 
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await apiCall('/api/resources/proposals', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, title: propTitle, clientId: propClientId || null, amountUsd: Number(propAmt), status: 'draft', validUntil: '2027-02-28' }) });
+                await apiCall('/api/resources/proposals', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, title: propTitle, clientId: propClientId || null, amountUsd: Number(propAmt), status: 'draft', validUntil: isoDay(30) }) });
                 setPropTitle('');
                 notify('Proposal saved.', 'success');
                 await onRefresh();
@@ -569,7 +570,6 @@ export function SalesModule({ data, onRefresh, apiCall, notify, onOpenImport }: 
                         method: 'POST',
                         body: JSON.stringify({
                           workspaceId: data.activeWorkspaceId,
-                          number: `INV-${Math.floor(1000 + Math.random() * 8999)}`,
                           clientId: p.clientId || null,
                           counterparty: client?.name || p.title,
                           type: 'receivable',
@@ -587,7 +587,7 @@ export function SalesModule({ data, onRefresh, apiCall, notify, onOpenImport }: 
                   >
                     <Receipt className="h-3 w-3 text-emerald-400" /> Invoice
                   </button>
-                  <button type="button" onClick={async () => { await apiCall(`/api/resources/proposals/${p.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/proposals/${p.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
             ))}
@@ -602,7 +602,7 @@ export function SalesModule({ data, onRefresh, apiCall, notify, onOpenImport }: 
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await apiCall('/api/resources/contracts', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, title: conTitle, clientId: conClientId || null, valueUsd: Number(conVal), status: 'awaiting_approval', startDate: '2027-01-01', renewalDate: '2028-01-01' }) });
+                await apiCall('/api/resources/contracts', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, title: conTitle, clientId: conClientId || null, valueUsd: Number(conVal), status: 'awaiting_approval', startDate: isoDay(0), renewalDate: isoDay(365) }) });
                 setConTitle('');
                 notify('Contract saved as awaiting_approval.', 'info');
                 await onRefresh();
@@ -649,7 +649,7 @@ export function SalesModule({ data, onRefresh, apiCall, notify, onOpenImport }: 
                       <CheckCircle2 className="h-3 w-3 text-emerald-400" /> Approve
                     </button>
                   )}
-                  <button type="button" onClick={async () => { await apiCall(`/api/resources/contracts/${c.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                  <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/contracts/${c.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                 </div>
               </div>
             ))}
@@ -835,7 +835,7 @@ export function SupportModule({ data, onRefresh, apiCall, notify, onOpenImport, 
                         Reopen
                       </button>
                     )}
-                    <button
+                    <button aria-label="Edit ticket"
                       type="button"
                       onClick={() => setEditingTicket({ id: t.id, subject: t.subject, description: t.description || '', priority: t.priority })}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -843,7 +843,7 @@ export function SupportModule({ data, onRefresh, apiCall, notify, onOpenImport, 
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" onClick={async () => { await apiCall(`/api/resources/tickets/${t.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/tickets/${t.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
                 <div className="text-[11px] text-slate-400">{t.description}</div>
@@ -891,7 +891,7 @@ export function SupportModule({ data, onRefresh, apiCall, notify, onOpenImport, 
                     <p className="text-slate-400 mt-1">{k.summary}</p>
                   </div>
                   <div className="flex items-start gap-2 shrink-0">
-                    <button
+                    <button aria-label="Edit article"
                       type="button"
                       onClick={() => setEditingKb({ id: k.id, title: k.title, scope: k.scope, summary: k.summary })}
                       className="text-slate-400 hover:text-sky-400 cursor-pointer"
@@ -899,7 +899,7 @@ export function SupportModule({ data, onRefresh, apiCall, notify, onOpenImport, 
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
-                    <button type="button" onClick={async () => { await apiCall(`/api/resources/knowledge-items/${k.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 shrink-0 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/resources/knowledge-items/${k.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-slate-500 hover:text-rose-400 shrink-0 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
               ))}

@@ -310,9 +310,9 @@ export function OwnerSaasConsole({
             <div>
               <label className="block text-xs text-slate-500 mb-1">Starting plan</label>
               <select value={newTenantPlan} onChange={(e) => setNewTenantPlan(e.target.value)} className={inputCls}>
-                <option value="starter">Starter ($29/mo)</option>
-                <option value="growth">Growth ($79/mo)</option>
-                <option value="scale">Scale ($199/mo)</option>
+                {(saasOverview?.plans ?? []).map((p: any) => (
+                  <option key={p.id} value={p.slug}>{p.name} (${p.monthlyPriceUsd}/mo)</option>
+                ))}
               </select>
             </div>
             <button type="submit" disabled={busy} className={primaryBtnCls}>
@@ -692,7 +692,7 @@ export function OwnerSaasConsole({
                   </button>
                   {estResult && (
                     <div className="pt-2 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                      {estResult.estimatedInputTokens} in / {estResult.estimatedOutputTokens} out tokens · Est. ${estResult.estimatedTotalCostUsd}
+                      {estResult.estimatedInputTokens} in / {estResult.estimatedOutputTokens} out tokens · {estResult.estimatedTotalCostUsd === null ? 'price not known' : `about $${estResult.estimatedTotalCostUsd} at list price`}
                       {estResult.isOpenSourceLocal ? ' (local open-source)' : ''}
                     </div>
                   )}

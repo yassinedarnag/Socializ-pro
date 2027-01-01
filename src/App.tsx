@@ -108,6 +108,18 @@ export default function App() {
     window.setTimeout(() => setToast(null), 4000);
   }, []);
 
+  // A button whose request failed without its own message still has to say so.
+  useEffect(() => {
+    const onFailed = (e: PromiseRejectionEvent) => {
+      if (!(e.reason instanceof Error)) return;
+      console.error(e.reason);
+      e.preventDefault();
+      notify(e.reason.message || 'That did not work. Try again.', 'error');
+    };
+    window.addEventListener('unhandledrejection', onFailed);
+    return () => window.removeEventListener('unhandledrejection', onFailed);
+  }, [notify]);
+
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
     try {
@@ -125,14 +137,6 @@ export default function App() {
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         setCommandOpen((v) => !v);
-      } else if (e.key === 'Escape') {
-        setSearchOpen(false);
-        setCommandOpen(false);
-        setImportOpen(false);
-        setNotificationsOpen(false);
-        setNewWsOpen(false);
-        setReviewApprovalId(null);
-        setRagHubOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);

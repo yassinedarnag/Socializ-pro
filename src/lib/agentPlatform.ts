@@ -1,7 +1,7 @@
 import { getBoundSecret, getWebhookSigningSecret } from '../config/env.ts';
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, ne, or, sql } from 'drizzle-orm';
 import mammoth from 'mammoth';
 import { extractText } from 'unpdf';
 import { db, pgPool } from '../db/index.ts';
@@ -76,8 +76,9 @@ import {
   type CouncilConsensusResult,
   type DpoPairItem,
 } from '../utils/frontierAiEngines.ts';
-import { computeFinancialStatements } from '../utils/bosMetrics.ts';
-import { evaluateWorkflowTriggerCondition } from '../utils/intelligenceEngine.ts';
+import { readJsonAnswer, scoreOrNull } from '../utils/aiAnswer.ts';
+import { computeFinancialStatements, isBooked, isInvoiceOverdue } from '../utils/bosMetrics.ts';
+import { loadEnabledRules, loadIntelligenceReport, runWorkflowRules } from '../services/workflowService.ts';
 import { evaluateRagAnswer, validateExternalAiEndpoint, type RankedChunkResult } from '../utils/ragEngine.ts';
 import {
   generateProviderCompletion,
@@ -432,7 +433,7 @@ export async function verifyAnswerFaithfulness(params: {
   answer: string;
   contextText: string;
   providerId?: string;
-}): Promise<{ grounded: boolean; scorePct: number; note: string }> {
+}): Promise<{ grounded: boolean | null; scorePct: number | null; note: string }> {
   if (!params.contextText.trim()) {
     return { grounded: false, scorePct: 0, note: 'No context passages retrieved.' };
   }
@@ -446,19 +447,16 @@ export async function verifyAnswerFaithfulness(params: {
         'Audit whether the answer is strictly supported by the provided context passages. Return strictly JSON: {"grounded":true,"scorePct":92,"note":"one short sentence"}',
       userPrompt: `Context:\n${params.contextText.slice(0, 4500)}\n\nAnswer:\n${params.answer.slice(0, 2000)}`,
     });
-    const parsed = JSON.parse(res.text) as { grounded?: boolean; scorePct?: number; note?: string };
+    const parsed = readJsonAnswer<{ grounded: boolean; scorePct: number; note: string }>(res.text);
+    const scorePct = scoreOrNull(parsed.scorePct);
     return {
-      grounded: Boolean(parsed.grounded),
-      scorePct: Math.max(0, Math.min(100, Math.round(Number(parsed.scorePct ?? 50)))),
-      note: String(parsed.note || 'Faithfulness verified against retrieved chunks.'),
+      grounded: typeof parsed.grounded === 'boolean' ? parsed.grounded : null,
+      scorePct: scorePct === null ? null : Math.round(scorePct),
+      note: String(parsed.note || 'Compared with the retrieved passages by a second AI call.'),
     };
-  } catch {
-    const hasCitation = /\[KB-\d+\]/i.test(params.answer);
-    return {
-      grounded: hasCitation,
-      scorePct: hasCitation ? 75 : 40,
-      note: hasCitation ? 'Contains explicit citation markers.' : 'Missing inline citations.',
-    };
+  } catch (err) {
+    console.error('Answer check failed', err);
+    return { grounded: null, scorePct: null, note: 'The answer could not be checked against the documents.' };
   }
 }
 
@@ -487,20 +485,23 @@ export async function runCalibratedDecision(params: {
     userPrompt: `Subject: ${params.subject}\nDetails:\n${params.details.slice(0, 4000)}`,
   });
 
-  const parsed = JSON.parse(res.text) as {
-    score?: number;
-    verdict?: string;
-    confidence?: number;
-    riskLevel?: string;
-    reasons?: string[];
-    nextAction?: string;
-  };
+  const parsed = readJsonAnswer<{
+    score: number;
+    verdict: string;
+    confidence: number;
+    riskLevel: string;
+    reasons: string[];
+    nextAction: string;
+  }>(res.text);
+  const score = scoreOrNull(parsed.score);
+  if (score === null || !parsed.verdict) throw new Error('The AI gave no score for this. Please try again.');
 
   return {
-    score: Math.max(0, Math.min(100, Math.round(Number(parsed.score ?? 50)))),
-    verdict: String(parsed.verdict || 'review'),
-    confidence: Math.max(0, Math.min(1, Number(parsed.confidence ?? 0.75))),
-    riskLevel: String(parsed.riskLevel || 'medium'),
+    score: Math.round(score),
+    verdict: String(parsed.verdict),
+    /** How sure the AI says it is. Its own opinion, not a measured probability. */
+    confidence: scoreOrNull(parsed.confidence, 1),
+    riskLevel: parsed.riskLevel ? String(parsed.riskLevel) : null,
     reasons: Array.isArray(parsed.reasons) ? parsed.reasons.map(String).slice(0, 5) : [],
     nextAction: String(parsed.nextAction || ''),
     model: res.model,
@@ -1383,14 +1384,16 @@ export async function generateOpenSourceImageAsset(params: {
 }
 
 // 13. HMAC-Signed Outbound Webhook Dispatcher
-export async function dispatchWorkspaceWebhook(workspaceId: string, eventType: string, payload: Record<string, unknown>) {
+/** Sends the event to every endpoint that listens for it, or only to `onlyEndpointId`. `sent` counts accepted messages. */
+export async function dispatchWorkspaceWebhook(workspaceId: string, eventType: string, payload: Record<string, unknown>, onlyEndpointId?: string) {
   const endpoints = await db
     .select()
     .from(webhookEndpoints)
     .where(and(eq(webhookEndpoints.workspaceId, workspaceId), eq(webhookEndpoints.direction, 'outbound'), eq(webhookEndpoints.enabled, true)));
 
-  const matched = endpoints.filter((e) => e.events.length === 0 || e.events.includes(eventType) || e.events.includes('*'));
+  const matched = endpoints.filter((e) => onlyEndpointId ? e.id === onlyEndpointId : e.events.length === 0 || e.events.includes(eventType) || e.events.includes('*'));
   let sent = 0;
+  let lastAnswer = '';
 
   for (const ep of matched) {
     const check = validateExternalAiEndpoint(ep.url);
@@ -1419,12 +1422,13 @@ export async function dispatchWorkspaceWebhook(workspaceId: string, eventType: s
         statusCode = r.status;
         ok = r.ok;
         respText = (await r.text().catch(() => '')).slice(0, 400);
-        sent += 1;
+        if (ok) sent += 1;
       } catch (err) {
         respText = err instanceof Error ? err.message : 'Delivery failed';
       }
     }
 
+    lastAnswer = statusCode ? `HTTP ${statusCode}` : respText;
     await db.insert(webhookDeliveries).values({
       id: `whd-${crypto.randomBytes(6).toString('hex')}`,
       workspaceId,
@@ -1442,10 +1446,12 @@ export async function dispatchWorkspaceWebhook(workspaceId: string, eventType: s
       .set({ lastStatus: ok ? 'succeeded' : 'failed', lastTriggeredAt: new Date() })
       .where(eq(webhookEndpoints.id, ep.id));
   }
-  return { matched: matched.length, sent };
+  return { matched: matched.length, sent, lastAnswer };
 }
 
 // 14. Durable Background Job Executor (with retries & dead-letter status)
+const JOB_TURN_MS = 15 * 60_000;
+
 export async function executeScheduledJobById(workspaceId: string, jobId: string) {
   const [job] = await db
     .select()
@@ -1455,7 +1461,14 @@ export async function executeScheduledJobById(workspaceId: string, jobId: string
 
   const start = Date.now();
   const attempt = job.retryCount + 1;
-  await db.update(scheduledJobs).set({ status: 'running' }).where(eq(scheduledJobs.id, job.id));
+  // Only one worker gets the job. nextRunAt is the end of its turn: if the server stops in the
+  // middle, the scheduler may take the job again after that time.
+  const claimed = await db
+    .update(scheduledJobs)
+    .set({ status: 'running', nextRunAt: new Date(Date.now() + JOB_TURN_MS) })
+    .where(and(eq(scheduledJobs.id, job.id), or(ne(scheduledJobs.status, 'running'), lte(scheduledJobs.nextRunAt, new Date()))))
+    .returning({ id: scheduledJobs.id });
+  if (claimed.length === 0) throw new Error('This job is already running.');
 
   let summary = '';
   let status: 'succeeded' | 'failed' = 'succeeded';
@@ -1505,39 +1518,17 @@ export async function executeScheduledJobById(workspaceId: string, jobId: string
       }
       summary = `Synced & reindexed ${synced} SOP document(s) into Hybrid RAG + pgvector.`;
     } else if (job.jobType === 'workflow_rule_sweep') {
-      const [wfRows, taskRows, invRows, budgetRows] = await Promise.all([
-        db.select().from(workflows).where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.enabled, true))),
-        db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)),
-        db.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
-        db.select().from(journalEntries).where(eq(journalEntries.workspaceId, workspaceId)),
-      ]);
-      let fired = 0;
-      for (const wf of wfRows) {
-        const evalRes = evaluateWorkflowTriggerCondition(wf.triggerEvent, {
-          tasks: taskRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString(), completedAt: t.completedAt?.toISOString() ?? null })),
-          invoices: invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
-          budgets: [],
-          campaigns: [],
-          clientsCount: 0,
-          knowledgeItems: [],
-        });
-        await db.insert(workflowRuns).values({
-          id: `wfr-${crypto.randomBytes(6).toString('hex')}`,
-          workspaceId,
-          workflowId: wf.id,
-          status: 'succeeded',
-          outputSummary: evalRes.summary,
-          finishedAt: new Date(),
-        });
-        if (evalRes.shouldAlert) fired += 1;
-      }
-      summary = `Evaluated ${wfRows.length} active workflow(s) across ${budgetRows.length} ledger rows (${fired} alert condition(s)).`;
+      const runs = await runWorkflowRules(workspaceId, await loadEnabledRules(workspaceId));
+      const unchecked = runs.filter((r) => r.outcome.status === 'failed');
+      summary = `Checked ${runs.length - unchecked.length} of ${runs.length} active rule(s); ${runs.filter((r) => r.outcome.shouldAlert).length} alert(s).`;
+      if (unchecked.length > 0) throw new Error(`${summary} ${unchecked[0].outcome.summary}`);
     } else if (job.jobType === 'executive_briefing') {
       const res = await generateSmartCompletionWithFallback({
         workspaceId,
         tier: 'balanced',
-        systemInstruction: 'Produce a crisp 4-bullet executive operational briefing strictly from current workspace status.',
-        userPrompt: `Scheduled job "${job.name}" executed at ${new Date().toISOString()}.`,
+        systemInstruction:
+          'Write a short executive briefing of 4 bullets from the JSON records. Use only numbers in the JSON. A score of null means there are no records yet: say so.',
+        userPrompt: JSON.stringify(await loadIntelligenceReport(workspaceId)),
       });
       summary = res.text.slice(0, 300);
       await db.insert(notifications).values({
@@ -1553,9 +1544,12 @@ export async function executeScheduledJobById(workspaceId: string, jobId: string
         db.select().from(knowledgeVectors).where(eq(knowledgeVectors.workspaceId, workspaceId)),
       ]);
       summary = `KB Health: ${docs.length} docs, ${vecs.length} pgvector rows indexed.`;
-    } else {
+    } else if (job.jobType === 'webhook_dispatch') {
       const wh = await dispatchWorkspaceWebhook(workspaceId, 'job.triggered', { jobId: job.id, jobName: job.name });
-      summary = `Dispatched ${wh.sent}/${wh.matched} webhook(s).`;
+      summary = wh.matched === 0 ? 'No webhook listens for job.triggered: nothing was sent.' : `${wh.sent} of ${wh.matched} webhook(s) accepted the message.`;
+      if (wh.sent < wh.matched) throw new Error(summary);
+    } else {
+      throw new Error(`There is no job of the type "${job.jobType}".`);
     }
   } catch (err) {
     status = 'failed';
@@ -1607,12 +1601,11 @@ export function startBackgroundJobScheduler() {
         .select()
         .from(scheduledJobs)
         .where(and(eq(scheduledJobs.enabled, true), lte(scheduledJobs.nextRunAt, new Date())));
-      for (const job of due.slice(0, 5)) {
-        if (job.status === 'running' || job.status === 'dead_letter') continue;
-        await executeScheduledJobById(job.workspaceId, job.id).catch(() => {});
+      for (const job of due.filter((j) => j.status !== 'dead_letter').slice(0, 5)) {
+        await executeScheduledJobById(job.workspaceId, job.id).catch((err) => console.error('Scheduled job failed', { jobId: job.id, err }));
       }
-    } catch {
-      // Quiet retry on next interval
+    } catch (err) {
+      console.error('Scheduler could not read the due jobs; it tries again in a minute', err);
     }
   }, 60_000);
   schedulerTimer.unref?.();
@@ -1926,23 +1919,17 @@ export async function runSafetyModerationScan(params: {
     userPrompt: `Channel: ${params.channel || 'general'}\nText:\n${pii.sanitizedText}`,
   });
 
-  let parsed: { verdict: string; safetyScore: number; categories: string[]; summary: string; recommendedEdit: string } = {
-    verdict: injection.level === 'high' ? 'block' : pii.redactedCount > 0 || injection.level === 'warning' ? 'review' : 'allow',
-    safetyScore: injection.level === 'high' ? 20 : 85,
-    categories: [],
-    summary: aiOut.text.slice(0, 240),
-    recommendedEdit: '',
-  };
-  try {
-    const obj = JSON.parse(aiOut.text.replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim()) as Partial<typeof parsed>;
-    parsed = { ...parsed, ...obj };
-    if (injection.level === 'high') parsed.verdict = 'block';
-  } catch {
-    // keep heuristic fallback
-  }
+  const parsed = readJsonAnswer<{ verdict: string; safetyScore: number; categories: string[]; summary: string; recommendedEdit: string }>(aiOut.text);
+  const aiVerdict = ['allow', 'review', 'block'].includes(String(parsed.verdict)) ? String(parsed.verdict) : null;
+  if (!aiVerdict) throw new Error('The AI gave no decision for this text. Please try again.');
 
   return {
-    ...parsed,
+    // The fixed rules can make the decision stricter, never milder.
+    verdict: injection.level === 'high' ? 'block' : aiVerdict === 'allow' && (pii.redactedCount > 0 || injection.level === 'warning') ? 'review' : aiVerdict,
+    safetyScore: scoreOrNull(parsed.safetyScore),
+    categories: Array.isArray(parsed.categories) ? parsed.categories.map(String) : [],
+    summary: String(parsed.summary || ''),
+    recommendedEdit: String(parsed.recommendedEdit || ''),
     piiRedactedCount: pii.redactedCount,
     injectionRiskScore: injection.riskScore,
     injectionFindings: injection.findings,
@@ -2023,17 +2010,20 @@ export async function runCashflowForecast(params: { workspaceId: string; horizon
   const accType = new Map(accRows.map((a) => [a.code, a.accountType]));
   const monthly = new Map<string, { revenue: number; expense: number }>();
 
-  for (const je of jeRows) {
+  for (const je of jeRows.filter(isBooked)) {
     const period = (je.entryDate || je.createdAt.toISOString()).slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(period)) continue;
     const bucket = monthly.get(period) ?? { revenue: 0, expense: 0 };
-    if (accType.get(je.creditAccountCode) === 'revenue') bucket.revenue += Number(je.amountUsd || 0);
-    if (accType.get(je.debitAccountCode) === 'expense') bucket.expense += Number(je.amountUsd || 0);
+    if (accType.get(je.creditAccountCode) === 'revenue') bucket.revenue += je.amountUsd;
+    if (accType.get(je.debitAccountCode) === 'revenue') bucket.revenue -= je.amountUsd;
+    if (accType.get(je.debitAccountCode) === 'expense') bucket.expense += je.amountUsd;
+    if (accType.get(je.creditAccountCode) === 'expense') bucket.expense -= je.amountUsd;
     monthly.set(period, bucket);
   }
 
   // Fallback to receivable invoices if no monthly ledger revenue posted yet
-  if (monthly.size === 0) {
+  const source: 'ledger' | 'invoices' = monthly.size > 0 ? 'ledger' : 'invoices';
+  if (source === 'invoices') {
     for (const inv of invRows) {
       const period = (inv.dueDate || inv.issuedAt.toISOString()).slice(0, 7);
       if (!/^\d{4}-\d{2}$/.test(period)) continue;
@@ -2044,6 +2034,16 @@ export async function runCashflowForecast(params: { workspaceId: string; horizon
     }
   }
 
+  // The month of today is not over (and later ones have not begun), so it would pull the line down.
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  for (const period of [...monthly.keys()]) if (period >= thisMonth) monthly.delete(period);
+  // A month without entries counts as 0. Leaving it out would bend the trend line.
+  const known = Array.from(monthly.keys()).sort();
+  for (let at = known[0]; at && at < known[known.length - 1]; ) {
+    const [year, month] = at.split('-').map(Number);
+    at = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+    if (!monthly.has(at)) monthly.set(at, { revenue: 0, expense: 0 });
+  }
   const periods = Array.from(monthly.keys()).sort();
   const netSeries = periods.map((period) => {
     const b = monthly.get(period)!;
@@ -2055,7 +2055,7 @@ export async function runCashflowForecast(params: { workspaceId: string; horizon
   const netForecast = computeCashflowForecast(netSeries, horizon);
   const revForecast = computeCashflowForecast(revSeries, horizon);
 
-  let commentary = 'Forecast computed deterministically via linear regression over posted workspace periods.';
+  let commentary = 'A straight trend line through the finished months above, continued forward. It knows nothing about seasons, new deals or costs to come.';
   if (netSeries.length > 0) {
     try {
       const res = await generateSmartCompletionWithFallback({
@@ -2071,6 +2071,7 @@ export async function runCashflowForecast(params: { workspaceId: string; horizon
   }
 
   return {
+    source,
     observedMonths: netSeries.length,
     historical: periods.map((p) => ({ period: p, revenue: monthly.get(p)!.revenue, expense: monthly.get(p)!.expense, net: monthly.get(p)!.revenue - monthly.get(p)!.expense })),
     netForecast,
@@ -2144,8 +2145,8 @@ export async function diarizeAndAnalyzeMeeting(params: {
   let summary = `Analyzed ${diarized.turns.length} turn(s) across ${diarized.speakers.length} speaker(s) (~${diarized.estimatedMinutes} min).`;
   let decisions: string[] = [];
   let actionItems: Array<{ task: string; owner: string; priority: 'low' | 'medium' | 'high' }> = [];
-  let sentiment = 'neutral';
-  let modelUsed = 'deterministic-parser';
+  let sentiment: string | null = null;
+  let modelUsed = 'Word rules only (no AI answered)';
 
   try {
     const out = await generateSmartCompletionWithFallback({
@@ -2155,28 +2156,25 @@ export async function diarizeAndAnalyzeMeeting(params: {
         'You analyze meeting transcripts. Return ONLY valid JSON with keys: summary (string, max 2 sentences), sentiment ("positive"|"neutral"|"concerned"|"mixed"), decisions (string[]), actionItems (array of {task, owner, priority: "low"|"medium"|"high"}).',
       userPrompt: `Meeting: ${params.title || 'Executive Sync'}\nTranscript:\n${params.transcript.slice(0, 7000)}`,
     });
+    const parsed = readJsonAnswer<{
+      summary: string;
+      sentiment: string;
+      decisions: unknown[];
+      actionItems: Array<{ task?: string; owner?: string; priority?: string }>;
+    }>(out.text);
     modelUsed = `${out.providerName}:${out.model}`;
-    const m = out.text.match(/\{[\s\S]*\}/);
-    if (m) {
-      const parsed = JSON.parse(m[0]) as {
-        summary?: string;
-        sentiment?: string;
-        decisions?: unknown[];
-        actionItems?: Array<{ task?: string; owner?: string; priority?: string }>;
-      };
-      if (parsed.summary) summary = String(parsed.summary);
-      if (parsed.sentiment) sentiment = String(parsed.sentiment);
-      if (Array.isArray(parsed.decisions)) decisions = parsed.decisions.map(String).slice(0, 8);
-      if (Array.isArray(parsed.actionItems)) {
-        actionItems = parsed.actionItems
-          .filter((a) => a && typeof a.task === 'string' && a.task.trim())
-          .slice(0, 10)
-          .map((a) => ({
-            task: String(a.task).trim(),
-            owner: String(a.owner || diarized.speakers[0]?.speaker || 'Unassigned').trim(),
-            priority: a.priority === 'high' || a.priority === 'low' ? a.priority : 'medium',
-          }));
-      }
+    if (parsed.summary) summary = String(parsed.summary);
+    if (parsed.sentiment) sentiment = String(parsed.sentiment);
+    if (Array.isArray(parsed.decisions)) decisions = parsed.decisions.map(String).slice(0, 8);
+    if (Array.isArray(parsed.actionItems)) {
+      actionItems = parsed.actionItems
+        .filter((a) => a && typeof a.task === 'string' && a.task.trim())
+        .slice(0, 10)
+        .map((a) => ({
+          task: String(a.task).trim(),
+          owner: String(a.owner || 'Not named').trim(),
+          priority: a.priority === 'high' || a.priority === 'low' ? a.priority : 'medium',
+        }));
     }
   } catch {
     // Fallback heuristic extraction when no AI provider responds
@@ -2222,7 +2220,8 @@ export async function extractStructuredSchema(params: {
   const template = schemaTemplates[params.schemaType] || schemaTemplates.custom_json;
   let extracted: Record<string, unknown> = { ...entities };
   let missingFields: string[] = [];
-  let modelUsed = 'deterministic-ner';
+  let modelUsed = 'Word rules only (no AI answered)';
+  let aiError: string | null = null;
 
   try {
     const out = await generateSmartCompletionWithFallback({
@@ -2231,16 +2230,13 @@ export async function extractStructuredSchema(params: {
       systemInstruction: `You are a precision zero-shot information extractor (NuExtract mode). Extract data strictly from the source text into the exact JSON template below. Leave unknown strings empty or null—NEVER invent facts. Return ONLY valid JSON.\nTemplate:\n${template}`,
       userPrompt: params.text.slice(0, 8000),
     });
+    extracted = readJsonAnswer<Record<string, unknown>>(out.text) as Record<string, unknown>;
     modelUsed = `${out.providerName}:${out.model}`;
-    const m = out.text.match(/\{[\s\S]*\}/);
-    if (m) {
-      extracted = JSON.parse(m[0]) as Record<string, unknown>;
-      missingFields = Object.entries(extracted)
-        .filter(([, v]) => v === '' || v === null || (Array.isArray(v) && v.length === 0))
-        .map(([k]) => k);
-    }
-  } catch {
-    missingFields = ['ai_provider_unavailable'];
+    missingFields = Object.entries(extracted)
+      .filter(([, v]) => v === '' || v === null || (Array.isArray(v) && v.length === 0))
+      .map(([k]) => k);
+  } catch (err) {
+    aiError = err instanceof Error ? err.message : 'The AI did not answer.';
   }
 
   return {
@@ -2248,6 +2244,7 @@ export async function extractStructuredSchema(params: {
     extracted,
     deterministicEntities: entities,
     missingFields,
+    aiError,
     modelUsed,
   };
 }
@@ -2356,16 +2353,13 @@ export async function translateBatchText(params: {
     systemInstruction: `You are a professional multilingual business translator. Translate the user text into each requested language: ${langs.join(', ')}. Keep these glossary terms untouched: ${glossary.join(', ') || 'none'}. Return ONLY valid JSON mapping language name -> translated string.`,
     userPrompt: params.text.slice(0, 5000),
   });
-  let map: Record<string, string> = {};
-  const m = out.text.match(/\{[\s\S]*\}/);
-  if (m) {
-    map = JSON.parse(m[0]) as Record<string, string>;
-  }
-  const translations = langs.map((lang) => ({
-    language: lang,
-    translation: String(map[lang] ?? out.text).trim(),
-    engine: `${out.providerName}:${out.model}`,
-  }));
+  const answers = new Map(Object.entries(readJsonAnswer<Record<string, unknown>>(out.text)).map(([k, v]) => [k.trim().toLowerCase(), v]));
+  const translations = langs.map((lang) => {
+    const text = answers.get(lang.toLowerCase());
+    return typeof text === 'string' && text.trim()
+      ? { language: lang, translation: text.trim(), engine: `${out.providerName}:${out.model}` }
+      : { language: lang, translation: '', engine: '', error: 'The AI left this language out. Please try it again.' };
+  });
   return { sourceLength: params.text.length, glossary, translations };
 }
 
@@ -2777,93 +2771,40 @@ export async function editOrTransformImage(params: {
   if (!cleanB64) throw new Error('Source image data is required.');
   const instruction = String(params.instruction || '').trim().slice(0, 600);
   const editUrl = process.env.IMAGE_EDIT_BASE_URL?.trim();
-
-  if (editUrl) {
-    const check = validateExternalAiEndpoint(editUrl);
-    if (!check.ok) throw new Error(check.error);
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (process.env.IMAGE_EDIT_API_KEY) headers.Authorization = `Bearer ${process.env.IMAGE_EDIT_API_KEY}`;
-    const modelMap = {
-      edit: process.env.IMAGE_EDIT_MODEL || 'black-forest-labs/FLUX.1-Kontext-dev',
-      upscale: 'RealESRGAN_x4plus',
-      remove_bg: 'briaai/RMBG-2.0',
-    };
-    const model = modelMap[params.operation];
-    const r = await fetch(`${check.normalizedUrl.replace(/\/+$/, '')}/images/edits`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        operation: params.operation,
-        prompt: instruction || `Perform ${params.operation}`,
-        image_b64: cleanB64,
-        mime_type: params.mimeType || 'image/png',
-      }),
-      signal: AbortSignal.timeout(90000),
-    });
-    if (!r.ok) throw new Error(`Image edit endpoint returned HTTP ${r.status}.`);
-    const data = (await r.json()) as { data?: Array<{ url?: string; b64_json?: string }>; url?: string; b64_json?: string };
-    const b64Out = data.data?.[0]?.b64_json || data.b64_json;
-    const urlOut = data.data?.[0]?.url || data.url;
-    const contentUrl = b64Out ? `data:image/png;base64,${b64Out}` : String(urlOut || '');
-    if (!contentUrl) throw new Error('Image edit endpoint returned no output image.');
-    return {
-      mode: 'rendered' as const,
-      operation: params.operation,
-      contentUrl,
-      recipe: null,
-      model,
-      provider: 'Open-Source Image Edit API',
-      notice: `Processed via IMAGE_EDIT_BASE_URL (${model}).`,
-    };
-  }
-
-  // Honest ComfyUI/FLUX Kontext recipe + Vision analysis when GPU server env is not attached
-  let visionSummary = `Operation: ${params.operation.toUpperCase()} — "${instruction || 'Clean commercial polish'}"`;
-  let modelUsed = 'comfyui-recipe-generator';
-  try {
-    const out = await generateSmartCompletionWithFallback({
-      workspaceId: params.workspaceId,
-      tier: 'vision',
-      jsonMode: true,
-      systemInstruction:
-        'You are a ComfyUI + FLUX.1 Kontext / Real-ESRGAN / RMBG-2.0 technical artist. Produce an actionable node workflow recipe JSON for the requested edit without claiming pixels were altered. Return ONLY JSON: {"recommendedModel":"","comfyNodes":[],"promptRefinement":"","maskStrategy":"","scaleFactor":1}',
-      userPrompt: `Operation: ${params.operation}\nEdit Instruction: ${instruction || 'Enhance sharpness & isolate subject'}`,
-    });
-    modelUsed = `${out.providerName}:${out.model}`;
-    visionSummary = out.text.trim();
-  } catch {
-    // keep recipe fallback
-  }
-
-  let recipe: Record<string, unknown> = {
-    recommendedModel: params.operation === 'upscale' ? 'RealESRGAN_x4plus' : params.operation === 'remove_bg' ? 'briaai/RMBG-2.0' : 'black-forest-labs/FLUX.1-Kontext-dev',
-    operation: params.operation,
-    instruction,
-    comfyNodes:
-      params.operation === 'upscale'
-        ? ['LoadImage', 'UpscaleModelLoader(RealESRGAN_x4plus)', 'ImageUpscaleWithModel', 'SaveImage']
-        : params.operation === 'remove_bg'
-          ? ['LoadImage', 'BRIA_RMBG_ModelLoader(2.0)', 'BRIA_RMBG', 'SaveImage']
-          : ['LoadImage', 'UNETLoader(FLUX.1-Kontext-dev)', 'ReferenceLatent', 'KSampler(20 steps)', 'SaveImage'],
+  if (!editUrl) throw new Error('Changing pictures is not set up. Set IMAGE_EDIT_BASE_URL on the server.');
+  const check = validateExternalAiEndpoint(editUrl);
+  if (!check.ok) throw new Error(check.error);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (process.env.IMAGE_EDIT_API_KEY) headers.Authorization = `Bearer ${process.env.IMAGE_EDIT_API_KEY}`;
+  const modelMap = {
+    edit: process.env.IMAGE_EDIT_MODEL || 'black-forest-labs/FLUX.1-Kontext-dev',
+    upscale: 'RealESRGAN_x4plus',
+    remove_bg: 'briaai/RMBG-2.0',
   };
-  const m = visionSummary.match(/\{[\s\S]*\}/);
-  if (m) {
-    try {
-      recipe = { ...recipe, ...(JSON.parse(m[0]) as Record<string, unknown>) };
-    } catch {
-      // keep base recipe
-    }
-  }
-
+  const model = modelMap[params.operation];
+  const r = await fetch(`${check.normalizedUrl.replace(/\/+$/, '')}/images/edits`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model,
+      operation: params.operation,
+      prompt: instruction || `Perform ${params.operation}`,
+      image_b64: cleanB64,
+      mime_type: params.mimeType || 'image/png',
+    }),
+    signal: AbortSignal.timeout(90000),
+  });
+  if (!r.ok) throw new Error(`Image edit endpoint returned HTTP ${r.status}.`);
+  const data = (await r.json()) as { data?: Array<{ url?: string; b64_json?: string }>; url?: string; b64_json?: string };
+  const b64Out = data.data?.[0]?.b64_json || data.b64_json;
+  const urlOut = data.data?.[0]?.url || data.url;
+  const contentUrl = b64Out ? `data:image/png;base64,${b64Out}` : String(urlOut || '');
+  if (!contentUrl) throw new Error('Image edit endpoint returned no output image.');
   return {
-    mode: 'recipe' as const,
     operation: params.operation,
-    contentUrl: '',
-    recipe,
-    model: modelUsed,
-    provider: 'FLUX Kontext / ComfyUI Recipe',
-    notice: 'Set IMAGE_EDIT_BASE_URL on the server to render edited pixels directly. Saved ready-to-run ComfyUI workflow recipe.',
+    contentUrl,
+    model,
+    provider: 'Open-Source Image Edit API',
   };
 }
 
@@ -3064,6 +3005,7 @@ export async function runMultiAgentSwarm(params: {
   const startedAt = Date.now();
   const objective = String(params.objective || '').trim().slice(0, 800);
   if (!objective) throw new Error('Swarm objective is required.');
+  const todayIso = new Date().toISOString().slice(0, 10);
 
   const guardrails = await ensureWorkspaceGuardrails(params.workspaceId);
   const safeObjective = guardrails?.piiRedactionEnabled ? redactPiiAndSecrets(objective).sanitizedText : objective;
@@ -3095,11 +3037,12 @@ export async function runMultiAgentSwarm(params: {
     cashUsd: fin.cashBalance,
     clientsCount: clientRows.length,
     openTasksCount: taskRows.filter((t) => t.status !== 'completed').length,
-    overdueInvoices: invRows.filter((i) => i.status === 'overdue').length,
+    overdueInvoices: invRows.filter((i) => isInvoiceOverdue(i, todayIso)).length,
   };
 
   const lead = agentRows.find((a) => /ceo|chief executive|orchestrator/i.test(`${a.shortTitle} ${a.role}`)) ?? agentRows[0];
-  const candidatePool = agentRows.filter((a) => a.id !== lead?.id);
+  if (agentRows.length < 2) throw new Error('This needs at least two AI employees.');
+  const candidatePool = agentRows.filter((a) => a.id !== lead.id);
   const maxSpec = Math.max(2, Math.min(4, Number(params.maxSpecialists ?? 3)));
 
   // Select best matching specialists by objective keywords or default C-suite triad
@@ -3143,7 +3086,7 @@ export async function runMultiAgentSwarm(params: {
           role: `${ag.shortTitle} · ${ag.role}`,
           subTask,
           output: res.text.trim(),
-          confidencePct: rag.ranked.length > 0 ? 88 : 76,
+          error: null,
           latencyMs: Date.now() - sStart,
         };
       } catch (err) {
@@ -3152,18 +3095,21 @@ export async function runMultiAgentSwarm(params: {
           agentName: ag.name,
           role: `${ag.shortTitle} · ${ag.role}`,
           subTask,
-          output: `Deterministic KPI fallback (${ag.shortTitle}): Revenue $${fin.revenue.toFixed(2)}, Cash $${fin.cashBalance.toFixed(2)}, Open Tasks ${workspaceSnapshot.openTasksCount}. (${err instanceof Error ? err.message : 'LLM unavailable'})`,
-          confidencePct: 60,
+          output: '',
+          error: err instanceof Error ? err.message : 'The AI did not answer.',
           latencyMs: Date.now() - sStart,
         };
       }
     }),
   );
 
+  const answered = specialistSteps.filter((s) => !s.error);
+  if (answered.length === 0) throw new Error(`No AI employee could answer: ${specialistSteps[0]?.error ?? 'no specialists'}`);
+
   // Critique & Executive Synthesis by Lead Orchestrator
-  let critiqueNotes = 'Cross-checked all specialist outputs against live PostgreSQL ledger totals and workspace guardrails.';
-  let finalSynthesis = specialistSteps.map((s) => `### ${s.agentName} (${s.role})\n${s.output}`).join('\n\n');
-  let modelUsed = 'deterministic-swarm';
+  let critiqueNotes = 'Not reviewed: the lead did not answer. Below are the separate reports.';
+  let finalSynthesis = answered.map((s) => `### ${s.agentName} (${s.role})\n${s.output}`).join('\n\n');
+  let modelUsed = 'Specialists only';
 
   try {
     const synthOut = await generateSmartCompletionWithFallback({
@@ -3172,19 +3118,14 @@ export async function runMultiAgentSwarm(params: {
       jsonMode: true,
       systemInstruction:
         'You are the Lead Executive Orchestrator performing an A2A Critique & Synthesis pass over specialist reports. Return ONLY valid JSON: {"critiqueNotes":"string flagging any risks, missing data, or contradictions","finalSynthesis":"markdown executive action plan merging all specialist insights"}',
-      userPrompt: `Objective: ${safeObjective}\nMetrics: ${JSON.stringify(workspaceSnapshot)}\n\nSpecialist Reports:\n${specialistSteps
+      userPrompt: `Objective: ${safeObjective}\nMetrics: ${JSON.stringify(workspaceSnapshot)}\n\nSpecialist Reports:\n${answered
         .map((s) => `[${s.agentName} - ${s.role}]:\n${s.output}`)
         .join('\n\n')}`,
     });
+    const parsed = readJsonAnswer<{ critiqueNotes: string; finalSynthesis: string }>(synthOut.text);
+    critiqueNotes = String(parsed.critiqueNotes || 'The lead wrote no remarks.');
+    if (parsed.finalSynthesis) finalSynthesis = String(parsed.finalSynthesis);
     modelUsed = `${synthOut.providerName}:${synthOut.model}`;
-    const m = synthOut.text.match(/\{[\s\S]*\}/);
-    if (m) {
-      const parsed = JSON.parse(m[0]) as { critiqueNotes?: string; finalSynthesis?: string };
-      if (parsed.critiqueNotes) critiqueNotes = String(parsed.critiqueNotes);
-      if (parsed.finalSynthesis) finalSynthesis = String(parsed.finalSynthesis);
-    } else if (synthOut.text.trim()) {
-      finalSynthesis = synthOut.text.trim();
-    }
   } catch {
     // keep merged specialist synthesis
   }
@@ -3195,7 +3136,7 @@ export async function runMultiAgentSwarm(params: {
     id: runId,
     workspaceId: params.workspaceId,
     objective: safeObjective,
-    leadAgentName: lead?.name ?? 'CEO Orchestrator',
+    leadAgentName: lead.name,
     specialistSteps,
     critiqueNotes,
     finalSynthesis,
@@ -3206,11 +3147,10 @@ export async function runMultiAgentSwarm(params: {
   if (params.saveMemory !== false) {
     await createAgentMemory({
       workspaceId: params.workspaceId,
-      agentId: lead?.id ?? null,
+      agentId: lead.id,
       memoryType: 'episodic',
       topic: safeObjective.slice(0, 60),
-      content: `Swarm conclusion (${specialistSteps.length} specialists): ${finalSynthesis.replace(/\s+/g, ' ').slice(0, 420)}`,
-      salienceScore: 0.88,
+      content: `Swarm conclusion (${answered.length} specialists): ${finalSynthesis.replace(/\s+/g, ' ').slice(0, 420)}`,
       sourceRunId: runId,
     }).catch(() => {});
   }
@@ -3218,7 +3158,7 @@ export async function runMultiAgentSwarm(params: {
   return {
     id: runId,
     objective: safeObjective,
-    leadAgentName: lead?.name ?? 'CEO Orchestrator',
+    leadAgentName: lead.name,
     recalledMemoriesCount: recalledMemories.length,
     specialistSteps,
     critiqueNotes,
@@ -3493,51 +3433,44 @@ export async function runExecutiveCouncilDebate(params: {
   const councilPersonas: Array<{
     role: string;
     domain: CouncilMemberVote['domain'];
-    nameFallback: string;
     perspective: string;
   }> = [
     {
       role: 'Chief Executive Officer (CEO)',
       domain: 'strategy',
-      nameFallback: 'Aria Vance',
       perspective: 'Evaluate long-term competitive moat, shareholder value, strategic alignment, and market timing.',
     },
     {
       role: 'Chief Financial Officer (CFO)',
       domain: 'finance',
-      nameFallback: 'Sterling Cashman',
       perspective: 'Evaluate capital efficiency, runway burn, unit economics, cashflow impact, and downside financial exposure. Veto if financial ruin or negative ROI is clear.',
     },
     {
       role: 'Chief Technology Officer (CTO)',
       domain: 'technology',
-      nameFallback: 'Elena Rostova',
       perspective: 'Evaluate technical feasibility, architectural soundness, system latency, reliability, security posture, and maintenance overhead.',
     },
     {
       role: 'Chief Marketing Officer (CMO)',
       domain: 'growth',
-      nameFallback: 'Darius Thorne',
       perspective: 'Evaluate customer acquisition velocity, brand equity, CAC vs LTV, messaging resonance, and market competition.',
     },
     {
       role: 'General Counsel & Chief Risk Officer (CLO)',
       domain: 'risk_legal',
-      nameFallback: 'Victoria Vance',
       perspective: 'Evaluate regulatory compliance (GDPR/EU AI Act/SEC/SOC2), IP liability, contract enforceability, and systemic operational risk. Exercise legal veto if liability is catastrophic.',
     },
   ];
 
-  const votes = await Promise.all(
+  const answers = await Promise.all(
     councilPersonas.map(async (c) => {
       const matchedAgent = existingAgents.find(
         (a) =>
           a.role.toLowerCase().includes(c.domain) ||
-          a.shortTitle.toLowerCase().includes(c.domain) ||
-          a.name.toLowerCase().includes(c.nameFallback.split(' ')[0].toLowerCase()),
+          a.shortTitle.toLowerCase().includes(c.domain)
       );
       const agentId = matchedAgent?.id || `council-${c.domain}`;
-      const agentName = matchedAgent?.name || c.nameFallback;
+      const agentName = matchedAgent?.name || c.role;
 
       const systemInstruction = `You are ${agentName}, ${c.role} at MULTIVERSE ADVANCE. ${c.perspective}
 Review the proposed initiative and respond strictly in valid JSON with these exact fields:
@@ -3563,32 +3496,11 @@ Provide your executive vote and risk analysis.`;
           userPrompt,
         });
 
-        const raw = res.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim();
-        let parsed: Partial<CouncilMemberVote> = {};
-        try {
-          parsed = JSON.parse(raw);
-        } catch {
-          const match = raw.match(/\{[\s\S]*\}/);
-          if (match) {
-            try {
-              parsed = JSON.parse(match[0]);
-            } catch {
-              // fallback below
-            }
-          }
-        }
-
-        const validVote = ['approve', 'approve_with_stipulations', 'object', 'veto'].includes(String(parsed.vote))
-          ? (parsed.vote as CouncilMemberVote['vote'])
-          : 'approve_with_stipulations';
-
-        const validRisk = ['low', 'medium', 'high', 'critical'].includes(String(parsed.domainRisk))
-          ? (parsed.domainRisk as CouncilMemberVote['domainRisk'])
-          : 'medium';
-
-        const score = typeof parsed.score === 'number' && !isNaN(parsed.score)
-          ? Math.max(0, Math.min(100, parsed.score))
-          : 75;
+        const parsed = readJsonAnswer<CouncilMemberVote>(res.text);
+        const score = scoreOrNull(parsed.score);
+        const validVote = (['approve', 'approve_with_stipulations', 'object', 'veto'] as const).find((v) => v === parsed.vote);
+        const validRisk = (['low', 'medium', 'high', 'critical'] as const).find((v) => v === parsed.domainRisk);
+        if (score === null || !validVote || !validRisk) throw new Error('incomplete vote');
 
         return {
           agentId,
@@ -3598,24 +3510,19 @@ Provide your executive vote and risk analysis.`;
           vote: validVote,
           score,
           domainRisk: validRisk,
-          critique: String(parsed.critique || `${c.role} evaluated strategic viability.`).slice(0, 500),
+          critique: String(parsed.critique || '').slice(0, 500),
           mitigationRequirement: parsed.mitigationRequirement ? String(parsed.mitigationRequirement).slice(0, 300) : undefined,
         } satisfies CouncilMemberVote;
       } catch {
-        return {
-          agentId,
-          agentName,
-          role: c.role,
-          domain: c.domain,
-          vote: 'approve_with_stipulations',
-          score: 74,
-          domainRisk: 'medium',
-          critique: `${c.role} recommends moving forward with agile execution checkpoints and budget monitoring.`,
-          mitigationRequirement: 'Quarterly board review and milestone-based capital release.',
-        } satisfies CouncilMemberVote;
+        return null;
       }
     }),
   );
+
+  const votes = answers.filter((v) => v !== null);
+  if (votes.length < councilPersonas.length) {
+    throw new Error(`Only ${votes.length} of ${councilPersonas.length} members gave a usable vote, so there is no decision. Please try again.`);
+  }
 
   const consensus = computeExecutiveCouncilConsensus(params.initiative, votes);
 
@@ -3627,7 +3534,7 @@ Provide your executive vote and risk analysis.`;
       workspaceId: params.workspaceId,
       title: params.initiative.slice(0, 140),
       source: 'Executive Council Debate',
-      responsibleAgentId: votes[0]?.agentId ?? null,
+      responsibleAgentId: existingAgents.find((a) => a.id === votes[0].agentId)?.id ?? null,
       approvalStatus: consensus.resolution,
       outcome: consensus.boardResolutionSummary.slice(0, 1000),
     });
@@ -3670,9 +3577,7 @@ export async function curateDpoPreferencePair(params: {
     difficulty: 'medium',
     tags: ['dpo', domain, source],
     status: 'approved',
-    lastEvalScore: 1.0,
     lastEvalOutput: params.rationale.trim(),
-    lastEvalAt: new Date(),
   });
 
   const pair: DpoPairItem = {
@@ -3681,7 +3586,7 @@ export async function curateDpoPreferencePair(params: {
     prompt: params.prompt.trim(),
     chosen: params.chosen.trim(),
     rejected: params.rejected.trim(),
-    marginScore: 75,
+    marginScore: null,
     rationale: params.rationale.trim(),
     source: 'human_feedback',
   };
@@ -3708,7 +3613,7 @@ export async function exportDpoDataset(workspaceId: string) {
     prompt: r.question,
     chosen: r.idealAnswer,
     rejected: r.contextSnippet,
-    marginScore: 75,
+    marginScore: null,
     rationale: r.lastEvalOutput || '',
     source: 'human_feedback',
   }));
@@ -3720,39 +3625,13 @@ export async function exportDpoDataset(workspaceId: string) {
 }
 
 // 44. Frontier Financial IRR & Capital Hurdle Engine (Newton-Raphson Solver + Ledger Extrapolation)
-export async function runFinancialIrrModeling(params: {
-  workspaceId: string;
-  initialOutlay?: number;
-  cashflows?: number[];
-  discountRate?: number;
-}) {
-  let initialOutlay = params.initialOutlay !== undefined ? Number(params.initialOutlay) : undefined;
-  let cashflows = Array.isArray(params.cashflows) && params.cashflows.length > 0 ? params.cashflows.map(Number) : undefined;
-  const discountRate = params.discountRate !== undefined ? Number(params.discountRate) : 0.10;
-
-  if (initialOutlay === undefined || !cashflows || cashflows.length === 0) {
-    const [accRows, jeRows, invRows] = await Promise.all([
-      db.select().from(accounts).where(eq(accounts.workspaceId, params.workspaceId)),
-      db.select().from(journalEntries).where(eq(journalEntries.workspaceId, params.workspaceId)),
-      db.select().from(invoices).where(eq(invoices.workspaceId, params.workspaceId)),
-    ]);
-
-    const fs = computeFinancialStatements(
-      accRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-      jeRows.map((j) => ({ ...j, createdAt: j.createdAt.toISOString() })),
-      invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
-    );
-
-    const currentNet = Math.max(12000, fs.netProfit || 18000);
-    initialOutlay = initialOutlay ?? Math.max(10000, Math.round(fs.cashBalance * 0.35) || 25000);
-    cashflows = [
-      Math.round(currentNet * 0.45),
-      Math.round(currentNet * 0.75),
-      Math.round(currentNet * 1.1),
-      Math.round(currentNet * 1.4),
-      Math.round(currentNet * 1.7),
-    ];
+export function runFinancialIrrModeling(params: { initialOutlay: number; cashflows: number[]; discountRate: number }) {
+  const { initialOutlay, cashflows, discountRate } = params;
+  if (!(initialOutlay > 0)) throw new Error('Enter the amount you would invest.');
+  if (cashflows.length === 0 || cashflows.length > 30 || cashflows.some((c) => !Number.isFinite(c))) {
+    throw new Error('Enter the money you expect back for each year (1 to 30 years).');
   }
+  if (!(discountRate >= 0 && discountRate <= 1)) throw new Error('The yearly return you want must be between 0% and 100%.');
 
   const npv = computeNetPresentValue(initialOutlay, cashflows, discountRate);
   const irrResult = computeInternalRateOfReturn(initialOutlay, cashflows);

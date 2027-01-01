@@ -69,6 +69,8 @@ import { getOrCreateUser } from './src/db/users.ts';
 import { enforceProductAccess, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { registerProtectedAuthRoutes, registerPublicAuthRoutes } from './src/lib/localAuth.ts';
 import { checkAgentSpendCap, ensureWorkspaceGuardrails, startBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
+import { runTaskWithAgent } from './src/services/taskRunService.ts';
+import { loadEnabledRules, loadIntelligenceReport, runWorkflowRules } from './src/services/workflowService.ts';
 import { registerEnterpriseRoutes, registerInboundWebhookRoute } from './src/routes/enterpriseRoutes.ts';
 import {
   buildReversingJournalEntry,
@@ -102,11 +104,13 @@ import {
   testProviderConnection,
 } from './src/lib/aiRouter.ts';
 import {
-  analyzeWorkspaceIntelligence,
   computeSecurityPosture,
-  evaluateWorkflowTriggerCondition,
 } from './src/utils/intelligenceEngine.ts';
-import { loadServerConfig } from './src/config/env.ts';
+import { getServerTools, loadServerConfig } from './src/config/env.ts';
+import { nextCode } from './src/services/recordCodes.ts';
+import { readJsonAnswer, textList } from './src/utils/aiAnswer.ts';
+import { isInvoiceOverdue } from './src/utils/bosMetrics.ts';
+import { WORKFLOW_TRIGGERS } from './src/utils/intelligenceEngine.ts';
 import { checkDatabaseHealth, classifyDbError, closeDatabasePool } from './src/db/helpers.ts';
 import { stopBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
 import { logger } from './src/lib/logger.ts';
@@ -166,14 +170,15 @@ function getGenAI(): GoogleGenAI | null {
   });
 }
 
-function normalizeModelAndThinking(requestedModel?: string, requestedThinking?: string) {
-  const allowed = new Set(['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']);
-  const model = requestedModel && allowed.has(requestedModel) ? requestedModel : 'gemini-helium';
-  let thinkingLevel = requestedThinking || 'low';
-  if (model === 'gemini-4-hydrogen' && thinkingLevel === 'minimal') {
-    thinkingLevel = 'low';
-  }
-  return { model, thinkingLevel };
+const AGENT_MODELS = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
+const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high'];
+
+/** The settings to store, or why they cannot be used. Another model is never put in silently. */
+function checkModelSettings(model: string, thinkingLevel: string): { model: string; thinkingLevel: string } | { error: string } {
+  if (!AGENT_MODELS.includes(model)) return { error: `"${model}" is not an AI model this app can use. Choose one of: ${AGENT_MODELS.join(', ')}.` };
+  if (!THINKING_LEVELS.includes(thinkingLevel)) return { error: `The thinking level must be one of: ${THINKING_LEVELS.join(', ')}.` };
+  // This model has no "minimal" level.
+  return { model, thinkingLevel: model === 'gemini-4-hydrogen' && thinkingLevel === 'minimal' ? 'low' : thinkingLevel };
 }
 
 function extractInteractionText(interaction: unknown): string {
@@ -281,6 +286,16 @@ async function releaseApprovedEntity(approval: typeof approvals.$inferSelect) {
       if (rows.length === 1) targetId = rows[0].id;
     }
     if (targetId) await db.update(contracts).set({ status: 'active' }).where(and(waiting, eq(contracts.id, targetId)));
+  }
+}
+
+/** Calls this server without a sign-in. True only when the private route really says no. */
+async function refusesAnonymousCalls(): Promise<boolean> {
+  try {
+    const answer = await fetch(`http://127.0.0.1:${PORT}/api/bootstrap`, { signal: AbortSignal.timeout(5000) });
+    return answer.status === 401;
+  } catch {
+    return false;
   }
 }
 
@@ -560,7 +575,8 @@ async function startServer() {
           displayName: dbUser.displayName,
           role: dbUser.role,
         },
-        aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+        serverTools: getServerTools(),
+        aiConfigured: Boolean(process.env.GEMINI_API_KEY) || providerRows.some((p) => isProviderEnvConfigured(p) && p.status !== 'error'),
         workspaces: userWorkspaces,
         activeWorkspaceId: wsId,
         departments: deptRows,
@@ -624,7 +640,7 @@ async function startServer() {
         trainingJobs: trainingJobRows,
         mediaAssets: mediaRows,
         guardrails: guardrailsRow,
-        pgVectorEnabled: true,
+        pgVectorEnabled: (await checkDatabaseHealth()).pgVectorEnabled,
         objectives: objRows,
         decisions: decRows,
         notifications: ntfRows,
@@ -950,14 +966,18 @@ async function startServer() {
         res.status(400).json({ error: 'Agent name and role are required.' });
         return;
       }
-      const existing = await db.select({ id: aiAgents.id }).from(aiAgents).where(eq(aiAgents.workspaceId, b.workspaceId));
-      const { model, thinkingLevel } = normalizeModelAndThinking(b.model, b.thinkingLevel);
+      const settings = checkModelSettings(String(b.model || 'gemini-helium'), String(b.thinkingLevel || 'low'));
+      if ('error' in settings) {
+        res.status(400).json({ error: settings.error });
+        return;
+      }
+      const { model, thinkingLevel } = settings;
       const [row] = await db
         .insert(aiAgents)
         .values({
           id: newId('ag'),
           workspaceId: b.workspaceId,
-          employeeCode: `AI-${String(existing.length + 1).padStart(3, '0')}`,
+          employeeCode: await nextCode('agent', b.workspaceId),
           name: String(b.name).trim(),
           shortTitle: String(b.shortTitle || b.role).trim().slice(0, 18),
           role: String(b.role).trim(),
@@ -1006,9 +1026,16 @@ async function startServer() {
       if (b.departmentId !== undefined) patch.departmentId = b.departmentId || null;
       if (b.managerId !== undefined) patch.managerId = b.managerId || null;
       if (b.model !== undefined || b.thinkingLevel !== undefined) {
-        const norm = normalizeModelAndThinking(b.model, b.thinkingLevel);
-        patch.model = norm.model;
-        patch.thinkingLevel = norm.thinkingLevel;
+        const [current] = await db
+          .select({ model: aiAgents.model, thinkingLevel: aiAgents.thinkingLevel })
+          .from(aiAgents)
+          .where(and(eq(aiAgents.id, String(req.params.id)), eq(aiAgents.workspaceId, b.workspaceId)));
+        const settings = checkModelSettings(String(b.model ?? current?.model), String(b.thinkingLevel ?? current?.thinkingLevel));
+        if (current && 'error' in settings) {
+          res.status(400).json({ error: settings.error });
+          return;
+        }
+        Object.assign(patch, settings);
       }
       if (b.autonomyLevel !== undefined) patch.autonomyLevel = String(b.autonomyLevel);
       if (b.status !== undefined) patch.status = String(b.status);
@@ -1191,177 +1218,40 @@ async function startServer() {
     }
   });
 
-  // Real AI Task Execution (with PostgreSQL lock, dependency check, autonomy gate & SHA-256 verification)
+  // One AI employee does one task (dependency check, approval gate, spend cap and lock included)
   app.post('/api/tasks/:id/execute', async (req: AuthRequest, res: Response) => {
-    const startMs = Date.now();
-    const taskId = String(req.params.id);
-    const { workspaceId, agentId: overrideAgentId } = req.body || {};
+    const { workspaceId, agentId: overrideAgentId, providerId } = req.body || {};
     try {
       if (!(await verifyWorkspaceAccess(workspaceId, req.user!.uid))) {
         res.status(403).json({ error: 'Workspace access denied.' });
         return;
       }
-      const [task] = await db.select().from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.workspaceId, workspaceId)));
+      const allTasks = await db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId));
+      const task = allTasks.find((t) => t.id === req.params.id);
       if (!task) {
         res.status(404).json({ error: 'Task not found.' });
         return;
       }
-      if (task.lockedBy) {
-        res.status(409).json({ error: 'Task is already locked and executing.' });
-        return;
-      }
-      const allTasks = await db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId));
       const blockers = getIncompleteDependencies(task, allTasks);
       if (blockers.length > 0) {
-        res.status(409).json({
-          error: `Blocked by incomplete dependencies: ${blockers.map((b) => b.title).join(', ')}`,
-        });
+        res.status(409).json({ error: `Blocked by incomplete dependencies: ${blockers.map((b) => b.title).join(', ')}` });
         return;
       }
-      const targetAgentId = overrideAgentId || task.assigneeId;
-      const [agent] = targetAgentId
-        ? await db.select().from(aiAgents).where(and(eq(aiAgents.id, targetAgentId), eq(aiAgents.workspaceId, workspaceId)))
-        : [null];
+      const agentId = overrideAgentId || task.assigneeId;
+      const [agent] = agentId
+        ? await db.select().from(aiAgents).where(and(eq(aiAgents.id, agentId), eq(aiAgents.workspaceId, workspaceId)))
+        : [];
       if (!agent) {
         res.status(400).json({ error: 'Assign an AI employee before executing this task.' });
         return;
       }
-      if (agent.status === 'paused') {
-        res.status(409).json({ error: `${agent.name} is currently paused.` });
+      const provider = await resolveWorkspaceProvider(workspaceId, providerId ? String(providerId) : undefined);
+      const run = await runTaskWithAgent({ workspaceId, task, agent, provider, actorUid: req.user!.uid });
+      if (!run.ok) {
+        res.status(run.httpStatus).json({ error: run.error, ...run.details });
         return;
       }
-      if (task.requiresApproval && task.status === 'awaiting_approval') {
-        res.status(409).json({ error: 'Task is waiting for human approval before execution.' });
-        return;
-      }
-      const budgetCheck = await checkAgentSpendCap(workspaceId, agent.id, Number(agent.costPerRunUsd ?? 0));
-      if (!budgetCheck.allowed) {
-        res.status(402).json({
-          error: `${agent.name} blocked by spend cap: ${budgetCheck.reason}`,
-          spentThisMonthUsd: budgetCheck.spentThisMonthUsd,
-          monthlyCapUsd: budgetCheck.monthlyCapUsd,
-        });
-        return;
-      }
-      const activeProvider = await resolveWorkspaceProvider(workspaceId, req.body?.providerId ? String(req.body.providerId) : undefined);
-
-      const lockToken = newId('lock');
-      await db.update(tasks).set({ lockedBy: lockToken, status: 'in_progress' }).where(eq(tasks.id, taskId));
-      await db.update(aiAgents).set({ status: 'executing' }).where(eq(aiAgents.id, agent.id));
-
-      try {
-        const ragResult = await runHybridRagSearch({
-          workspaceId,
-          query: `${task.title} ${task.objective || ''} ${task.description || ''}`,
-          mode: 'hybrid',
-          topK: 5,
-          allowedScopes: agent.knowledgeScopes.length ? agent.knowledgeScopes : undefined,
-          providerId: activeProvider.id,
-        });
-        const { contextText: authorizedKnowledge, usedCitations } = buildRagPromptContext(ragResult.ranked, 5000);
-        const memoryBlock = (agent.memoryNotes || []).length
-          ? `AGENT PERSISTENT MEMORY:\n${agent.memoryNotes.map((m) => `- ${m}`).join('\n')}`
-          : '';
-
-        const { model: geminiModel } = normalizeModelAndThinking(agent.model, agent.thinkingLevel);
-        const modelOverride = activeProvider.providerType === 'gemini' ? geminiModel : activeProvider.chatModel;
-        const prompt = [
-          `TASK: ${task.taskCode} — ${task.title}`,
-          task.objective ? `OBJECTIVE: ${task.objective}` : '',
-          task.description ? `DETAILS: ${task.description}` : '',
-          memoryBlock,
-          authorizedKnowledge ? `AUTHORIZED COMPANY KNOWLEDGE (Hybrid RAG — cite inline as [KB-n]):\n${authorizedKnowledge}` : '',
-          'Provide a structured, verifiable deliverable with: Executive Summary, Actionable Output, Risks/Caveats, and Recommended Next Step. Do NOT invent metrics or claim external APIs were executed.',
-        ]
-          .filter(Boolean)
-          .join('\n\n');
-
-        if (usedCitations.length > 0) {
-          await db.insert(ragQueryLogs).values({
-            id: newId('rag'),
-            workspaceId,
-            query: `${task.taskCode}: ${task.title}`,
-            providerId: activeProvider.id,
-            providerName: activeProvider.name,
-            model: modelOverride,
-            retrievalMode: ragResult.usedDenseEmbedding ? 'hybrid' : 'bm25',
-            chunksRetrieved: usedCitations.length,
-            citedDocIds: Array.from(new Set(usedCitations.map((c) => c.chunk.documentId))),
-            topScore: usedCitations[0]?.finalScore ?? null,
-            answer: `Injected ${usedCitations.length} scope-authorized chunk(s) into ${agent.name}.`,
-            latencyMs: ragResult.latencyMs,
-            status: 'succeeded',
-          });
-        }
-
-        const gen = await generateProviderCompletion(activeProvider, agent.instructions, prompt, { modelOverride });
-        const outputText = gen.text;
-        const model = gen.model;
-        if (!outputText) {
-          throw new Error('Model returned an empty output.');
-        }
-
-        const latencyMs = Date.now() - startMs;
-        const hash = sha256Short(`${taskId}:${agent.id}:${outputText}`);
-        const [execRow] = await db
-          .insert(taskExecutions)
-          .values({
-            id: newId('exe'),
-            workspaceId,
-            taskId,
-            agentId: agent.id,
-            model,
-            status: 'completed',
-            outputSummary: outputText.slice(0, 220),
-            fullOutput: outputText,
-            latencyMs,
-            estimatedCostUsd: agent.costPerRunUsd,
-            verificationHash: hash,
-          })
-          .returning();
-        const [updatedTask] = await db
-          .update(tasks)
-          .set({
-            status: 'completed',
-            output: outputText,
-            error: null,
-            verificationHash: hash,
-            lockedBy: null,
-            completedAt: new Date(),
-          })
-          .where(eq(tasks.id, taskId))
-          .returning();
-        await db.update(aiAgents).set({ status: 'active' }).where(eq(aiAgents.id, agent.id));
-        await writeAudit(workspaceId, req.user!.uid, agent.name, 'task.executed', 'task', taskId, `Completed ${task.taskCode} in ${latencyMs}ms (hash ${hash}).`);
-        await writeNotification(workspaceId, `Task Completed: ${task.taskCode}`, `${agent.name} completed "${task.title}" (${latencyMs}ms).`, 'success');
-        res.json({ task: updatedTask, execution: execRow });
-      } catch (runErr) {
-        const msg = runErr instanceof Error ? runErr.message : 'AI execution error';
-        const latencyMs = Date.now() - startMs;
-        const hash = sha256Short(`${taskId}:ERR:${msg}`);
-        await db.insert(taskExecutions).values({
-          id: newId('exe'),
-          workspaceId,
-          taskId,
-          agentId: agent.id,
-          model: agent.model,
-          status: 'failed',
-          outputSummary: 'Execution failed',
-          fullOutput: '',
-          errorMessage: msg,
-          latencyMs,
-          estimatedCostUsd: 0,
-          verificationHash: hash,
-        });
-        await db
-          .update(tasks)
-          .set({ status: 'failed', error: msg, lockedBy: null, retryCount: task.retryCount + 1 })
-          .where(eq(tasks.id, taskId));
-        await db.update(aiAgents).set({ status: 'error' }).where(eq(aiAgents.id, agent.id));
-        await writeNotification(workspaceId, `AI Execution Failed: ${task.taskCode}`, `${agent.name} encountered an error: ${msg}`, 'error');
-        await writeAudit(workspaceId, req.user!.uid, agent.name, 'task.failed', 'task', taskId, msg);
-        res.status(502).json({ error: msg });
-      }
+      res.json({ task: run.task, execution: run.execution });
     } catch (error) {
       handleDbError(res, error, 'POST /api/tasks/:id/execute');
     }
@@ -1394,15 +1284,19 @@ async function startServer() {
           decidedByUid: req.user!.uid,
           decidedAt: new Date(),
         })
-        .where(eq(approvals.id, aprId))
+        .where(and(eq(approvals.id, aprId), eq(approvals.status, 'pending')))
         .returning();
+      if (!updated) {
+        res.status(409).json({ error: `This request was already decided (${existing.status}).` });
+        return;
+      }
 
       if (existing.taskId) {
         await db
           .update(tasks)
           .set({
             status: decision === 'approved' ? 'assigned' : decision === 'rejected' ? 'cancelled' : 'pending',
-            requiresApproval: decision === 'approved' ? false : existing.status === 'pending',
+            requiresApproval: decision !== 'approved',
           })
           .where(eq(tasks.id, existing.taskId));
       }
@@ -1438,20 +1332,14 @@ async function startServer() {
         return;
       }
 
-      const [deptRows, agentRows, accRows, jeRows, invRows, taskRows, execRows, aprRows, tktRows, bdgRows, knRows, ragRows, trRows] = await Promise.all([
+      const [deptRows, agentRows, accRows, jeRows, invRows, taskRows, knRows] = await Promise.all([
         db.select().from(departments).where(eq(departments.workspaceId, workspaceId)),
         db.select().from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId)),
         db.select().from(accounts).where(eq(accounts.workspaceId, workspaceId)),
         db.select().from(journalEntries).where(eq(journalEntries.workspaceId, workspaceId)),
         db.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
         db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)),
-        db.select().from(taskExecutions).where(eq(taskExecutions.workspaceId, workspaceId)),
-        db.select().from(approvals).where(eq(approvals.workspaceId, workspaceId)),
-        db.select().from(tickets).where(eq(tickets.workspaceId, workspaceId)),
-        db.select().from(budgets).where(eq(budgets.workspaceId, workspaceId)),
         db.select().from(knowledgeItems).where(eq(knowledgeItems.workspaceId, workspaceId)),
-        db.select().from(ragQueryLogs).where(eq(ragQueryLogs.workspaceId, workspaceId)),
-        db.select().from(trainingExamples).where(eq(trainingExamples.workspaceId, workspaceId)),
       ]);
 
       const financials = computeFinancialStatements(
@@ -1460,7 +1348,7 @@ async function startServer() {
         invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
       );
       const failedTasks = taskRows.filter((t) => t.status === 'failed');
-      const overdueInvoices = invRows.filter((i) => i.status !== 'paid' && (i.status === 'overdue' || (i.dueDate && i.dueDate < new Date().toISOString().slice(0, 10))));
+      const overdueInvoices = invRows.filter((i) => isInvoiceOverdue(i));
 
       const completion = await generateProviderCompletion(
         provider,
@@ -1519,15 +1407,16 @@ Return ONLY raw JSON with no markdown fences.`,
       let createdEntity: unknown = null;
 
       if (parsed.intent === 'create_task') {
-        const dept = deptRows.find((d) => parsed.departmentName && d.name.toLowerCase().includes(parsed.departmentName.toLowerCase())) ?? deptRows[0];
-        const agent = agentRows.find((a) => parsed.assigneeName && (a.name.toLowerCase().includes(parsed.assigneeName.toLowerCase()) || a.role.toLowerCase().includes(parsed.assigneeName.toLowerCase()))) ?? agentRows[0];
+        const dept = deptRows.find((d) => parsed.departmentName && d.name.toLowerCase().includes(parsed.departmentName.toLowerCase())) ?? null;
+        // Nobody is guessed: a task without a named employee stays open for the owner to assign.
+        const agent = agentRows.find((a) => parsed.assigneeName && (a.name.toLowerCase().includes(parsed.assigneeName.toLowerCase()) || a.role.toLowerCase().includes(parsed.assigneeName.toLowerCase()))) ?? null;
         const taskId = newId('tsk');
         const [t] = await db
           .insert(tasks)
           .values({
             id: taskId,
             workspaceId,
-            taskCode: `MV-${100 + taskRows.length + 1}`,
+            taskCode: await nextCode('task', workspaceId),
             title: parsed.taskTitle?.trim() || cleanPrompt.slice(0, 80),
             description: parsed.taskDescription || cleanPrompt,
             objective: parsed.summary || cleanPrompt,
@@ -1538,7 +1427,7 @@ Return ONLY raw JSON with no markdown fences.`,
           })
           .returning();
         executedAction = 'Created task in PostgreSQL';
-        details = `${t.taskCode}: "${t.title}" assigned to ${agent?.name || 'Unassigned'} (${dept?.shortName || 'General'}).`;
+        details = `${t.taskCode}: "${t.title}" ${agent ? `given to ${agent.name}` : 'not given to anyone yet'}${dept ? ` (${dept.shortName})` : ''}.`;
         createdEntity = t;
         await writeAudit(workspaceId, req.user!.uid, 'AI Command Center', 'command.create_task', 'task', t.id, details);
       } else if (parsed.intent === 'create_client') {
@@ -1547,7 +1436,7 @@ Return ONLY raw JSON with no markdown fences.`,
           .values({
             id: newId('cli'),
             workspaceId,
-            code: `CL-${Date.now().toString().slice(-5)}`,
+            code: await nextCode('client', workspaceId),
             name: parsed.clientName?.trim() || cleanPrompt.slice(0, 60),
             industry: parsed.clientIndustry || 'General',
             tier: 'Growth',
@@ -1561,8 +1450,11 @@ Return ONLY raw JSON with no markdown fences.`,
         details = `Client "${c.name}" added to CRM pipeline (${c.industry}).`;
         createdEntity = c;
         await writeAudit(workspaceId, req.user!.uid, 'AI Command Center', 'command.create_client', 'client', c.id, details);
+      } else if (parsed.intent === 'create_campaign' && !(Number(parsed.campaignBudgetUsd) >= 0)) {
+        executedAction = 'Nothing created yet';
+        details = 'What is the budget of this campaign in dollars? Send the command again with the amount (0 is fine).';
       } else if (parsed.intent === 'create_campaign') {
-        const budget = Math.max(0, Number(parsed.campaignBudgetUsd) || 1500);
+        const budget = Number(parsed.campaignBudgetUsd);
         const requiresApr = budget >= 1000;
         const [c] = await db
           .insert(campaigns)
@@ -1608,21 +1500,10 @@ Return ONLY raw JSON with no markdown fences.`,
           ? failedTasks.map((t) => `• ${t.taskCode} "${t.title}": ${t.error || 'Unknown error'}`).join('\n')
           : 'Zero failed AI tasks currently recorded.';
       } else if (parsed.intent === 'risk_scan') {
-        const report = analyzeWorkspaceIntelligence({
-          accounts: accRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-          journalEntries: jeRows.map((j) => ({ ...j, createdAt: j.createdAt.toISOString() })),
-          invoices: invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
-          budgets: bdgRows.map((b) => ({ ...b, createdAt: b.createdAt.toISOString() })),
-          agents: agentRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-          tasks: taskRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString(), completedAt: t.completedAt?.toISOString() ?? null })),
-          taskExecutions: execRows.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
-          approvals: aprRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString(), decidedAt: a.decidedAt?.toISOString() ?? null })),
-          tickets: tktRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString() })),
-          knowledgeItems: knRows.map((k) => ({ ...k, updatedAt: k.updatedAt.toISOString(), lastIndexedAt: k.lastIndexedAt?.toISOString() ?? null })),
-          ragQueryLogs: ragRows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
-          trainingExamples: trRows.map((t) => ({ ...t, lastEvalAt: t.lastEvalAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString() })),
-        });
-        executedAction = `Live Anomaly & Risk Scan (Score ${report.overallHealthScore}/100 · Grade ${report.grade})`;
+        const report = await loadIntelligenceReport(workspaceId);
+        executedAction = report.overallHealthScore === null
+          ? 'Risk scan (no records to score yet)'
+          : `Risk scan (score ${report.overallHealthScore}/100 · grade ${report.grade})`;
         details = report.insights.length
           ? `${report.summary}\n${report.insights.slice(0, 5).map((i) => `• [${i.severity.toUpperCase()}] ${i.title} — ${i.evidence}`).join('\n')}`
           : report.summary;
@@ -1767,7 +1648,7 @@ Return ONLY raw JSON with no markdown fences.`,
           id: newId('je'),
           workspaceId,
           entryDate: String(entryDate || new Date().toISOString().slice(0, 10)),
-          reference: String(reference || `JE-${Date.now().toString().slice(-5)}`),
+          reference: String(reference || newId('JE')),
           description: String(description || 'Posted journal entry'),
           debitAccountCode: String(debitAccountCode),
           creditAccountCode: String(creditAccountCode),
@@ -1784,6 +1665,27 @@ Return ONLY raw JSON with no markdown fences.`,
   });
 
   // Campaigns (auto approval gate when budget >= $1,000)
+  /** Asks for the budget of a campaign. An older open question about it is replaced. */
+  async function requestCampaignApproval(tx: Pick<typeof db, 'insert' | 'update'>, row: typeof campaigns.$inferSelect) {
+    await tx
+      .update(approvals)
+      .set({ status: 'cancelled' })
+      .where(and(eq(approvals.workspaceId, row.workspaceId), eq(approvals.entityType, 'campaign'), eq(approvals.entityId, row.id), eq(approvals.status, 'pending')));
+    await tx.insert(approvals).values({
+      id: newId('apr'),
+      workspaceId: row.workspaceId,
+      title: `Campaign Budget: ${row.name}`,
+      description: `Approve $${row.budgetUsd.toLocaleString('en-US')} spend on ${row.channels}.`,
+      category: 'budget_spend',
+      amountUsd: row.budgetUsd,
+      entityType: 'campaign',
+      entityId: row.id,
+      riskLevel: 'high',
+      rationale: 'Campaign budget meets/exceeds $1,000 approval threshold.',
+      status: 'pending',
+    });
+  }
+
   app.post('/api/campaigns', async (req: AuthRequest, res: Response) => {
     try {
       const b = req.body || {};
@@ -1808,21 +1710,7 @@ Return ONLY raw JSON with no markdown fences.`,
           status: requiresApr ? 'pending_approval' : 'approved',
         })
         .returning();
-      if (requiresApr) {
-        await db.insert(approvals).values({
-          id: newId('apr'),
-          workspaceId: b.workspaceId,
-          title: `Campaign Budget: ${row.name}`,
-          description: `Approve $${budget.toLocaleString()} spend on ${row.channels}.`,
-          category: 'budget_spend',
-          amountUsd: budget,
-          entityType: 'campaign',
-          entityId: row.id,
-          riskLevel: 'high',
-          rationale: 'Campaign budget meets/exceeds $1,000 approval threshold.',
-          status: 'pending',
-        });
-      }
+      if (requiresApr) await requestCampaignApproval(db, row);
       res.status(201).json(row);
     } catch (error) {
       handleDbError(res, error, 'POST /api/campaigns');
@@ -1843,40 +1731,7 @@ Return ONLY raw JSON with no markdown fences.`,
         res.status(404).json({ error: 'Workflow not found.' });
         return;
       }
-      const [taskRows, invRows, cmpRows, cliRows, bdgRows, knRows] = await Promise.all([
-        db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)),
-        db.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
-        db.select().from(campaigns).where(eq(campaigns.workspaceId, workspaceId)),
-        db.select({ id: clients.id }).from(clients).where(eq(clients.workspaceId, workspaceId)),
-        db.select().from(budgets).where(eq(budgets.workspaceId, workspaceId)),
-        db.select().from(knowledgeItems).where(eq(knowledgeItems.workspaceId, workspaceId)),
-      ]);
-      const outcome = evaluateWorkflowTriggerCondition(wf.triggerEvent, {
-        tasks: taskRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString(), completedAt: t.completedAt?.toISOString() ?? null })),
-        invoices: invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
-        campaigns: cmpRows.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
-        clientsCount: cliRows.length,
-        budgets: bdgRows.map((b) => ({ ...b, createdAt: b.createdAt.toISOString() })),
-        knowledgeItems: knRows.map((k) => ({ ...k, updatedAt: k.updatedAt.toISOString(), lastIndexedAt: k.lastIndexedAt?.toISOString() ?? null })),
-      });
-      const [run] = await db
-        .insert(workflowRuns)
-        .values({
-          id: newId('wfr'),
-          workspaceId,
-          workflowId: wfId,
-          status: outcome.status === 'warning' ? 'succeeded' : 'succeeded',
-          outputSummary: outcome.summary,
-          finishedAt: new Date(),
-        })
-        .returning();
-      await db
-        .update(workflows)
-        .set({ executionsCount: wf.executionsCount + 1, lastStatus: outcome.status, updatedAt: new Date() })
-        .where(eq(workflows.id, wfId));
-      if (outcome.shouldAlert) {
-        await writeNotification(workspaceId, `Automation: ${wf.name}`, outcome.summary, 'warning');
-      }
+      const [{ run, outcome }] = await runWorkflowRules(workspaceId, [wf]);
       await writeAudit(workspaceId, req.user!.uid, req.user!.email || 'Owner', 'workflow.executed', 'workflow', wfId, outcome.summary);
       res.status(201).json({ ...run, outcome });
     } catch (error) {
@@ -1896,6 +1751,7 @@ Return ONLY raw JSON with no markdown fences.`,
     posts: { table: posts, prefix: 'pst' },
     'content-assets': { table: contentAssets, prefix: 'cnt' },
     brands: { table: brands, prefix: 'brd' },
+    campaigns: { table: campaigns, prefix: 'cmp' },
     'seo-items': { table: seoItems, prefix: 'seo' },
     proposals: { table: proposals, prefix: 'prp' },
     contracts: { table: contracts, prefix: 'con' },
@@ -1940,11 +1796,23 @@ Return ONLY raw JSON with no markdown fences.`,
         workspaceId,
       };
       if (col === 'clients' && !rowData.code) {
-        rowData.code = `CL-${Math.floor(100 + Math.random() * 899)}`;
+        rowData.code = await nextCode('client', workspaceId);
       }
       if (col === 'tickets' && !rowData.code) {
-        rowData.code = `CS-${Math.floor(200 + Math.random() * 799)}`;
+        rowData.code = await nextCode('ticket', workspaceId);
       }
+      if (col === 'invoices' && !rowData.number) {
+        rowData.number = await nextCode('invoice', workspaceId);
+      }
+      if (col === 'workflows' && !(String(rowData.triggerEvent) in WORKFLOW_TRIGGERS)) {
+        res.status(400).json({ error: 'Choose what this rule should check.' });
+        return;
+      }
+      if (col === 'campaigns') {
+        res.status(400).json({ error: 'Use /api/campaigns to add a campaign.' });
+        return;
+      }
+      if (col === 'integrations') delete rowData.status; // only a real connection may say so
       if (col === 'posts') {
         for (const f of SERVER_MANAGED_POST_FIELDS) delete rowData[f];
         rowData.publishMode = 'manual_draft';
@@ -1985,11 +1853,49 @@ Return ONLY raw JSON with no markdown fences.`,
         delete payload.permissions;
         delete payload.lastSyncAt;
       }
-      const [updated] = await db
-        .update(spec.table)
-        .set(payload)
-        .where(and(eq(spec.table.id, String(req.params.id)), eq(spec.table.workspaceId, workspaceId)))
-        .returning();
+      if (col === 'integrations') delete payload.status;
+      if (col === 'workflows' && payload.triggerEvent !== undefined && !(String(payload.triggerEvent) in WORKFLOW_TRIGGERS)) {
+        res.status(400).json({ error: 'Choose what this rule should check.' });
+        return;
+      }
+      let needsApproval = false;
+      if (col === 'campaigns') {
+        // A big budget waits for an approval, also when it is raised later; nobody can switch the status around it.
+        const [current] = await db.select().from(campaigns).where(and(eq(campaigns.id, String(req.params.id)), eq(campaigns.workspaceId, workspaceId)));
+        if (!current) {
+          res.status(404).json({ error: 'Record not found.' });
+          return;
+        }
+        for (const f of ['spentUsd', 'leadsGenerated', 'conversions']) delete payload[f];
+        if (payload.status !== undefined && !['draft', 'pending_approval', 'approved', 'active', 'paused', 'completed'].includes(payload.status)) {
+          res.status(400).json({ error: 'Unknown campaign status.' });
+          return;
+        }
+        if (payload.budgetUsd !== undefined) {
+          payload.budgetUsd = Number(payload.budgetUsd);
+          if (!Number.isFinite(payload.budgetUsd) || payload.budgetUsd < 0) {
+            res.status(400).json({ error: 'The budget must be 0 or more.' });
+            return;
+          }
+        }
+        const budget = payload.budgetUsd ?? current.budgetUsd;
+        needsApproval = budget >= 1000 && (budget > current.budgetUsd || (payload.status === 'pending_approval' && current.status !== 'pending_approval'));
+        if (needsApproval) payload.status = 'pending_approval';
+        else if (budget >= 1000 && payload.status !== undefined && !['draft', 'pending_approval'].includes(payload.status) && ['draft', 'pending_approval'].includes(current.status)) {
+          res.status(409).json({ error: 'This budget needs an approval first. Open Approvals to decide.' });
+          return;
+        }
+      }
+      const updated = await db.transaction(async (tx) => {
+        const rows = (await tx
+          .update(spec.table)
+          .set(payload)
+          .where(and(eq(spec.table.id, String(req.params.id)), eq(spec.table.workspaceId, workspaceId)))
+          .returning()) as Array<Record<string, unknown>>;
+        const row = rows[0];
+        if (row && needsApproval) await requestCampaignApproval(tx, row as typeof campaigns.$inferSelect);
+        return row;
+      });
       if (!updated) {
         res.status(404).json({ error: 'Record not found.' });
         return;
@@ -2157,6 +2063,7 @@ Return ONLY raw JSON with no markdown fences.`,
         table: any,
         prefix: string,
         mapper: (r: Record<string, unknown>) => Record<string, unknown> | null,
+        code?: { field: string; kind: Parameters<typeof nextCode>[0] },
       ) => {
         const rows = checked.sections[key];
         if (!rows?.length) return;
@@ -2164,20 +2071,23 @@ Return ONLY raw JSON with no markdown fences.`,
         for (const r of rows.slice(0, 200)) {
           const mapped = mapper(r);
           if (!mapped) continue;
-          await db.insert(table).values({ ...mapped, id: newId(prefix), workspaceId });
+          await db.insert(table).values({ ...mapped, ...(code ? { [code.field]: await nextCode(code.kind, workspaceId) } : {}), id: newId(prefix), workspaceId });
           count++;
         }
         if (count > 0) summary[key] = count;
       };
 
       await insertRows('clients', clients, 'cli', (r) =>
-        r.name ? { code: `CL-${Math.floor(100 + Math.random() * 899)}`, name: String(r.name), industry: String(r.industry || ''), contactName: String(r.contactName || ''), email: String(r.email || ''), tier: String(r.tier || 'Growth'), monthlyValueUsd: Number(r.monthlyValueUsd) || 0, pipelineStage: String(r.pipelineStage || 'qualified'), status: String(r.status || 'onboarding'), onboardingStep: Number(r.onboardingStep) || 1, notes: String(r.notes || '') } : null,
+        r.name ? { name: String(r.name), industry: String(r.industry || ''), contactName: String(r.contactName || ''), email: String(r.email || ''), tier: String(r.tier || 'Growth'), monthlyValueUsd: Number(r.monthlyValueUsd) || 0, pipelineStage: String(r.pipelineStage || 'qualified'), status: String(r.status || 'onboarding'), onboardingStep: Number(r.onboardingStep) || 1, notes: String(r.notes || '') } : null,
+        { field: 'code', kind: 'client' },
       );
       await insertRows('agents', aiAgents, 'ag', (r) =>
-        r.name && r.role ? { employeeCode: `AI-${Math.floor(100 + Math.random() * 899)}`, name: String(r.name), shortTitle: String(r.shortTitle || r.role).slice(0, 18), role: String(r.role), tier: String(r.tier || 'specialist'), model: normalizeModelAndThinking(String(r.model || 'gemini-helium')).model, thinkingLevel: 'low', autonomyLevel: String(r.autonomyLevel || 'supervised'), status: 'active', instructions: String(r.instructions || `You are ${r.name}, ${r.role}.`), jobDescription: String(r.jobDescription || '') } : null,
+        r.name && r.role ? { name: String(r.name), shortTitle: String(r.shortTitle || r.role).slice(0, 18), role: String(r.role), tier: String(r.tier || 'specialist'), model: AGENT_MODELS.includes(String(r.model)) ? String(r.model) : 'gemini-helium', thinkingLevel: 'low', autonomyLevel: String(r.autonomyLevel || 'supervised'), status: 'active', instructions: String(r.instructions || `You are ${r.name}, ${r.role}.`), jobDescription: String(r.jobDescription || '') } : null,
+        { field: 'employeeCode', kind: 'agent' },
       );
       await insertRows('tasks', tasks, 'tsk', (r) =>
-        r.title ? { taskCode: `MV-${Math.floor(200 + Math.random() * 799)}`, title: String(r.title), description: String(r.description || ''), objective: String(r.objective || ''), priority: String(r.priority || 'medium'), category: String(r.category || 'routine'), status: String(r.status || 'pending'), dueDate: String(r.dueDate || ''), estimatedCostUsd: Number(r.estimatedCostUsd) || 0 } : null,
+        r.title ? { title: String(r.title), description: String(r.description || ''), objective: String(r.objective || ''), priority: String(r.priority || 'medium'), category: String(r.category || 'routine'), status: String(r.status || 'pending'), dueDate: String(r.dueDate || ''), estimatedCostUsd: Number(r.estimatedCostUsd) || 0 } : null,
+        { field: 'taskCode', kind: 'task' },
       );
       await insertRows('invoices', invoices, 'inv', (r) =>
         r.number && r.counterparty && Number(r.amountUsd) > 0 ? { number: String(r.number), counterparty: String(r.counterparty), type: String(r.type || 'receivable'), category: String(r.category || 'Services'), amountUsd: Number(r.amountUsd), currency: String(r.currency || 'USD'), status: String(r.status || 'sent'), dueDate: String(r.dueDate || '') } : null,
@@ -2187,10 +2097,10 @@ Return ONLY raw JSON with no markdown fences.`,
         const cr = String(r.creditAccountCode || '');
         const amt = Number(r.amountUsd);
         if (!validCodes.has(dr) || !validCodes.has(cr) || dr === cr || !(amt > 0)) return null;
-        return { entryDate: String(r.entryDate || new Date().toISOString().slice(0, 10)), reference: String(r.reference || `IMP-${Date.now().toString().slice(-4)}`), description: String(r.description || 'Restored journal entry'), debitAccountCode: dr, creditAccountCode: cr, amountUsd: amt, status: 'posted', createdByUid: req.user!.uid };
+        return { entryDate: String(r.entryDate || new Date().toISOString().slice(0, 10)), reference: String(r.reference || newId('IMP')), description: String(r.description || 'Restored journal entry'), debitAccountCode: dr, creditAccountCode: cr, amountUsd: amt, status: 'posted', createdByUid: req.user!.uid };
       });
       await insertRows('posts', posts, 'pst', (r) =>
-        r.platform && r.caption ? { platform: String(r.platform), handle: String(r.handle || '@multiverse_advance'), caption: String(r.caption), hashtags: String(r.hashtags || ''), status: 'draft', scheduledFor: String(r.scheduledFor || ''), publishMode: 'manual_draft' } : null,
+        r.platform && r.caption ? { platform: String(r.platform), handle: String(r.handle || ''), caption: String(r.caption), hashtags: String(r.hashtags || ''), status: 'draft', scheduledFor: String(r.scheduledFor || ''), publishMode: 'manual_draft' } : null,
       );
       await insertRows('contentAssets', contentAssets, 'cnt', (r) =>
         r.title && r.body ? { title: String(r.title), assetType: String(r.assetType || 'article'), brandName: String(r.brandName || ''), body: String(r.body), status: String(r.status || 'draft'), version: Number(r.version) || 1 } : null,
@@ -2238,7 +2148,7 @@ Return ONLY raw JSON with no markdown fences.`,
       for (const r of validRows) {
         if (entityType === 'clients') {
           await db.insert(clients).values({
-            id: newId('cli'), workspaceId, code: `CL-${Math.floor(100 + Math.random() * 899)}`,
+            id: newId('cli'), workspaceId, code: await nextCode('client', workspaceId),
             name: String(r.name), industry: String(r.industry || ''), contactName: String(r.contactName || ''),
             email: String(r.email || ''), phone: String(r.phone || ''), tier: String(r.tier || 'Growth'),
             monthlyValueUsd: Number(r.monthlyValueUsd) || 0, leadSource: String(r.leadSource || 'Import'),
@@ -2262,7 +2172,7 @@ Return ONLY raw JSON with no markdown fences.`,
             });
           }
           await db.insert(tasks).values({
-            id: tId, workspaceId, taskCode: `MV-${Math.floor(200 + Math.random() * 799)}`,
+            id: tId, workspaceId, taskCode: await nextCode('task', workspaceId),
             title: String(r.title), description: String(r.description || ''), objective: String(r.objective || ''),
             priority: String(r.priority || 'medium'), category: String(r.category || 'routine'),
             status: gate.requiresApproval ? 'awaiting_approval' : String(r.status || 'pending'),
@@ -2270,9 +2180,13 @@ Return ONLY raw JSON with no markdown fences.`,
             requiresApproval: gate.requiresApproval, approvalId: aprId,
           });
         } else if (entityType === 'agents') {
-          const norm = normalizeModelAndThinking(String(r.model || 'gemini-helium'));
+          const norm = checkModelSettings(String(r.model || 'gemini-helium'), 'low');
+          if ('error' in norm) {
+            errors.push({ row: validRows.indexOf(r) + 1, message: `${String(r.name)}: ${norm.error}` });
+            continue;
+          }
           await db.insert(aiAgents).values({
-            id: newId('ag'), workspaceId, employeeCode: `AI-${Math.floor(100 + Math.random() * 899)}`,
+            id: newId('ag'), workspaceId, employeeCode: await nextCode('agent', workspaceId),
             name: String(r.name), shortTitle: String(r.role).slice(0, 18), role: String(r.role),
             tier: String(r.tier || 'specialist'), model: norm.model, thinkingLevel: norm.thinkingLevel,
             autonomyLevel: String(r.autonomyLevel || 'supervised'), status: 'active',
@@ -2297,7 +2211,7 @@ Return ONLY raw JSON with no markdown fences.`,
         } else if (entityType === 'posts') {
           await db.insert(posts).values({
             id: newId('pst'), workspaceId, platform: String(r.platform),
-            handle: String(r.handle || '@multiverse_advance'), caption: String(r.caption),
+            handle: String(r.handle || ''), caption: String(r.caption),
             hashtags: String(r.hashtags || ''), status: String(r.status || 'draft'),
             scheduledFor: String(r.scheduledFor || ''), publishMode: 'manual_draft',
           });
@@ -2372,38 +2286,37 @@ Return ONLY raw JSON with no markdown fences.`,
         return;
       }
       const activeProvider = await resolveWorkspaceProvider(workspaceId);
-      const [wsAgents, wsTasks] = await Promise.all([
-        db.select().from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId)),
-        db.select({ id: tasks.id }).from(tasks).where(eq(tasks.workspaceId, workspaceId)),
-      ]);
+      const wsAgents = await db.select().from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId));
       const gen = await generateProviderCompletion(
         activeProvider,
         'Decompose the manager goal into 3 to 5 clear, sequential, actionable business subtasks. Return strict JSON object {"subtasks": [{"title": "...", "description": "...", "objective": "...", "priority": "low|medium|high|critical", "assigneeRoleHint": "..."}]}.',
         JSON.stringify({ goal: String(goal).trim(), roles: wsAgents.map((a) => ({ id: a.id, role: a.role })) }),
         { jsonMode: true },
       );
-      const parsed = JSON.parse(gen.text) as {
-        subtasks: Array<{ title: string; description: string; objective?: string; priority: string; assigneeRoleHint?: string }>;
-      };
+      const answer = readJsonAnswer<{ subtasks: Array<{ title?: string; description?: string; objective?: string; priority?: string; assigneeRoleHint?: string }> }>(gen.text);
+      const subtasks = (Array.isArray(answer.subtasks) ? answer.subtasks : []).filter((s) => s && typeof s.title === 'string' && s.title.trim()).slice(0, 5);
+      if (subtasks.length === 0) {
+        res.status(502).json({ error: 'The AI gave no usable steps. Please try again.' });
+        return;
+      }
       const created = [];
       let prevId: string | null = null;
-      for (let i = 0; i < (parsed.subtasks || []).slice(0, 5).length; i++) {
-        const s = parsed.subtasks[i];
+      for (const s of subtasks) {
         const tId = newId('tsk');
-        const matched = wsAgents.find((a) => s.assigneeRoleHint && a.role.toLowerCase().includes(s.assigneeRoleHint.toLowerCase())) ?? wsAgents[0];
+        const matched = wsAgents.find((a) => s.assigneeRoleHint && a.role.toLowerCase().includes(s.assigneeRoleHint.toLowerCase())) ?? null;
         const [row] = await db.insert(tasks).values({
           id: tId,
           workspaceId,
-          taskCode: `MV-${100 + wsTasks.length + i + 1}`,
-          title: s.title,
-          description: s.description,
+          taskCode: await nextCode('task', workspaceId),
+          title: String(s.title).trim(),
+          description: s.description || '',
           objective: s.objective || '',
           departmentId: departmentId || matched?.departmentId || null,
           assigneeId: matched?.id ?? null,
           managerId: managerId || null,
           priority: s.priority || 'medium',
           category: 'routine',
-          status: 'assigned',
+          status: matched ? 'assigned' : 'pending',
           dependencies: prevId ? [prevId] : [],
         }).returning();
         prevId = tId;
@@ -2421,8 +2334,13 @@ Return ONLY raw JSON with no markdown fences.`,
     try {
       const mtgId = String(req.params.id);
       const { workspaceId } = req.body || {};
+      const notes = String(req.body?.notes || '').trim().slice(0, 20_000);
       if (!(await verifyWorkspaceAccess(workspaceId, req.user!.uid))) {
         res.status(403).json({ error: 'Workspace access denied.' });
+        return;
+      }
+      if (notes.length < 20) {
+        res.status(400).json({ error: 'Paste the notes or transcript of the meeting first. The AI was not there and cannot know what was said.' });
         return;
       }
       const activeProvider = await resolveWorkspaceProvider(workspaceId);
@@ -2433,15 +2351,19 @@ Return ONLY raw JSON with no markdown fences.`,
       }
       const gen = await generateProviderCompletion(
         activeProvider,
-        'Generate concise, realistic executive meeting minutes with summary, concrete decisions, and action items based solely on the meeting title, objective, and agenda. Do not invent financial figures. Return strict JSON {"discussionSummary": "...", "decisions": ["..."], "actionItems": ["..."]}.',
-        JSON.stringify({ title: mtg.title, objective: mtg.objective, agenda: mtg.agenda }),
+        'Write short meeting minutes from the notes only. List a decision or an action item only if the notes say so; leave the list empty otherwise. Never add figures, names or dates. Return strict JSON {"discussionSummary": "...", "decisions": ["..."], "actionItems": ["..."]}.',
+        JSON.stringify({ title: mtg.title, objective: mtg.objective, agenda: mtg.agenda, notes }),
         { jsonMode: true },
       );
-      const parsed = JSON.parse(gen.text) as { discussionSummary: string; decisions: string[]; actionItems: string[] };
+      const parsed = readJsonAnswer<{ discussionSummary: string; decisions: unknown; actionItems: unknown }>(gen.text);
+      if (!parsed.discussionSummary) {
+        res.status(502).json({ error: 'The AI gave no summary. Please try again.' });
+        return;
+      }
       const [updated] = await db.update(meetings).set({
-        discussionSummary: parsed.discussionSummary,
-        decisions: parsed.decisions || [],
-        actionItems: parsed.actionItems || [],
+        discussionSummary: String(parsed.discussionSummary),
+        decisions: textList(parsed.decisions),
+        actionItems: textList(parsed.actionItems),
         status: 'completed',
       }).where(eq(meetings.id, mtgId)).returning();
       res.json(updated);
@@ -3393,50 +3315,6 @@ Return ONLY raw JSON with no markdown fences.`,
     }
   });
 
-  // Live Business Intelligence & Anomaly Scan (parallelized PostgreSQL analysis)
-  app.get('/api/intelligence/brief', async (req: AuthRequest, res: Response) => {
-    try {
-      const workspaceId = String(req.query.workspaceId || '');
-      if (!(await verifyWorkspaceAccess(workspaceId, req.user!.uid))) {
-        res.status(403).json({ error: 'Workspace access denied.' });
-        return;
-      }
-      const [accRows, jeRows, invRows, bdgRows, agentRows, taskRows, execRows, aprRows, tktRows, knRows, ragRows, trRows, wfRows] = await Promise.all([
-        db.select().from(accounts).where(eq(accounts.workspaceId, workspaceId)),
-        db.select().from(journalEntries).where(eq(journalEntries.workspaceId, workspaceId)),
-        db.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
-        db.select().from(budgets).where(eq(budgets.workspaceId, workspaceId)),
-        db.select().from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId)),
-        db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)),
-        db.select().from(taskExecutions).where(eq(taskExecutions.workspaceId, workspaceId)),
-        db.select().from(approvals).where(eq(approvals.workspaceId, workspaceId)),
-        db.select().from(tickets).where(eq(tickets.workspaceId, workspaceId)),
-        db.select().from(knowledgeItems).where(eq(knowledgeItems.workspaceId, workspaceId)),
-        db.select().from(ragQueryLogs).where(eq(ragQueryLogs.workspaceId, workspaceId)),
-        db.select().from(trainingExamples).where(eq(trainingExamples.workspaceId, workspaceId)),
-        db.select().from(workflows).where(eq(workflows.workspaceId, workspaceId)),
-      ]);
-      const report = analyzeWorkspaceIntelligence({
-        accounts: accRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-        journalEntries: jeRows.map((j) => ({ ...j, createdAt: j.createdAt.toISOString() })),
-        invoices: invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
-        budgets: bdgRows.map((b) => ({ ...b, createdAt: b.createdAt.toISOString() })),
-        agents: agentRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-        tasks: taskRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString(), completedAt: t.completedAt?.toISOString() ?? null })),
-        taskExecutions: execRows.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
-        approvals: aprRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString(), decidedAt: a.decidedAt?.toISOString() ?? null })),
-        tickets: tktRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString() })),
-        knowledgeItems: knRows.map((k) => ({ ...k, updatedAt: k.updatedAt.toISOString(), lastIndexedAt: k.lastIndexedAt?.toISOString() ?? null })),
-        ragQueryLogs: ragRows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
-        trainingExamples: trRows.map((t) => ({ ...t, lastEvalAt: t.lastEvalAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString() })),
-        workflows: wfRows.map((w) => ({ ...w, updatedAt: w.updatedAt.toISOString() })),
-      });
-      res.json(report);
-    } catch (error) {
-      handleDbError(res, error, 'GET /api/intelligence/brief');
-    }
-  });
-
   // AI Executive Briefing (multi-provider synthesis grounded on actual intelligence metrics)
   app.post('/api/intelligence/briefing', async (req: AuthRequest, res: Response) => {
     try {
@@ -3450,37 +3328,10 @@ Return ONLY raw JSON with no markdown fences.`,
         res.status(503).json({ error: 'No AI provider is configured.' });
         return;
       }
-      const [accRows, jeRows, invRows, bdgRows, agentRows, taskRows, execRows, aprRows, tktRows, knRows, ragRows, trRows] = await Promise.all([
-        db.select().from(accounts).where(eq(accounts.workspaceId, workspaceId)),
-        db.select().from(journalEntries).where(eq(journalEntries.workspaceId, workspaceId)),
-        db.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
-        db.select().from(budgets).where(eq(budgets.workspaceId, workspaceId)),
-        db.select().from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId)),
-        db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)),
-        db.select().from(taskExecutions).where(eq(taskExecutions.workspaceId, workspaceId)),
-        db.select().from(approvals).where(eq(approvals.workspaceId, workspaceId)),
-        db.select().from(tickets).where(eq(tickets.workspaceId, workspaceId)),
-        db.select().from(knowledgeItems).where(eq(knowledgeItems.workspaceId, workspaceId)),
-        db.select().from(ragQueryLogs).where(eq(ragQueryLogs.workspaceId, workspaceId)),
-        db.select().from(trainingExamples).where(eq(trainingExamples.workspaceId, workspaceId)),
-      ]);
-      const report = analyzeWorkspaceIntelligence({
-        accounts: accRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-        journalEntries: jeRows.map((j) => ({ ...j, createdAt: j.createdAt.toISOString() })),
-        invoices: invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
-        budgets: bdgRows.map((b) => ({ ...b, createdAt: b.createdAt.toISOString() })),
-        agents: agentRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString() })),
-        tasks: taskRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString(), completedAt: t.completedAt?.toISOString() ?? null })),
-        taskExecutions: execRows.map((e) => ({ ...e, createdAt: e.createdAt.toISOString() })),
-        approvals: aprRows.map((a) => ({ ...a, createdAt: a.createdAt.toISOString(), decidedAt: a.decidedAt?.toISOString() ?? null })),
-        tickets: tktRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString() })),
-        knowledgeItems: knRows.map((k) => ({ ...k, updatedAt: k.updatedAt.toISOString(), lastIndexedAt: k.lastIndexedAt?.toISOString() ?? null })),
-        ragQueryLogs: ragRows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
-        trainingExamples: trRows.map((t) => ({ ...t, lastEvalAt: t.lastEvalAt?.toISOString() ?? null, createdAt: t.createdAt.toISOString() })),
-      });
+      const report = await loadIntelligenceReport(workspaceId);
       const completion = await generateProviderCompletion(
         provider,
-        'You are the Executive Chief of Staff AI for MULTIVERSE ADVANCE. Write a concise, sharp, strictly evidence-based executive briefing (max 200 words) with: 1) Overall Health Pulse, 2) Top 3 Immediate Priorities, 3) Recommended Owner Action. Never invent numbers not present in the JSON.',
+        'You are the Executive Chief of Staff AI for MULTIVERSE ADVANCE. Write a concise, sharp, strictly evidence-based executive briefing (max 200 words) with: 1) Overall Health Pulse, 2) Top 3 Immediate Priorities, 3) Recommended Owner Action. Use only the numbers in the JSON. A score of null means there are no records yet: say so, and do not call it healthy or unhealthy.',
         JSON.stringify(report),
       );
       await writeAudit(workspaceId, req.user!.uid, 'Intelligence Engine', 'intelligence.briefing', 'workspace', workspaceId, `Generated briefing via ${completion.providerName} (${completion.model})`);
@@ -3515,9 +3366,10 @@ Return ONLY raw JSON with no markdown fences.`,
         approvals: aprRows,
         tasks: taskRows,
         auditLogs: audRows,
-        authEnforced: true,
-        rateLimiterActive: true,
-        securityHeadersActive: true,
+        // Measured, not assumed: a call without a sign-in, and the headers of this very answer.
+        authEnforced: await refusesAnonymousCalls(),
+        rateLimiterActive: res.hasHeader('RateLimit-Limit'),
+        securityHeadersActive: ['X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy'].every((h) => res.hasHeader(h)),
       });
       res.json(report);
     } catch (error) {
@@ -3559,20 +3411,18 @@ Return ONLY raw JSON with no markdown fences.`,
         : '';
       const completion = await generateProviderCompletion(
         provider,
-        `You are a senior social media strategist for ${brand?.name || 'MULTIVERSE ADVANCE'}. Tone: ${brand?.toneOfVoice || 'Clear, authoritative, practical'}. Return JSON strictly: {"caption": string, "hashtags": string}. Zero fabricated stats or unverified claims.${ragBlock}`,
+        `You are a senior social media strategist${brand?.name ? ` for ${brand.name}` : ''}. Tone: ${brand?.toneOfVoice || 'Clear, authoritative, practical'}. Return JSON strictly: {"caption": string, "hashtags": string}. Zero fabricated stats or unverified claims.${ragBlock}`,
         `Platform: ${String(platform || 'LinkedIn')}\nTopic: ${topic.trim().slice(0, 500)}`,
         { jsonMode: true },
       );
-      let caption = completion.text;
-      let hashtags = '#AIBOS #Operations';
-      try {
-        const parsed = JSON.parse(completion.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()) as { caption?: string; hashtags?: string };
-        if (parsed.caption) caption = parsed.caption;
-        if (parsed.hashtags) hashtags = parsed.hashtags;
-      } catch {
-        // Keep raw completion text if provider did not emit strict JSON
+      const parsed = readJsonAnswer<{ caption: string; hashtags: string }>(completion.text);
+      const caption = String(parsed.caption || '');
+      if (!caption.trim()) {
+        res.status(502).json({ error: 'The AI wrote no text. Please try again.' });
+        return;
       }
-      const handle = socialRows.find((s) => s.platform === platform)?.handle || '@multiverse_advance';
+      const hashtags = String(parsed.hashtags || '');
+      const handle = socialRows.find((s) => s.platform === platform)?.handle ?? '';
       const [post] = await db
         .insert(posts)
         .values({
@@ -3582,7 +3432,7 @@ Return ONLY raw JSON with no markdown fences.`,
           handle,
           caption: caption.trim(),
           hashtags: hashtags.trim(),
-          scheduledFor: String(scheduledFor || '2027-01-10'),
+          scheduledFor: String(scheduledFor || ''),
           status: 'draft',
           publishMode: 'manual_draft',
         })
@@ -3675,17 +3525,16 @@ Return ONLY raw JSON with no markdown fences.`,
         `Keyword: ${item.keyword}\nExisting note: ${item.auditIssue || 'None'}`,
         { jsonMode: true },
       );
-      let parsed = { auditIssue: 'Content depth and structured intent alignment needed.', recommendation: completion.text.slice(0, 280), priority: 'medium' };
-      try {
-        const clean = JSON.parse(completion.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
-        parsed = {
-          auditIssue: String(clean.auditIssue || parsed.auditIssue).slice(0, 240),
-          recommendation: String(clean.recommendation || parsed.recommendation).slice(0, 400),
-          priority: ['low', 'medium', 'high'].includes(clean.priority) ? clean.priority : 'medium',
-        };
-      } catch {
-        // Fallback already populated
+      const answer = readJsonAnswer<{ auditIssue: string; recommendation: string; priority: string }>(completion.text);
+      if (!answer.recommendation) {
+        res.status(502).json({ error: 'The AI gave no recommendation. Please try again.' });
+        return;
       }
+      const parsed = {
+        auditIssue: String(answer.auditIssue || item.auditIssue).slice(0, 240),
+        recommendation: String(answer.recommendation).slice(0, 400),
+        priority: ['low', 'medium', 'high'].includes(String(answer.priority)) ? String(answer.priority) : item.priority,
+      };
       const [updated] = await db
         .update(seoItems)
         .set({ auditIssue: parsed.auditIssue, recommendation: parsed.recommendation, priority: parsed.priority, status: 'analyzed' })
@@ -3701,6 +3550,10 @@ Return ONLY raw JSON with no markdown fences.`,
   app.post('/api/campaigns/suggest-brief', async (req: AuthRequest, res: Response) => {
     try {
       const { workspaceId, name, budgetUsd } = req.body || {};
+      if (!String(name || '').trim()) {
+        res.status(400).json({ error: 'Give the campaign a name first.' });
+        return;
+      }
       if (!(await verifyWorkspaceAccess(workspaceId, req.user!.uid))) {
         res.status(403).json({ error: 'Workspace access denied.' });
         return;
@@ -3713,20 +3566,19 @@ Return ONLY raw JSON with no markdown fences.`,
       const completion = await generateProviderCompletion(
         provider,
         'You are a Growth Marketing Director. Return strictly raw JSON: {"objective": string, "audience": string, "channels": string}. Keep concise and practical; zero invented ROI numbers.',
-        `Campaign Name: ${String(name || 'New Growth Campaign').slice(0, 120)}\nBudget USD: ${Number(budgetUsd) || 1500}`,
+        `Campaign Name: ${String(name).slice(0, 120)}\nBudget USD: ${Number(budgetUsd) > 0 ? Number(budgetUsd) : 'not decided'}`,
         { jsonMode: true },
       );
-      let brief = { objective: completion.text.slice(0, 200), audience: 'B2B decision makers', channels: 'LinkedIn, Email' };
-      try {
-        const clean = JSON.parse(completion.text.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
-        brief = {
-          objective: String(clean.objective || brief.objective).slice(0, 260),
-          audience: String(clean.audience || brief.audience).slice(0, 200),
-          channels: String(clean.channels || brief.channels).slice(0, 120),
-        };
-      } catch {
-        // Keep safe defaults
+      const answer = readJsonAnswer<{ objective: string; audience: string; channels: string }>(completion.text);
+      if (!answer.objective || !answer.audience || !answer.channels) {
+        res.status(502).json({ error: 'The AI answer was not complete. Please try again.' });
+        return;
       }
+      const brief = {
+        objective: String(answer.objective).slice(0, 260),
+        audience: String(answer.audience).slice(0, 200),
+        channels: String(answer.channels).slice(0, 120),
+      };
       res.json({ brief, provider: `${completion.providerName} · ${completion.model}`, latencyMs: completion.latencyMs });
     } catch (error) {
       handleDbError(res, error, 'POST /api/campaigns/suggest-brief');
@@ -3771,47 +3623,26 @@ Return ONLY raw JSON with no markdown fences.`,
         res.status(403).json({ error: 'Workspace access denied.' });
         return;
       }
-      const [wfRows, taskRows, invRows, cmpRows, cliRows, bdgRows, knRows] = await Promise.all([
-        db.select().from(workflows).where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.enabled, true))),
-        db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)),
-        db.select().from(invoices).where(eq(invoices.workspaceId, workspaceId)),
-        db.select().from(campaigns).where(eq(campaigns.workspaceId, workspaceId)),
-        db.select({ id: clients.id }).from(clients).where(eq(clients.workspaceId, workspaceId)),
-        db.select().from(budgets).where(eq(budgets.workspaceId, workspaceId)),
-        db.select().from(knowledgeItems).where(eq(knowledgeItems.workspaceId, workspaceId)),
-      ]);
-      const mappedState = {
-        tasks: taskRows.map((t) => ({ ...t, createdAt: t.createdAt.toISOString(), completedAt: t.completedAt?.toISOString() ?? null })),
-        invoices: invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
-        campaigns: cmpRows.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
-        clientsCount: cliRows.length,
-        budgets: bdgRows.map((b) => ({ ...b, createdAt: b.createdAt.toISOString() })),
-        knowledgeItems: knRows.map((k) => ({ ...k, updatedAt: k.updatedAt.toISOString(), lastIndexedAt: k.lastIndexedAt?.toISOString() ?? null })),
-      };
-      const results: Array<{ workflowId: string; name: string; status: string; matchedCount: number; summary: string }> = [];
-      let alertCount = 0;
-      for (const wf of wfRows) {
-        const outcome = evaluateWorkflowTriggerCondition(wf.triggerEvent, mappedState);
-        await db.insert(workflowRuns).values({
-          id: newId('wfr'),
-          workspaceId,
-          workflowId: wf.id,
-          status: 'succeeded',
-          outputSummary: outcome.summary,
-          finishedAt: new Date(),
-        });
-        await db
-          .update(workflows)
-          .set({ executionsCount: wf.executionsCount + 1, lastStatus: outcome.status, updatedAt: new Date() })
-          .where(eq(workflows.id, wf.id));
-        if (outcome.shouldAlert) {
-          alertCount += 1;
-          await writeNotification(workspaceId, `Automation: ${wf.name}`, outcome.summary, 'warning');
-        }
-        results.push({ workflowId: wf.id, name: wf.name, status: outcome.status, matchedCount: outcome.matchedCount, summary: outcome.summary });
-      }
-      await writeAudit(workspaceId, req.user!.uid, req.user!.email || 'Owner', 'workflow.run_all', 'workflow', workspaceId, `Executed ${wfRows.length} enabled rules (${alertCount} alert(s)).`);
-      res.json({ executedCount: wfRows.length, alertCount, results });
+      const runs = await runWorkflowRules(workspaceId, await loadEnabledRules(workspaceId));
+      const results = runs.map(({ rule, outcome }) => ({
+        workflowId: rule.id,
+        name: rule.name,
+        status: outcome.status,
+        matchedCount: outcome.matchedCount,
+        summary: outcome.summary,
+      }));
+      const alertCount = runs.filter((r) => r.outcome.shouldAlert).length;
+      const failedCount = runs.filter((r) => r.outcome.status === 'failed').length;
+      await writeAudit(
+        workspaceId,
+        req.user!.uid,
+        req.user!.email || 'Owner',
+        'workflow.run_all',
+        'workflow',
+        workspaceId,
+        `Checked ${runs.length} enabled rule(s): ${alertCount} alert(s), ${failedCount} could not be checked.`,
+      );
+      res.json({ executedCount: runs.length, alertCount, failedCount, results });
     } catch (error) {
       handleDbError(res, error, 'POST /api/workflows/run-all');
     }
@@ -3889,25 +3720,24 @@ Return ONLY raw JSON with no markdown fences.`,
         return;
       }
       const revData = buildReversingJournalEntry(original);
-      const [reversal] = await db
-        .insert(journalEntries)
-        .values({
-          id: newId('je'),
-          workspaceId,
-          entryDate: revData.entryDate,
-          reference: revData.reference,
-          description: revData.description,
-          debitAccountCode: revData.debitAccountCode,
-          creditAccountCode: revData.creditAccountCode,
-          amountUsd: revData.amountUsd,
-          status: 'posted',
-          createdByUid: req.user!.uid,
-        })
-        .returning();
-      await db
-        .update(journalEntries)
-        .set({ status: 'reversed' })
-        .where(and(eq(journalEntries.id, id), eq(journalEntries.workspaceId, workspaceId)));
+      const reversal = await db.transaction(async (tx) => {
+        // Both or neither, and only once.
+        const [marked] = await tx
+          .update(journalEntries)
+          .set({ status: 'reversed' })
+          .where(and(eq(journalEntries.id, id), eq(journalEntries.workspaceId, workspaceId), eq(journalEntries.status, 'posted')))
+          .returning({ id: journalEntries.id });
+        if (!marked) return null;
+        const [row] = await tx
+          .insert(journalEntries)
+          .values({ id: newId('je'), workspaceId, ...revData, status: 'posted', createdByUid: req.user!.uid })
+          .returning();
+        return row;
+      });
+      if (!reversal) {
+        res.status(409).json({ error: 'This entry was already reversed.' });
+        return;
+      }
       await writeAudit(
         workspaceId,
         req.user!.uid,
@@ -4083,7 +3913,7 @@ Return ONLY raw JSON with no markdown fences.`,
     }
   });
 
-  // Batch Run Ready Tasks (only unblocked routine tasks; sensitive/expensive tasks still gate to human approval)
+  // Runs the tasks that wait for nothing; sensitive or expensive ones go to a person for approval first
   app.post('/api/tasks/run-ready', async (req: AuthRequest, res: Response) => {
     try {
       const { workspaceId, limit } = req.body || {};
@@ -4092,85 +3922,39 @@ Return ONLY raw JSON with no markdown fences.`,
         return;
       }
       const maxCount = Math.min(Math.max(Number(limit) || 3, 1), 5);
-      const [allTasks, allAgents] = await Promise.all([
+      const [allTasks, allAgents, provider] = await Promise.all([
         db.select().from(tasks).where(eq(tasks.workspaceId, workspaceId)),
         db.select().from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId)),
+        resolveWorkspaceProvider(workspaceId),
       ]);
       const agentMap = new Map(allAgents.map((a) => [a.id, a]));
-      const mappedTasks = allTasks.map((t) => ({ ...t, createdAt: t.createdAt.toISOString(), completedAt: t.completedAt?.toISOString() ?? null }));
-      const ready = mappedTasks.filter((t) => {
-        if (t.status !== 'pending' && t.status !== 'assigned') return false;
-        return getIncompleteDependencies(t, mappedTasks).length === 0;
-      });
-      const provider = await resolveWorkspaceProvider(workspaceId);
+      const ready = allTasks.filter(
+        (t) => (t.status === 'pending' || t.status === 'assigned') && getIncompleteDependencies(t, allTasks).length === 0,
+      );
       const results: Array<{ taskId: string; taskCode: string; status: string; summary: string }> = [];
-      let completedCount = 0;
-      let gatedCount = 0;
-
       for (const task of ready.slice(0, maxCount)) {
-        const agent = agentMap.get(task.assigneeId || '') || allAgents[0];
+        const row = { taskId: task.id, taskCode: task.taskCode };
+        const agent = agentMap.get(task.assigneeId || '');
         if (!agent) {
-          results.push({ taskId: task.id, taskCode: task.taskCode, status: 'skipped', summary: 'No AI agent configured.' });
+          results.push({ ...row, status: 'skipped', summary: 'No AI employee is assigned to this task.' });
           continue;
         }
-        const gate = evaluateAutonomyGate(agent, task, 1000);
-        if (gate.requiresApproval) {
-          const [apr] = await db
-            .insert(approvals)
-            .values({
-              id: newId('apr'),
-              workspaceId,
-              title: `Execute ${task.taskCode}: ${task.title}`,
-              category: task.category,
-              taskId: task.id,
-              departmentId: task.departmentId,
-              requesterId: agent.id,
-              amountUsd: task.estimatedCostUsd || 0,
-              riskLevel: task.estimatedCostUsd >= 1000 ? 'high' : 'medium',
-              status: 'pending',
-              description: task.description || task.title,
-              rationale: gate.reason,
-            })
-            .returning();
-          await db.update(tasks).set({ status: 'awaiting_approval', approvalId: apr.id }).where(eq(tasks.id, task.id));
-          gatedCount += 1;
-          results.push({ taskId: task.id, taskCode: task.taskCode, status: 'awaiting_approval', summary: gate.reason });
-          continue;
-        }
-        const started = Date.now();
-        try {
-          const rag = await runHybridRagSearch({ workspaceId, query: `${task.title} ${task.description}`, topK: 3, allowedScopes: agent.knowledgeScopes });
-          const out = await generateProviderCompletion(
-            provider,
-            `${agent.instructions}\nRole: ${agent.role}\nDeliver concise, verifiable work product.`,
-            `Task ${task.taskCode}: ${task.title}\nObjective: ${task.objective || task.description}\n${rag.ranked.length ? `Knowledge:\n${rag.ranked.map((r) => `[${r.citationId}] ${r.chunk.documentTitle}: ${r.chunk.content.slice(0, 220)}`).join('\n')}` : ''}`,
-          );
-          const latencyMs = Date.now() - started;
-          const vHash = sha256Short(`${task.id}:${out.text}`);
-          await db.insert(taskExecutions).values({
-            id: newId('exe'),
-            workspaceId,
-            taskId: task.id,
-            agentId: agent.id,
-            model: out.model || provider.chatModel,
-            status: 'completed',
-            latencyMs,
-            estimatedCostUsd: 0,
-            outputSummary: out.text.slice(0, 220),
-            fullOutput: out.text,
-            verificationHash: vHash,
-          });
-          await db.update(tasks).set({ status: 'completed', output: out.text, verificationHash: vHash, completedAt: new Date() }).where(eq(tasks.id, task.id));
-          completedCount += 1;
-          results.push({ taskId: task.id, taskCode: task.taskCode, status: 'completed', summary: `Completed in ${latencyMs}ms (#${vHash}).` });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : 'Execution failed';
-          await db.update(tasks).set({ status: 'failed', error: msg }).where(eq(tasks.id, task.id));
-          results.push({ taskId: task.id, taskCode: task.taskCode, status: 'failed', summary: msg });
-        }
+        const run = await runTaskWithAgent({ workspaceId, task, agent, provider, actorUid: req.user!.uid });
+        if (run.ok) results.push({ ...row, status: 'completed', summary: `Completed in ${run.execution.latencyMs}ms (#${run.execution.verificationHash}).` });
+        else results.push({ ...row, status: run.awaitingApproval ? 'awaiting_approval' : run.httpStatus === 502 ? 'failed' : 'skipped', summary: run.error });
       }
-      await writeAudit(workspaceId, req.user!.uid, req.user!.email || 'Owner', 'task.batch_run_ready', 'task', workspaceId, `Batch ran ${results.length} ready task(s): ${completedCount} completed, ${gatedCount} approval-gated.`);
-      res.json({ scannedReady: ready.length, executedCount: results.length, completedCount, gatedCount, results });
+      const count = (status: string) => results.filter((r) => r.status === status).length;
+      const counts = { completedCount: count('completed'), gatedCount: count('awaiting_approval'), failedCount: count('failed'), skippedCount: count('skipped') };
+      await writeAudit(
+        workspaceId,
+        req.user!.uid,
+        req.user!.email || 'Owner',
+        'task.batch_run_ready',
+        'task',
+        workspaceId,
+        `${results.length} ready task(s): ${counts.completedCount} completed, ${counts.failedCount} failed, ${counts.gatedCount} waiting for approval, ${counts.skippedCount} skipped.`,
+      );
+      res.json({ scannedReady: ready.length, executedCount: results.length, ...counts, results });
     } catch (error) {
       handleDbError(res, error, 'POST /api/tasks/run-ready');
     }

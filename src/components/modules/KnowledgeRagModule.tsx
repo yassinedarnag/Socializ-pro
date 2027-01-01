@@ -891,7 +891,7 @@ export function KnowledgeRagHub({
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
                     {p.providerType !== 'gemini' && (
-                      <button
+                      <button aria-label="Delete"
                         type="button"
                         onClick={async () => {
                           await apiCall(`/api/ai-providers/${p.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });
@@ -1099,7 +1099,7 @@ export function KnowledgeRagHub({
                           Approve
                         </button>
                       )}
-                      <button
+                      <button aria-label="Delete"
                         type="button"
                         onClick={async () => {
                           await apiCall(`/api/training/examples/${ex.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' });

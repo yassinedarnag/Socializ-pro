@@ -217,7 +217,7 @@ export function ShellLayout({
               </option>
             ))}
           </select>
-          <button
+          <button aria-label="Onboard customer SaaS workspace"
             type="button"
             onClick={onOpenNewWorkspace}
             title="Onboard customer SaaS workspace"

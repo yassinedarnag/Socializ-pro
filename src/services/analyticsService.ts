@@ -23,14 +23,7 @@ import {
   type CustomerSignupRecord,
 } from '../utils/frontierAiEngines.ts';
 
-function toYearMonth(date: Date | string): string {
-  const d = date instanceof Date ? date : new Date(date);
-  if (Number.isNaN(d.getTime())) {
-    const now = new Date();
-    return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  }
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-}
+const toYearMonth = (date: Date) => date.toISOString().slice(0, 7);
 
 function roundUsd(value: number): number {
   return Math.round((Number.isFinite(value) ? value : 0) * 100) / 100;
@@ -81,8 +74,9 @@ export async function getWorkspaceCohortRetention(
   let weightedM1Sum = 0;
   let weightedM1Base = 0;
   for (const row of cohorts) {
-    if (row.retentionPcts.length >= 2 && row.size > 0) {
-      weightedM1Sum += row.retentionPcts[1] * row.size;
+    const firstMonth = row.retentionPcts[1] ?? null;
+    if (firstMonth !== null) {
+      weightedM1Sum += firstMonth * row.size;
       weightedM1Base += row.size;
     }
   }
@@ -145,8 +139,9 @@ export async function getWorkspaceExecutiveDigest(
     invRows.map((i) => ({ ...i, issuedAt: i.issuedAt.toISOString() })),
   );
 
+  const today = new Date().toISOString().slice(0, 10);
   const overdueInvoices = invRows.filter(
-    (inv) => inv.type === 'receivable' && inv.status === 'overdue',
+    (inv) => inv.type === 'receivable' && inv.status !== 'paid' && inv.status !== 'draft' && (inv.status === 'overdue' || (inv.dueDate && inv.dueDate < today)),
   );
   const overdueAmountUsd = roundUsd(
     overdueInvoices.reduce((sum, inv) => sum + Number(inv.amountUsd || 0), 0),
@@ -166,7 +161,7 @@ export async function getWorkspaceExecutiveDigest(
   );
   const weightedPipelineUsd = roundUsd(
     oppRows
-      .filter((o) => !['lost', 'closed_lost'].includes(o.stage))
+      .filter((o) => !['lost', 'closed_lost', 'won', 'closed_won'].includes(o.stage))
       .reduce(
         (sum, o) => sum + Number(o.valueUsd || 0) * (Number(o.probabilityPct || 0) / 100),
         0,

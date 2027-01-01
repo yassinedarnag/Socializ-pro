@@ -204,3 +204,14 @@ test('computeBudgetUtilization, isInvoiceOverdue, and buildReversingJournalEntry
   assert.equal(rev.creditAccountCode, '5000');
   assert.equal(rev.amountUsd, 350.5);
 });
+
+test('a reversed entry and its reversal cancel out, and an unknown account unbalances the ledger', async () => {
+  const { buildReversingJournalEntry } = await import('./bosMetrics.ts');
+  const accounts = [['1000', 'asset'], ['4000', 'revenue']].map(([code, accountType]) => ({ id: code, workspaceId: 'w', code, name: code, accountType, createdAt: '' }));
+  const sale = { id: 'j1', workspaceId: 'w', entryDate: '2026-12-01', reference: 'S-1', description: 'Sale', debitAccountCode: '1000', creditAccountCode: '4000', amountUsd: 500, status: 'posted', createdByUid: null, createdAt: '' };
+  assert.equal(computeFinancialStatements(accounts, [sale]).revenue, 500);
+  const back = { ...sale, ...buildReversingJournalEntry(sale), id: 'j2' };
+  const after = computeFinancialStatements(accounts, [{ ...sale, status: 'reversed' }, back]);
+  assert.deepEqual([after.revenue, after.cashBalance, after.isBalanced], [0, 0, true]);
+  assert.equal(computeFinancialStatements(accounts, [{ ...sale, creditAccountCode: '9999' }]).isBalanced, false);
+});

@@ -96,7 +96,9 @@ import {
   testProviderConnection,
 } from '../lib/aiRouter.ts';
 import { broadcastWorkspaceEvent, registerSseClient } from '../lib/realtimeBus.ts';
+import { readMediaFile, saveMedia } from '../services/mediaStore.ts';
 import { getSafeConfigDiagnostics, getWebhookSigningSecret } from '../config/env.ts';
+import { nextCode } from '../services/recordCodes.ts';
 import { checkDatabaseHealth, getDatabaseTableStats } from '../db/helpers.ts';
 import { sharedAppCache } from '../lib/cache.ts';
 import { requirePermission, resolveWorkspaceAccess } from '../middleware/rbac.ts';
@@ -161,6 +163,8 @@ export function registerInboundWebhookRoute(app: Express) {
     }
   });
 }
+
+const SCHEDULED_JOB_TYPES = ['overdue_invoice_scan', 'knowledge_sync_sops', 'workflow_rule_sweep', 'executive_briefing', 'rag_eval_health', 'webhook_dispatch'];
 
 export function registerEnterpriseRoutes(
   app: Express,
@@ -602,13 +606,15 @@ export function registerEnterpriseRoutes(
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
+    const jobType = String(b.jobType || 'workflow_rule_sweep');
+    if (!SCHEDULED_JOB_TYPES.includes(jobType)) return res.status(400).json({ error: `There is no job of the type "${jobType}".` });
     const id = `job-${crypto.randomBytes(6).toString('hex')}`;
     const intervalMinutes = Math.max(5, Math.min(10080, Math.round(Number(b.intervalMinutes || 60))));
     await db.insert(scheduledJobs).values({
       id,
       workspaceId,
       name: String(b.name || 'Scheduled Job').trim().slice(0, 120),
-      jobType: String(b.jobType || 'workflow_rule_sweep'),
+      jobType,
       intervalMinutes,
       enabled: b.enabled !== false,
       maxRetries: Math.max(1, Math.min(10, Number(b.maxRetries || 3))),
@@ -654,7 +660,8 @@ export function registerEnterpriseRoutes(
       const out = await executeScheduledJobById(workspaceId, String(req.params.id));
       return res.json(out);
     } catch (err) {
-      return res.status(404).json({ error: err instanceof Error ? err.message : 'Job run failed.' });
+      const message = err instanceof Error ? err.message : 'Job run failed.';
+      return res.status(message.includes('already running') ? 409 : 404).json({ error: message });
     }
   });
 
@@ -706,7 +713,8 @@ export function registerEnterpriseRoutes(
   app.post('/api/webhooks/:id/test', async (req: AuthReq, res: Response) => {
     const workspaceId = String((req.body as Record<string, unknown>)?.workspaceId || req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
-    const out = await dispatchWorkspaceWebhook(workspaceId, 'webhook.test', { triggeredBy: req.user?.email || 'admin' });
+    const out = await dispatchWorkspaceWebhook(workspaceId, 'webhook.test', { test: true }, String(req.params.id));
+    if (out.matched === 0) return res.status(404).json({ error: 'This webhook does not exist or is turned off.' });
     return res.json(out);
   });
 
@@ -838,6 +846,16 @@ export function registerEnterpriseRoutes(
     return res.json({ mediaAssets: rows });
   });
 
+  app.get('/api/media-assets/:id/file', async (req: AuthReq, res: Response) => {
+    const workspaceId = String(req.query.workspaceId || '').trim();
+    if (!(await requireWs(req, res, workspaceId))) return;
+    const file = await readMediaFile(workspaceId, String(req.params.id));
+    if (!file) return res.status(404).json({ error: 'This file is not stored here.' });
+    res.setHeader('Content-Type', file.type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.end(file.data);
+  });
+
   app.delete('/api/media-assets/:id', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -925,9 +943,7 @@ export function registerEnterpriseRoutes(
     if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
     try {
       const out = await generateOpenSourceImageAsset({ prompt, size: b.size ? String(b.size) : '1024x1024' });
-      const id = `med-${crypto.randomBytes(6).toString('hex')}`;
-      await db.insert(mediaAssets).values({
-        id,
+      const saved = await saveMedia({
         workspaceId,
         title: String(b.title || prompt.slice(0, 60)),
         mediaType: 'image',
@@ -935,9 +951,8 @@ export function registerEnterpriseRoutes(
         model: out.model,
         prompt,
         mimeType: out.mimeType,
-        contentUrl: out.contentUrl.startsWith('data:') ? '' : out.contentUrl,
-      });
-      return res.json({ id, ...out });
+      }, out.contentUrl);
+      return res.json({ ...out, id: saved.id });
     } catch (err) {
       return res.status(502).json({ error: err instanceof Error ? err.message : 'Open-source image generation failed.' });
     }
@@ -949,7 +964,7 @@ export function registerEnterpriseRoutes(
     if (!(await requireWs(req, res, workspaceId))) return;
     const rows = await db.select().from(knowledgeVectors).where(eq(knowledgeVectors.workspaceId, workspaceId));
     return res.json({
-      pgVectorEnabled: true,
+      pgVectorEnabled: (await checkDatabaseHealth()).pgVectorEnabled,
       vectorCount: rows.length,
       models: Array.from(new Set(rows.map((r) => `${r.embeddingModel} (${r.dimensions}d)`))),
     });
@@ -1053,8 +1068,7 @@ export function registerEnterpriseRoutes(
         hostOneVoice: b.hostOneVoice ? String(b.hostOneVoice) : undefined,
         hostTwoVoice: b.hostTwoVoice ? String(b.hostTwoVoice) : undefined,
       });
-      await db.insert(mediaAssets).values({
-        id: `med-${crypto.randomBytes(6).toString('hex')}`,
+      const saved = await saveMedia({
         workspaceId,
         title: String(b.title || 'Dual-Speaker Briefing').slice(0, 120),
         mediaType: 'audio_tts',
@@ -1062,8 +1076,8 @@ export function registerEnterpriseRoutes(
         model: out.model,
         prompt: script.slice(0, 400),
         mimeType: out.mimeType,
-      });
-      return res.json(out);
+      }, out.base64Audio);
+      return res.json({ ...out, id: saved.id });
     } catch (err) {
       return res.status(502).json({ error: err instanceof Error ? err.message : 'Podcast synthesis failed.' });
     }
@@ -1098,19 +1112,16 @@ export function registerEnterpriseRoutes(
     if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
     try {
       const out = await generateOpenSourceVideoAsset({ prompt, durationSec: Number(b.durationSec || 5) });
-      const id = `med-${crypto.randomBytes(6).toString('hex')}`;
-      await db.insert(mediaAssets).values({
-        id,
+      const saved = await saveMedia({
         workspaceId,
         title: String(b.title || prompt.slice(0, 60)),
-        mediaType: 'video_plan',
+        mediaType: 'video',
         provider: out.provider,
         model: out.model,
         prompt,
         mimeType: out.mimeType,
-        contentUrl: out.contentUrl.startsWith('data:') ? '' : out.contentUrl,
-      });
-      return res.json({ id, ...out });
+      }, out.contentUrl);
+      return res.json({ ...out, id: saved.id });
     } catch (err) {
       return res.status(502).json({ error: err instanceof Error ? err.message : 'Video generation failed.' });
     }
@@ -1151,19 +1162,16 @@ export function registerEnterpriseRoutes(
     if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
     try {
       const out = await generateOpenSourceMusicAsset({ prompt, durationSec: Number(b.durationSec || 15) });
-      const id = `med-${crypto.randomBytes(6).toString('hex')}`;
-      await db.insert(mediaAssets).values({
-        id,
+      const saved = await saveMedia({
         workspaceId,
         title: String(b.title || prompt.slice(0, 60)),
-        mediaType: 'audio_tts',
+        mediaType: 'music',
         provider: out.provider,
         model: out.model,
         prompt,
         mimeType: out.mimeType,
-        contentUrl: out.contentUrl.startsWith('data:') ? '' : out.contentUrl,
-      });
-      return res.json({ id, ...out });
+      }, out.contentUrl);
+      return res.json({ ...out, id: saved.id });
     } catch (err) {
       return res.status(502).json({ error: err instanceof Error ? err.message : 'Music generation failed.' });
     }
@@ -1194,9 +1202,13 @@ export function registerEnterpriseRoutes(
     try {
       if (targetType === 'invoice') {
         const id = `inv-${crypto.randomBytes(6).toString('hex')}`;
-        const amount = Math.max(0, Number(s.amountUsd ?? s.totalUsd ?? 0) || 0);
-        const number = String(s.invoiceNumber || `OCR-${Date.now().toString().slice(-6)}`).slice(0, 40);
-        const counterparty = String(s.counterparty || s.vendor || 'Scanned Vendor').slice(0, 120);
+        const amount = Number(s.amountUsd ?? s.totalUsd);
+        const from = String(s.counterparty || s.vendor || '').trim();
+        if (!(amount > 0) || !from) {
+          return res.status(400).json({ error: 'The scan does not show who sent the invoice or the amount. Please enter this invoice by hand.' });
+        }
+        const number = String(s.invoiceNumber || (await nextCode('invoice', workspaceId))).slice(0, 40);
+        const counterparty = from.slice(0, 120);
         await db.insert(invoices).values({
           id,
           workspaceId,
@@ -1207,7 +1219,7 @@ export function registerEnterpriseRoutes(
           amountUsd: amount,
           currency: String(s.currency || 'USD').slice(0, 8),
           status: 'awaiting_approval',
-          dueDate: String(s.dueDate || s.date || new Date().toISOString().slice(0, 10)).slice(0, 20),
+          dueDate: String(s.dueDate || '').slice(0, 20),
         });
         await helpers.writeAudit(workspaceId, req, 'ocr.created_invoice', 'invoice', id, `Draft invoice ${number} created from OCR scan ($${amount}).`);
         return res.status(201).json({ ok: true, targetType: 'invoice', id, number });
@@ -1221,7 +1233,7 @@ export function registerEnterpriseRoutes(
           title,
           valueUsd: Math.max(0, Number(s.valueUsd ?? 0) || 0),
           status: 'awaiting_approval',
-          startDate: String(s.startDate || new Date().toISOString().slice(0, 10)).slice(0, 20),
+          startDate: String(s.startDate || '').slice(0, 20),
           renewalDate: String(s.renewalDate || '').slice(0, 20),
         });
         await helpers.writeAudit(workspaceId, req, 'ocr.created_contract', 'contract', id, `Draft contract "${title}" created from OCR scan.`);
@@ -1543,21 +1555,16 @@ export function registerEnterpriseRoutes(
         operation,
         instruction: String(b.instruction || ''),
       });
-      const id = `med-${crypto.randomBytes(6).toString('hex')}`;
-      await db.insert(mediaAssets).values({
-        id,
+      const saved = await saveMedia({
         workspaceId,
         title: `Image ${operation}: ${String(b.instruction || 'Transform').slice(0, 50)}`,
         mediaType: 'image',
         provider: out.provider,
         model: out.model,
         prompt: String(b.instruction || operation).slice(0, 300),
-        mimeType: out.mode === 'rendered' ? 'image/png' : 'application/json',
-        contentUrl: out.contentUrl.startsWith('data:') ? '' : out.contentUrl,
-        extractedText: out.notice,
-        structuredJson: out.recipe,
-      });
-      return res.json({ id, ...out });
+        mimeType: 'image/png',
+      }, out.contentUrl);
+      return res.json({ ...out, id: saved.id });
     } catch (err) {
       return res.status(502).json({ error: err instanceof Error ? err.message : 'Image edit failed.' });
     }
@@ -1583,8 +1590,7 @@ export function registerEnterpriseRoutes(
         voice: b.voice ? String(b.voice) : undefined,
         referenceVoiceNote: b.referenceVoiceNote ? String(b.referenceVoiceNote) : undefined,
       });
-      await db.insert(mediaAssets).values({
-        id: `med-${crypto.randomBytes(6).toString('hex')}`,
+      const saved = await saveMedia({
         workspaceId,
         title: `Dub (${emotion}): ${text.slice(0, 48)}`,
         mediaType: 'audio_tts',
@@ -1592,8 +1598,8 @@ export function registerEnterpriseRoutes(
         model: out.model,
         prompt: text.slice(0, 300),
         mimeType: out.mimeType,
-      });
-      return res.json(out);
+      }, out.base64Audio);
+      return res.json({ ...out, id: saved.id });
     } catch (err) {
       return res.status(502).json({ error: err instanceof Error ? err.message : 'Voice dubbing failed.' });
     }
@@ -1825,13 +1831,17 @@ export function registerEnterpriseRoutes(
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
+    let result: ReturnType<typeof runFinancialIrrModeling>;
     try {
-      const result = await runFinancialIrrModeling({
-        workspaceId,
-        initialOutlay: b.initialOutlay !== undefined ? Number(b.initialOutlay) : undefined,
-        cashflows: Array.isArray(b.cashflows) ? b.cashflows.map(Number) : undefined,
-        discountRate: b.discountRate !== undefined ? Number(b.discountRate) : undefined,
+      result = runFinancialIrrModeling({
+        initialOutlay: Number(b.initialOutlay),
+        cashflows: Array.isArray(b.cashflows) ? b.cashflows.map(Number) : [],
+        discountRate: b.discountRate === undefined ? 0.1 : Number(b.discountRate),
       });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'These numbers cannot be used.' });
+    }
+    try {
       await helpers.writeAudit(
         workspaceId,
         req,

@@ -1,3 +1,4 @@
+import { useDialog } from '../useDialog.ts';
 import React, { useMemo, useState } from 'react';
 import {
   Calendar as CalendarIcon,
@@ -531,7 +532,7 @@ export function CalendarWorkspace({
       {/* INLINE EDIT & PREVIEW MODAL */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-4xl max-h-[92dvh] overflow-y-auto panel shadow-2xl">
+          <EditDialog label="Edit post" onClose={() => setEditing(null)}>
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
               <h3 className="font-display text-base font-bold">Edit Post &amp; Preview</h3>
               <button type="button" onClick={() => setEditing(null)} aria-label="Close editor" className="p-1 text-slate-400 hover:text-white cursor-pointer">
@@ -644,9 +645,18 @@ export function CalendarWorkspace({
               />
             </div>
             </div>
-          </div>
+          </EditDialog>
         </div>
       )}
+    </div>
+  );
+}
+
+function EditDialog({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
+  const box = useDialog(onClose);
+  return (
+    <div ref={box} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className="w-full max-w-4xl max-h-[92dvh] overflow-y-auto panel shadow-2xl outline-none">
+      {children}
     </div>
   );
 }

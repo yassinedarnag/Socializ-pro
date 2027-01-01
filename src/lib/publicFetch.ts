@@ -24,6 +24,8 @@ export interface PublicResponse {
   contentType: string;
   robotsHeader: string;
   body: string;
+  /** The same answer, not turned into text. */
+  bytes: Buffer;
   ms: number;
 }
 
@@ -42,7 +44,7 @@ export async function fetchPublic(address: string, opts: FetchOptions = {}): Pro
     const left = timeoutMs - (Date.now() - started);
     if (left <= 0) throw new HttpError(422, 'The website took too long to answer.');
     const res = await requestOnce(url, left, maxBytes, resolve);
-    if (!res.location) return { url: url.href, status: res.status, contentType: res.contentType, robotsHeader: res.robotsHeader, body: res.body, ms: Date.now() - started };
+    if (!res.location) return { url: url.href, status: res.status, contentType: res.contentType, robotsHeader: res.robotsHeader, body: res.body, bytes: res.bytes, ms: Date.now() - started };
     url = parse(res.location, url);
   }
   throw new HttpError(422, 'The website keeps forwarding to another address.');
@@ -61,7 +63,7 @@ function parse(address: string, base?: URL): URL {
 }
 
 function requestOnce(url: URL, timeoutMs: number, maxBytes: number, resolve: Resolve) {
-  return new Promise<{ location: string; status: number; contentType: string; robotsHeader: string; body: string }>((done, fail) => {
+  return new Promise<{ location: string; status: number; contentType: string; robotsHeader: string; body: string; bytes: Buffer }>((done, fail) => {
     // Checking inside the lookup means that the checked address is the one that gets used.
     const lookup: LookupFunction = (host, options, callback) => {
       resolve(host).then(
@@ -84,7 +86,7 @@ function requestOnce(url: URL, timeoutMs: number, maxBytes: number, resolve: Res
       (res) => {
         const status = res.statusCode ?? 0;
         const contentType = String(res.headers['content-type'] ?? '').toLowerCase();
-        const answer = { location: '', status, contentType, robotsHeader: String(res.headers['x-robots-tag'] ?? '').toLowerCase(), body: '' };
+        const answer = { location: '', status, contentType, robotsHeader: String(res.headers['x-robots-tag'] ?? '').toLowerCase(), body: '', bytes: Buffer.alloc(0) };
         if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
           clearTimeout(timer);
           req.destroy();
@@ -96,7 +98,8 @@ function requestOnce(url: URL, timeoutMs: number, maxBytes: number, resolve: Res
         let size = 0;
         const finish = () => {
           clearTimeout(timer);
-          done({ ...answer, body: decode(Buffer.concat(chunks).subarray(0, maxBytes), contentType) });
+          const bytes = Buffer.concat(chunks).subarray(0, maxBytes);
+          done({ ...answer, bytes, body: decode(bytes, contentType) });
           req.destroy();
         };
         res.on('error', end);

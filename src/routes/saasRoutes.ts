@@ -68,6 +68,7 @@ import { campaignKey, normalizeChannel } from '../utils/attribution.ts';
 import { roleCan } from '../config/customerRoles.ts';
 import { getSeats } from '../services/teamService.ts';
 import { requirePaidWs, requireWs, sendError, type RouteHelpers } from './workspaceGuards.ts';
+import { nextCode } from '../services/recordCodes.ts';
 import { publishPost } from '../services/postPublisher.ts';
 import {
   cancelStripeSubscription,
@@ -729,7 +730,7 @@ export function registerSaasRoutes(
         .values({
           id,
           workspaceId,
-          code: `LD-${Math.floor(1000 + Math.random() * 9000)}`,
+          code: await nextCode('lead', workspaceId),
           name,
           contactName: optionalString(b.contactName, 'contactName', { maxLen: 100 }) ?? name,
           email: optionalString(b.email, 'email', { maxLen: 160 }) ?? '',
@@ -820,7 +821,7 @@ export function registerSaasRoutes(
 
       let drafts = baseDrafts;
       let aiUsed = false;
-      let aiCostUsd = 0;
+      let aiCostUsd: number | null = 0;
 
       if (overview.quotas.aiCredits.remaining >= 3) {
         try {
@@ -918,7 +919,7 @@ export function registerSaasRoutes(
 
       let variations = fallbackAds;
       let aiUsed = false;
-      let aiCostUsd = 0;
+      let aiCostUsd: number | null = 0;
 
       if (overview.quotas.aiCredits.remaining >= 2) {
         try {

@@ -15,8 +15,8 @@ import {
   btnPrimaryCls,
   btnSecondaryCls,
   inputCls,
-  type ModuleProps,
-} from './shared.tsx';
+  type ModuleProps, NotSetUp } from './shared.tsx';
+import { copyText } from '../../utils/copyText.ts';
 
 export function DepartmentsModule({ data, onRefresh, apiCall, notify }: ModuleProps) {
   const [selected, setSelected] = useState<DepartmentRecord | null>(null);
@@ -395,7 +395,7 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
     priority: 'medium',
     category: 'routine',
     estimatedCostUsd: 0,
-    dueDate: '2027-01-15',
+    dueDate: '',
   });
 
   const filteredTasks = data.tasks.filter((t) => {
@@ -493,7 +493,7 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
                     method: 'POST',
                     body: JSON.stringify({ workspaceId: data.activeWorkspaceId, limit: 3 }),
                   });
-                  notify(`Ran ${res.executedCount} ready task(s): ${res.completedCount} completed, ${res.gatedCount} approval-gated.`, 'success');
+                  notify(`${res.executedCount} ready task(s): ${res.completedCount} completed, ${res.failedCount} failed, ${res.gatedCount} sent for approval, ${res.skippedCount} skipped.${res.failedCount || res.skippedCount ? ` ${res.results.find((r: { status: string }) => r.status === 'failed' || r.status === 'skipped')?.summary ?? ''}` : ''}`, res.failedCount ? 'error' : 'success');
                   await onRefresh();
                 } catch (err) {
                   notify(err instanceof Error ? err.message : 'Batch execution failed', 'error');
@@ -838,8 +838,7 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
                     <button
                       type="button"
                       onClick={async () => {
-                        await navigator.clipboard?.writeText(selectedTask.output || '');
-                        notify('Deliverable copied to clipboard.', 'success');
+                        void copyText(selectedTask.output || '').then((ok) => (ok ? notify('Deliverable copied to clipboard.', 'success') : notify('Your browser does not allow copying. Select the text and copy it yourself.', 'error')));
                       }}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 text-[10px] text-slate-300 hover:text-sky-400 cursor-pointer"
                     >
@@ -881,10 +880,12 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
                 </span>
                 <span className="text-[10px] text-slate-500 font-mono">Image · Audio TTS · 3D Spec</span>
               </div>
+              {!data.serverTools.image && <NotSetUp ready={false} setting="IMAGE_GEN_BASE_URL (pictures)" />}
+              {!data.serverTools.speech && <NotSetUp ready={false} setting="GEMINI_API_KEY or TTS_BASE_URL (speech)" />}
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={Boolean(mediaBusy)}
+                  disabled={Boolean(mediaBusy) || !data.serverTools.image}
                   onClick={async () => {
                     setMediaBusy('image');
                     try {
@@ -916,7 +917,7 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
 
                 <button
                   type="button"
-                  disabled={Boolean(mediaBusy)}
+                  disabled={Boolean(mediaBusy) || !data.serverTools.speech}
                   onClick={async () => {
                     setMediaBusy('tts');
                     try {
