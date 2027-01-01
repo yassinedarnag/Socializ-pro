@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { CustomerRole } from '../../config/customerRoles.ts';
 import { ROLE_SUMMARY } from '../../config/customerRoles.ts';
 import { authFetch, logOut, setLocalSession, signInWithGoogle, type LocalSessionUser } from '../../lib/firebase.ts';
+import { LegalLinks } from '../LegalLinks.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
@@ -141,6 +142,7 @@ export function InvitePage({ token, signedInEmail, onDone }: InvitePageProps) {
                       className={`${inputCls} mt-1`}
                     />
                   </label>
+                  {!invite.hasAccount && <LegalLinks agree className="text-sm" />}
                   <button type="submit" disabled={busy} className={`${primaryBtnCls} w-full`}>
                     {invite.hasAccount ? 'Sign in and join' : 'Create account and join'}
                   </button>

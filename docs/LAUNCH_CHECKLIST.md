@@ -87,7 +87,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] You check from time to time what customers publish under your address, because they use your
       domain. There is no button for this yet. To take a workspace's public pages offline:
       `UPDATE workspaces SET status = 'suspended' WHERE id = '...';`
-- [ ] Terms, privacy policy, refund rule and a support address are published.
+- [ ] Terms, privacy policy, refund rule and a support address are published (owner dashboard, **Legal pages**).
 - [ ] Database backups run, and you have restored one.
 - [ ] Look for plans that were changed for free before payments existed:
       `SELECT * FROM workspace_subscriptions WHERE status = 'active' AND stripe_subscription_id IS NULL;`

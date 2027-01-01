@@ -6,6 +6,7 @@ import { auditLogs, localAuthAccounts, localAuthSessions, passwordResets, users,
 import { ensureUserWorkspace, seedWorkspaceIfNeeded } from '../db/seed.ts';
 import { broadcastWorkspaceEvent } from './realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
+import { getLegalStatus } from '../routes/legalRoutes.ts';
 import { canResetPasswords, requestPasswordReset, resetPassword } from '../services/passwordReset.ts';
 import { findInvite, hasLocalAccount, registerFromInvite } from '../services/teamService.ts';
 import {
@@ -285,6 +286,7 @@ export async function registerPublicAuthRoutes(
         ownerSetupAvailable: !hasOwner,
         ownerSetupTokenRequired: isSetupTokenRequired(),
         passwordResetAvailable: canResetPasswords(),
+        legal: await getLegalStatus(),
       });
     } catch (error) {
       console.error('GET /api/auth/config error:', error);

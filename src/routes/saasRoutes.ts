@@ -36,6 +36,7 @@ import {
   recordWorkspaceUsageDelta,
   scanWebsiteForBrandKit,
 } from '../services/saasPlatformService.ts';
+import { legalLaunchItem } from './legalRoutes.ts';
 import { launchItems, runLiveChecks } from '../services/launchCheck.ts';
 import { requirePicture } from '../services/creativeService.ts';
 import { NETWORKS, rulesOf } from '../utils/postPreview.ts';
@@ -311,9 +312,15 @@ export function registerSaasRoutes(
     }
   });
 
-  app.get('/api/owner/launch-check', (req: AuthReq, res: Response) => {
+  app.get('/api/owner/launch-check', async (req: AuthReq, res: Response) => {
     if (!requireOwner(req, res)) return;
-    res.json({ items: launchItems(process.env, { ip: req.ip ?? '', forwarded: Boolean(req.headers['x-forwarded-for']) }) });
+    try {
+      const items = launchItems(process.env, { ip: req.ip ?? '', forwarded: Boolean(req.headers['x-forwarded-for']) });
+      res.json({ items: [...items, await legalLaunchItem()] });
+    } catch (err) {
+      console.error('Launch check failed', err);
+      res.status(500).json({ error: 'Could not check the settings.' });
+    }
   });
 
   app.post('/api/owner/launch-check', async (req: AuthReq, res: Response) => {

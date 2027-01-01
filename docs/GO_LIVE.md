@@ -147,8 +147,9 @@ not in spam.
 ## 9. Before you let customers in
 
 - [ ] Go through section 5 and 6 of [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md).
-- [ ] Publish your terms, privacy policy, refund rule and a support address. The sign-up page does not link to them yet.
-- [ ] **There is no "Forgot password" yet.** Someone who forgets it cannot get back in alone. Build this before real customers.
+- [ ] Give [LEGAL_FACTS.md](LEGAL_FACTS.md) to your lawyer. Publish the terms and privacy policy in your dashboard under
+      **Legal pages**. Include your refund rule and a support address. Both links then show at sign-up.
+- [ ] Use "Forgot password?" once with a real mailbox. It needs step 8.
 - [ ] Restore a database backup once, into a second database, to see that it works.
 - [ ] Set up a free uptime monitor that opens `APP_URL/api/health` and looks for the text `"ok":true`.
 - [ ] Switch Stripe to live: make a new webhook in live mode, change **both** Stripe settings, turn on the customer portal

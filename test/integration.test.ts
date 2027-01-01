@@ -227,6 +227,31 @@ test('an owner can still be created after customers sign up, but only with the t
   stripeHooks[0].enabled_events = ['*'];
   assert.equal((await payments()).ok, true);
 
+  // Terms and privacy: hidden until published, every version kept, owner only.
+  await pool.query('DELETE FROM legal_texts');
+  const legal = async () => (await call('GET', '/api/auth/config')).body.legal;
+  const publish = (kind: string, body: object, as = token) => call('POST', `/api/owner/legal/${kind}`, { token: as, body });
+  const open = async (kind: string) => { const r = await fetch(`${BASE}/legal/${kind}`); return { status: r.status, html: await r.text(), csp: r.headers.get('content-security-policy') }; };
+  assert.deepEqual([await legal(), (await open('terms')).status], [{ terms: false, privacy: false }, 404]);
+  assert.equal((await call('GET', '/api/owner/legal', { token: earlyAccount.token })).status, 403);
+  assert.equal((await publish('terms', { text: 'mine' }, earlyAccount.token)).status, 403);
+  assert.equal((await call('POST', '/api/owner/legal/terms', { body: { text: 'mine' } })).status, 401);
+  for (const [kind, body] of [['terms', { text: '  ' }], ['terms', {}], ['other', { text: 'x' }], ['terms', { text: 'x'.repeat(200_001) }]] as const) assert.equal((await publish(kind, body)).status, 400);
+  assert.equal((await publish('terms', { text: '# First\n<script>x</script>' })).status, 200);
+  await publish('terms', { text: '# First\n<script>x</script>' }); // the same text again is no new version
+  assert.deepEqual(await legal(), { terms: true, privacy: false });
+  const shown = await open('terms');
+  assert.ok(shown.status === 200 && shown.html.includes('<h2>First</h2>') && !shown.html.includes('<script') && shown.csp!.startsWith("default-src 'none'"));
+  assert.ok(!shown.html.includes('/legal/privacy'), 'no link to a page that is not there');
+  const legalItem = async () => (await call('GET', '/api/owner/launch-check', { token })).body.items.find((i: any) => i.key === 'legal').status;
+  assert.equal(await legalItem(), 'missing');
+  await publish('privacy', { text: 'What we keep' });
+  assert.equal(await legalItem(), 'ready');
+  await publish('terms', { text: 'Second' });
+  const { pages } = (await publish('terms', { text: '', offline: true })).body;
+  assert.deepEqual(pages[0].versions.map((v: any) => v.text), ['', 'Second', '# First\n<script>x</script>']);
+  assert.deepEqual([(await open('terms')).status, await legal()], [404, { terms: false, privacy: true }]);
+
   // Approving one campaign leaves the other one alone.
   const make = async (name: string, budgetUsd: number) => {
     const r = await call('POST', '/api/campaigns', { token, body: { workspaceId: ws, name, objective: 'x', budgetUsd } });

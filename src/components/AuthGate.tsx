@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { setLocalSession, signInWithGoogle, type LocalSessionUser } from '../lib/firebase.ts';
 import { ForgotPasswordPage } from './PasswordPages.tsx';
+import { LegalLinks } from './LegalLinks.tsx';
 import { MultiverseLogo } from './MultiverseBranding.tsx';
 
 export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
@@ -368,6 +369,8 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               </div>
             )}
 
+            {!setupRequired && authMode === 'signup' && <LegalLinks agree className="text-xs leading-relaxed text-slate-300" />}
+
             <button
               type="submit"
               disabled={submitting || googleSigningIn}
@@ -409,6 +412,8 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             </svg>
             {googleSigningIn ? 'Opening Google Sign-In…' : 'Continue with Google'}
           </button>
+
+          {!setupRequired && authMode === 'signin' && <LegalLinks agree className="mt-4 text-xs leading-relaxed text-slate-300" />}
 
           <p className="mt-4 text-xs text-slate-500 leading-relaxed">
             Your password is stored as a one-way hash, never as text.

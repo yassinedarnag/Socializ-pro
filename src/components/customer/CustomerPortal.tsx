@@ -22,6 +22,7 @@ import { AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type Icon3dName, type
 import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
+import { LegalLinks } from '../LegalLinks.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
 import { CompetitorsWorkspace } from './CompetitorsWorkspace.tsx';
 import { SeoWorkspace } from './SeoWorkspace.tsx';
@@ -1387,6 +1388,7 @@ export function CustomerPortal({
                       </button>
                     )}
                   </div>
+                  <LegalLinks className="text-sm" />
                 </div>
               )}
             </fieldset>

@@ -8,6 +8,7 @@ import type { Reward } from '../utils/loyalty.ts';
 import type { PageContent } from '../utils/landingPage.ts';
 import type { TestResult, Version } from '../utils/experiments.ts';
 import type { ForecastMetric, Method } from '../utils/forecasting.ts';
+import type { LegalKind } from '../utils/legalText.ts';
 import type { Base, Changes, Measured, Typed, WhatIfResult } from '../utils/whatIf.ts';
 import { sql } from 'drizzle-orm';
 import {
@@ -1025,6 +1026,15 @@ export const localAuthSessions = pgTable('local_auth_sessions', {
   expiresAt: timestamp('expires_at').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+/** The owner's terms and privacy policy. Each change is a new row; the newest one counts, and empty means offline. */
+export const legalTexts = pgTable('legal_texts', {
+  id: serial('id').primaryKey(),
+  kind: text('kind').$type<LegalKind>().notNull(),
+  text: text('text').notNull(),
+  publishedBy: text('published_by').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => [index('legal_texts_kind_idx').on(t.kind, t.id)]);
 
 /** Links from "Forgot password" emails. Only a fingerprint of the key is kept. */
 export const passwordResets = pgTable('password_resets', {

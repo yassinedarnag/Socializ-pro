@@ -1,3 +1,4 @@
+import { registerOwnerLegalRoutes, registerPublicLegalRoutes } from './src/routes/legalRoutes.ts';
 import { GoogleGenAI } from '@google/genai';
 import crypto from 'node:crypto';
 import 'dotenv/config';
@@ -336,6 +337,7 @@ async function startServer() {
 
   // Customers' public landing pages (/p/...) and their visit counter
   registerPublicPageRoutes(app, applyRateLimit);
+  registerPublicLegalRoutes(app, applyRateLimit);
   registerPublicEmailRoutes(app, applyRateLimit);
   registerPublicLoyaltyRoutes(app, applyRateLimit);
   registerPublicReviewRoutes(app, applyRateLimit);
@@ -344,6 +346,7 @@ async function startServer() {
   // Protect all remaining /api/* routes with local session or Firebase Auth verification and rate limits
   app.use('/api', requireAuth, enforceProductAccess);
   registerProtectedAuthRoutes(app);
+  registerOwnerLegalRoutes(app);
   app.use('/api', applyRateLimit('general', 240));
   const aiRouteLimiter = applyRateLimit('ai', 45);
   app.use(

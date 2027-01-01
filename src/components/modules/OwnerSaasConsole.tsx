@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Building2,
   CreditCard,
+  Scale,
   Activity,
   RefreshCw,
   Plus,
@@ -13,11 +14,12 @@ import {
   Check,
   X,
 } from 'lucide-react';
+import { LegalPagesPanel } from './LegalPagesPanel.tsx';
 import { LaunchCheck } from './LaunchCheck.tsx';
 import type { ModuleProps } from './shared.tsx';
 import { computePlanMarginGuidance } from '../../utils/marketingGrowthKit.ts';
 
-type ConsoleTab = 'tenants' | 'plans' | 'system';
+type ConsoleTab = 'tenants' | 'plans' | 'legal' | 'system';
 
 const fmtMoney = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(
@@ -233,6 +235,7 @@ export function OwnerSaasConsole({
           [
             { id: 'tenants', label: 'Tenants & Margins', icon: Building2 },
             { id: 'plans', label: 'Pricing Plans', icon: CreditCard },
+            { id: 'legal', label: 'Legal pages', icon: Scale },
             { id: 'system', label: 'System & AI Health', icon: Activity },
           ] as const
         ).map((t) => {
@@ -255,6 +258,8 @@ export function OwnerSaasConsole({
           );
         })}
       </div>
+
+      {tab === 'legal' && <LegalPagesPanel apiCall={apiCall} notify={notify} />}
 
       {/* TAB 1: Tenants & Margins */}
       {tab === 'tenants' && (
