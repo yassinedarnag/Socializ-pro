@@ -571,7 +571,7 @@ export function OwnerSaasConsole({
                 )}
 
                 <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 text-xs flex justify-between">
-                  <span className="text-slate-500">Worst-case margin</span>
+                  <span className="text-slate-500" title="An estimate: the plan price minus $0.008 for every AI credit of the plan. Your real AI costs are on the customer list.">Estimate: margin if every AI credit is used</span>
                   <span className={`font-mono tabular-nums font-semibold ${guidance.healthy ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-500'}`}>
                     {fmtMoney(guidance.worstCaseMarginUsd)} ({guidance.worstCaseMarginPct}%)
                   </span>

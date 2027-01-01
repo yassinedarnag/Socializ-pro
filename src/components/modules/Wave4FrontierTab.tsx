@@ -47,6 +47,7 @@ export function Wave4FrontierTab({
     sqlSignals: Record<string, number>;
     webSources: Array<{ url: string; title?: string }>;
     coveragePct: number;
+    notes?: string[];
     modelUsed: string;
   } | null>(null);
 
@@ -180,6 +181,7 @@ export function Wave4FrontierTab({
           </div>
           {researchOut && (
             <div className="flex gap-2">
+              {(researchOut.notes ?? []).map((n) => <p key={n} className="text-[11px] text-amber-600 dark:text-amber-300">{n}</p>)}
               <button
                 type="button"
                 onClick={async () => {
@@ -402,7 +404,7 @@ export function Wave4FrontierTab({
         <Panel className="p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <ServerCog className="h-4 w-4 text-emerald-400" /> 2027 Sovereign Open-Source Stack Generator
+              <ServerCog className="h-4 w-4 text-emerald-400" /> Docker file for your own AI server
             </h3>
             <div className="flex gap-1.5">
               <button
@@ -457,7 +459,7 @@ export function Wave4FrontierTab({
         {/* 4. UI-TARS / Browser-Use Workflow Planner */}
         <Panel className="p-4 space-y-3">
           <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-            <MousePointerClick className="h-4 w-4 text-amber-400" /> UI-TARS / Browser-Use SOP Planner
+            <MousePointerClick className="h-4 w-4 text-amber-400" /> Plan the steps of a browser task
           </h3>
           <p className="text-[11px] text-slate-400">
             Converts plain-English web operations into auditable, SSRF-guarded step plans &amp; exportable Playwright TypeScript specs.

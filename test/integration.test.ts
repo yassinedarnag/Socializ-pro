@@ -168,6 +168,7 @@ async function startServer(extra: Record<string, string> = {}) {
     env: {
       ...process.env,
       NODE_ENV: 'production',
+      SEED_EXAMPLE_DATA: 'true', // the test for removing the examples needs them
       PORT: String(PORT),
       IMAGE_GEN_BASE_URL: 'https://ai.example.com/v1',
       VIDEO_GEN_BASE_URL: 'https://ai.example.com/v1',
@@ -2739,6 +2740,9 @@ test('made pictures and videos are kept, and a big campaign budget always waits 
   assert.deepEqual([...Buffer.from(await (await file(clip.body.id)).arrayBuffer())], [0, 255, 128, 7], 'the linked file is copied, byte for byte');
   const listed = (await boot()).mediaAssets;
   assert.deepEqual([listed.find((m: any) => m.id === clip.body.id).mediaType, listed.find((m: any) => m.id === clip.body.id).fileBytes], ['video', 4]);
+  const catalogue = (await api('GET', `/api/models/catalog?workspaceId=${ws}`)).body.models;
+  assert.deepEqual(catalogue.filter((m: any) => m.configured), [], 'the stand-in offers none of these models, so none is called ready');
+  assert.equal((await api('POST', '/api/members', { email: 'x@example.com' })).status, 404, 'no invitation that leads nowhere');
   const music = await api('POST', '/api/media/generate-music', { prompt: 'Calm' });
   assert.equal(music.status, 502);
   const edit = await api('POST', '/api/media/edit-image', { imageBase64: ONE_PIXEL, operation: 'upscale' });
@@ -2746,7 +2750,14 @@ test('made pictures and videos are kept, and a big campaign budget always waits 
   await api('DELETE', `/api/media-assets/${picture.body.id}?workspaceId=${ws}`);
   assert.equal((await file(picture.body.id)).status, 404);
 
+  // A change in one window is reported to the other windows, and to nobody in another workspace.
+  const windowOpen = new AbortController();
+  const stream = (await fetch(`${BASE}/api/events/stream?workspaceId=${ws}`, { headers: { Authorization: `Bearer ${token}` }, signal: windowOpen.signal })).body!.getReader();
+  const next = async () => new TextDecoder().decode((await stream.read()).value);
+  assert.match(await next(), /connected/);
   const made = (await api('POST', '/api/campaigns', { name: 'Spring', budgetUsd: 200 })).body;
+  assert.match(await next(), /workspace_changed/);
+  windowOpen.abort();
   assert.equal(made.status, 'approved');
   const change = (body: object) => api('PATCH', `/api/resources/campaigns/${made.id}`, body);
   const open = async () => (await pool.query(`SELECT id, amount_usd FROM approvals WHERE entity_id = $1 AND status = 'pending'`, [made.id])).rows;

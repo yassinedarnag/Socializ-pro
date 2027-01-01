@@ -79,7 +79,6 @@ export function Wave5AutonomousTab({
   const [swarmObjective, setSwarmObjective] = useState('');
   const [swarmBusy, setSwarmBusy] = useState(false);
   const [swarmOut, setSwarmOut] = useState<SwarmRunResult | null>(null);
-  const [a2aCard, setA2aCard] = useState<Record<string, unknown> | null>(null);
 
   // 3. Persistent Agent Episodic Memory (Mem0 / Letta)
   const [memories, setMemories] = useState<MemoryItem[]>([]);
@@ -259,21 +258,6 @@ export function Wave5AutonomousTab({
               Three AI employees answer the same goal at the same time, each from their own role. The lead compares the answers and writes one plan. Each is one AI call; they do not carry out the plan.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                const card = await apiCall(`/api/a2a/agent-card?workspaceId=${data.activeWorkspaceId}`);
-                setA2aCard(card);
-                notify('Loaded Open A2A Agent Card manifest.', 'info');
-              } catch (err) {
-                notify(err instanceof Error ? err.message : 'Failed loading A2A card', 'error');
-              }
-            }}
-            className={btnSecondaryCls}
-          >
-            Inspect A2A Agent Card
-          </button>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -294,25 +278,19 @@ export function Wave5AutonomousTab({
                   body: JSON.stringify({ workspaceId: data.activeWorkspaceId, objective: swarmObjective, maxSpecialists: 3 }),
                 });
                 setSwarmOut(res);
-                notify(`Swarm completed across ${res.specialistSteps?.length ?? 0} specialists (${res.totalLatencyMs}ms).`, 'success');
+                notify(`Done: ${res.specialistSteps?.length ?? 0} employees answered.`, 'success');
                 await loadTelemetryAndMemories();
               } catch (err) {
-                notify(err instanceof Error ? err.message : 'Swarm failed', 'error');
+                notify(err instanceof Error ? err.message : 'The team could not finish', 'error');
               } finally {
                 setSwarmBusy(false);
               }
             }}
             className={btnPrimaryCls}
           >
-            <Sparkles className="h-3.5 w-3.5" /> {swarmBusy ? 'Orchestrating…' : 'Launch Swarm'}
+            <Sparkles className="h-3.5 w-3.5" /> {swarmBusy ? 'The team is working…' : 'Start'}
           </button>
         </div>
-
-        {a2aCard && (
-          <pre className="rounded-xl bg-[#070b15] border border-sky-500/30 p-3 text-[10px] font-mono text-sky-200 overflow-x-auto max-h-40">
-            {JSON.stringify(a2aCard, null, 2)}
-          </pre>
-        )}
 
         {swarmOut && (
           <div className="space-y-3 pt-1">

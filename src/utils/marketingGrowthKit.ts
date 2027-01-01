@@ -137,8 +137,8 @@ export function scoreConversionCopy(caption: string, platform = 'Instagram'): Co
 }
 
 /**
- * Deterministic 1-to-5 omnichannel repurposing builder used as instant fallback
- * and structure validator alongside live AI completions.
+ * The same message shaped for five networks, without an AI. Only the customer's own words are used:
+ * these texts are published under their name, so nothing is claimed for them.
  */
 export function repurposeToOmnichannel(input: {
   sourceContent: string;
@@ -147,48 +147,19 @@ export function repurposeToOmnichannel(input: {
   primaryOffer?: string;
   brandVoice?: string;
 }): RepurposedDraft[] {
-  const brand = (input.businessName || 'Your Brand').trim();
-  const audience = (input.targetAudience || 'growth-focused customers').trim();
-  const offer = (input.primaryOffer || 'DM us to get started today').trim();
-  const core = input.sourceContent.trim().replace(/\s+/g, ' ').slice(0, 240);
-  const tagBase = slugify(brand, 'brand').replace(/-/g, '');
+  const brand = (input.businessName || '').trim();
+  const offer = (input.primaryOffer || '').trim() || 'Send us a message';
+  const core = input.sourceContent.trim().replace(/[ \t]+/g, ' ').slice(0, 600);
+  const short = core.length > 180 ? `${core.slice(0, 180).replace(/\s+\S*$/, '')}…` : core;
+  const tag = brand ? `#${slugify(brand, 'brand').replace(/-/g, '')}` : '';
+  const from = brand ? `\n\n${brand}` : '';
 
   const raw: Array<{ platform: SocialChannel; format: string; caption: string; hashtags: string; cta: string }> = [
-    {
-      platform: 'Instagram',
-      format: 'Carousel Post',
-      caption: `Stop guessing what works for ${audience}.\n\nHere is the exact takeaway from ${brand}:\n${core}\n\nSave this post and ${offer.toLowerCase()}.`,
-      hashtags: `#${tagBase} #MarketingTips #SocialGrowth #SmallBusiness #ContentStrategy`,
-      cta: offer,
-    },
-    {
-      platform: 'LinkedIn',
-      format: 'Founder Insight',
-      caption: `Why do most ${audience} miss this simple lever?\n\n${core}\n\nAt ${brand}, we focus on practical execution that turns attention into measurable revenue:\n• Lead with the real customer problem\n• Keep the offer crystal clear\n• Measure results every week\n\nWant to see how this applies to your team? Reply "PLAYBOOK" or ${offer.toLowerCase()}.`,
-      hashtags: `#${tagBase} #GrowthStrategy #B2BMarketing #CustomerAcquisition`,
-      cta: 'Reply PLAYBOOK',
-    },
-    {
-      platform: 'TikTok',
-      format: '30s Video Script',
-      caption: `[HOOK 0-3s] "If you are part of ${audience}, stop scrolling — this saves hours every week."\n\n[BODY 3-20s] ${core}\n\n[CTA 20-30s] "Want the shortcut from ${brand}? Comment START or check the link in bio: ${offer}."`,
-      hashtags: `#${tagBase} #TikTokTips #GrowOnTikTok #BusinessOwner`,
-      cta: 'Comment START',
-    },
-    {
-      platform: 'X',
-      format: 'Concise Post',
-      caption: `Quick win for ${audience}:\n\n${core.slice(0, 120)}\n\nNext step: ${offer}.`,
-      hashtags: `#${tagBase} #Growth #Marketing`,
-      cta: offer,
-    },
-    {
-      platform: 'Facebook',
-      format: 'Offer Post',
-      caption: `3 reasons ${audience} choose ${brand}:\n\n1. ${core.slice(0, 110)}\n2. Built to deliver fast, measurable results\n3. Simple next step with zero guesswork\n\nReady to try it? Message us today or click to claim: ${offer}.`,
-      hashtags: `#${tagBase} #LocalBusiness #CustomerResults`,
-      cta: 'Message us today',
-    },
+    { platform: 'Instagram', format: 'Carousel Post', caption: `${core}\n\n${offer}.\n\nSave this post for later.`, hashtags: tag, cta: offer },
+    { platform: 'LinkedIn', format: 'Post', caption: `${core}\n\nWhat is your view? Write it in the comments.\n\n${offer}.${from}`, hashtags: tag, cta: offer },
+    { platform: 'TikTok', format: 'Short Video Script', caption: `[START] Say the main point in one sentence.\n\n[MIDDLE] ${short}\n\n[END] ${offer}. Write us a comment.`, hashtags: tag, cta: 'Write us a comment' },
+    { platform: 'X', format: 'Concise Post', caption: `${short}\n\n${offer}.`, hashtags: tag, cta: offer },
+    { platform: 'Facebook', format: 'Post', caption: `${core}\n\nDo you have a question? Send us a message.\n\n${offer}.${from}`, hashtags: tag, cta: 'Send us a message' },
   ];
 
   return raw.map((item) => ({
@@ -197,43 +168,41 @@ export function repurposeToOmnichannel(input: {
   }));
 }
 
-/**
- * Generates 3 structured A/B ad angles (PAS, Social Proof, Direct Offer).
- */
+/** Three ads without an AI, each with another angle. They state the offer and nothing that was not checked. */
 export function buildDefaultAdVariations(input: {
   offer: string;
   audience: string;
   goal: string;
   businessName?: string;
 }): AdVariation[] {
-  const brand = (input.businessName || 'Our team').trim();
+  const brand = (input.businessName || 'our team').trim();
   const offer = input.offer.trim();
-  const audience = input.audience.trim() || 'your ideal customers';
+  const audience = input.audience.trim();
   const goal = input.goal.trim() || 'Leads';
-  const ctaLabel =
-    goal === 'Sales' ? 'Shop Now' : goal === 'Bookings' ? 'Book Free Call' : goal === 'Traffic' ? 'Learn More' : 'Claim Offer';
+  const ctaLabel = goal === 'Sales' ? 'Shop Now' : goal === 'Bookings' ? 'Book Now' : goal === 'Traffic' ? 'Learn More' : 'Contact Us';
+  const forWhom = audience ? ` for ${audience}` : '';
 
   const candidates = [
     {
-      angle: 'Problem-Agitate-Solve',
-      headline: `Stop losing time on what does not convert`,
-      primaryText: `Still struggling to get consistent results for ${audience}?\n\n${brand} built a simpler path: ${offer}.\n\nClick "${ctaLabel}" today to start in under 5 minutes.`,
+      angle: 'The offer',
+      headline: offer.slice(0, 56),
+      primaryText: `${offer}${forWhom}, from ${brand}.\n\nClick "${ctaLabel}" to start.`,
       ctaLabel,
-      visualBrief: 'Split-screen visual: stressed manual workflow vs. calm, clean outcome with bold 4-word headline.',
+      visualBrief: 'A clear picture of the product or service with the offer as a short headline.',
     },
     {
-      angle: 'Outcome & Proof',
-      headline: `A faster way for ${audience} to win`,
-      primaryText: `Why are ${audience} switching to ${brand}?\n\nClear execution, faster momentum, and measurable ROI with ${offer}.\n\nTap "${ctaLabel}" to see the exact plan.`,
+      angle: 'The question',
+      headline: `Looking for ${offer.slice(0, 44)}?`,
+      primaryText: `What matters most to you?\n\nTell ${brand} what you need, and ask anything about ${offer}.\n\nClick "${ctaLabel}".`,
       ctaLabel,
-      visualBrief: 'Bright product/result card with 3 short bullet callouts and crisp brand color frame.',
+      visualBrief: 'A person from your team in a real work situation, looking at the camera.',
     },
     {
-      angle: 'Direct Offer & Action',
-      headline: `${offer.slice(0, 56)}`,
-      primaryText: `Ready to turn attention into real ${goal.toLowerCase()}?\n\n${brand} is offering ${offer} for ${audience} this week.\n\nClick "${ctaLabel}" now to lock it in.`,
+      angle: 'How it works',
+      headline: 'How does it work?',
+      primaryText: `See what you get with ${offer} and how to start with ${brand}.\n\nClick "${ctaLabel}".`,
       ctaLabel,
-      visualBrief: 'High-contrast offer graphic with clear benefit line, single CTA pill, and minimal text.',
+      visualBrief: 'Three simple pictures that show the steps from first contact to the result.',
     },
   ];
 

@@ -39,6 +39,7 @@ import {
 import { LABS_ENABLED } from '../../config/features.ts';
 import { getActiveBearerToken } from '../../lib/firebase.ts';
 import { Panel, StatusBadge, btnPrimaryCls, btnSecondaryCls, inputCls, type ModuleProps, NotSetUp, StoredFile } from './shared.tsx';
+import { INVITABLE_ROLES, ROLE_SUMMARY } from '../../config/customerRoles.ts';
 import { copyText } from '../../utils/copyText.ts';
 import { Wave3LabsTab } from './Wave3LabsTab.tsx';
 import { Wave4FrontierTab } from './Wave4FrontierTab.tsx';
@@ -130,6 +131,7 @@ export function EnterpriseLabsPanel({
     openSource: boolean; recommendedRuntime: string; envVarHint: string; contextOrSpecs: string; notes: string; configured: boolean;
   }>>([]);
   const [catalogFilter, setCatalogFilter] = useState('all');
+  const [envFlags, setEnvFlags] = useState<Record<string, boolean>>({});
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [routeTier, setRouteTier] = useState<'fast' | 'balanced' | 'deep' | 'local' | 'vision' | 'tools'>('balanced');
   const [routeChain, setRouteChain] = useState<Array<{ order: number; role: string; name: string; providerType: string; chatModel: string; status: string }>>([]);
@@ -142,7 +144,8 @@ export function EnterpriseLabsPanel({
   // 6. Guardrails, RBAC & Fine-Tuning
   const [scanText, setScanText] = useState('');
   const [scanOut, setScanOut] = useState<{ pii: { sanitizedText: string; redactedCount: number }; injection: { level: string; riskScore: number; findings: string[] } } | null>(null);
-  const [memberForm, setMemberForm] = useState({ email: '', displayName: '', role: 'manager', mfaRequired: false });
+  const [memberForm, setMemberForm] = useState<{ email: string; role: (typeof INVITABLE_ROLES)[number] }>({ email: '', role: 'manager' });
+  const [inviteLink, setInviteLink] = useState<{ email: string; url: string } | null>(null);
   const [trainForm, setTrainForm] = useState({ name: 'Multiverse Specialist v1', baseModel: 'llama3.2', method: 'qlora', epochs: 3, loraRank: 16 });
   const [selectedConfig, setSelectedConfig] = useState<string | null>(null);
   const [benchmarkBusyId, setBenchmarkBusyId] = useState<string | null>(null);
@@ -154,7 +157,9 @@ export function EnterpriseLabsPanel({
     setCatalogLoading(true);
     apiCall(`/api/models/catalog?workspaceId=${data.activeWorkspaceId}`)
       .then((res) => {
-        if (active) setCatalogModels(res.models ?? []);
+        if (!active) return;
+        setCatalogModels(res.models ?? []);
+        setEnvFlags(res.envFlags ?? {});
       })
       .catch(() => {})
       .finally(() => {
@@ -444,10 +449,10 @@ export function EnterpriseLabsPanel({
     { id: 'rag', label: 'Stream RAG & Files', icon: Sparkles },
     { id: 'multimodal', label: 'OCR, Voice & Media', icon: Mic },
     { id: 'extract', label: 'Extract, Graph & Meet', icon: Share2 },
-    { id: 'frontier', label: '2027 Frontier Lab', icon: Cpu },
-    { id: 'autonomous2028', label: '2028 Swarm & SQL', icon: Layers },
+    { id: 'frontier', label: 'Research & Studio', icon: Cpu },
+    { id: 'autonomous2028', label: 'Team of agents & SQL', icon: Layers },
     { id: 'catalog', label: 'Open-Source Hub', icon: Layers },
-    { id: 'arena', label: 'Arena & Forecast', icon: Scale },
+    { id: 'arena', label: 'Compare & Forecast', icon: Scale },
     { id: 'scoring', label: 'Decision Scoring', icon: Gauge },
     { id: 'jobs', label: 'Jobs & Webhooks', icon: Clock },
     { id: 'governance', label: LABS_ENABLED ? 'Guardrails, RBAC & LoRA' : 'Guardrails & RBAC', icon: ShieldCheck },
@@ -484,8 +489,8 @@ export function EnterpriseLabsPanel({
           })}
         </div>
         <div className="flex items-center gap-2 text-[11px] font-mono">
-          <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-            pgvector {data.pgVectorEnabled ? 'LIVE' : 'OFF'}
+          <span className={`px-2 py-0.5 rounded border ${data.pgVectorEnabled ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' : 'bg-slate-500/15 text-slate-500 border-slate-500/30'}`}>
+            Meaning search (pgvector) {data.pgVectorEnabled ? 'on' : 'off'}
           </span>
           <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30">
             MCP {mcpList.filter((m) => m.enabled).length}
@@ -1259,7 +1264,7 @@ export function EnterpriseLabsPanel({
               <p className="text-slate-400">A catalogue, not a list of working models. A model works only after you connect a server or key that offers it, and a test call answered.</p>
               <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px]">
                 {['OLLAMA_BASE_URL', 'OPENAI_COMPAT_API_KEY', 'WHISPER_BASE_URL', 'TTS_BASE_URL', 'IMAGE_GEN_BASE_URL', 'IMAGE_EDIT_BASE_URL', 'VIDEO_GEN_BASE_URL', 'MUSIC_GEN_BASE_URL', 'THREE_D_GEN_BASE_URL', 'GEMINI_API_KEY'].map((k) => {
-                  const active = catalogModels.some((m) => m.envVarHint === k && m.configured);
+                  const active = Boolean(envFlags[k]);
                   return (
                     <div key={k} className={`rounded-lg border px-2 py-1.5 truncate ${active ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-[#070b15] border-slate-800 text-slate-400'}`}>
                       {active ? '● ' : '○ '}{k}
@@ -1272,9 +1277,9 @@ export function EnterpriseLabsPanel({
 
           <Panel className="p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-display text-sm font-bold text-white">Open-Source &amp; Standard Model Registry ({catalogModels.length})</h3>
+              <h3 className="font-display text-sm font-bold text-white">Model catalogue ({catalogModels.length})</h3>
               <div className="flex flex-wrap gap-1">
-                {['all', 'chat', 'reasoning', 'coding', 'vision', 'vision_edit', 'embedding', 'rerank', 'stt', 'tts', 'audio_fx', 'image', 'video', 'music', '3d', 'computer_use', 'decision', 'safety', 'document', 'extraction', 'graph', 'translation', 'diarization', 'forecast', 'tabular', 'edge_webgpu', 'omni_realtime', 'deep_research', 'swarm_a2a', 'memory', 'nl2sql', 'world_sim'].map((mod) => (
+                {['all', ...new Set(catalogModels.map((m) => m.modality))].map((mod) => (
                   <button
                     key={mod}
                     type="button"
@@ -1302,7 +1307,7 @@ export function EnterpriseLabsPanel({
                           <div className="font-mono text-[10px] text-slate-400">{m.id}</div>
                         </div>
                         <span className={`shrink-0 px-1.5 py-0.5 rounded text-[9px] font-mono uppercase ${m.configured ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'}`}>
-                          {m.configured ? 'Ready' : 'Env Needed'}
+                          {m.configured ? 'Ready' : 'Not connected'}
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-1 text-[9px] font-mono">
@@ -1689,7 +1694,7 @@ export function EnterpriseLabsPanel({
       {tab === 'jobs' && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           <Panel className="p-4 space-y-3">
-            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Clock className="h-4 w-4 text-orange-400" /> Durable Background Job Queue</h3>
+            <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Clock className="h-4 w-4 text-orange-400" /> Jobs that run on a schedule</h3>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1702,10 +1707,10 @@ export function EnterpriseLabsPanel({
               <input value={jobForm.name} onChange={(e) => setJobForm({ ...jobForm, name: e.target.value })} className={inputCls} placeholder="Job name" />
               <select value={jobForm.jobType} onChange={(e) => setJobForm({ ...jobForm, jobType: e.target.value })} className={inputCls}>
                 <option value="overdue_invoice_scan">Overdue Invoice Scan</option>
-                <option value="knowledge_sync_sops">Sync SOPs to pgvector</option>
+                <option value="knowledge_sync_sops">Update the search index from your SOPs</option>
                 <option value="workflow_rule_sweep">Workflow Rule Sweep</option>
                 <option value="executive_briefing">Executive Briefing</option>
-                <option value="rag_eval_health">RAG Index Health</option>
+                <option value="rag_eval_health">Check the search index</option>
                 <option value="webhook_dispatch">Webhook Dispatch</option>
               </select>
               <button type="submit" className={btnPrimaryCls}>+ Schedule ({jobForm.intervalMinutes}m)</button>
@@ -1861,31 +1866,38 @@ export function EnterpriseLabsPanel({
             </Panel>
 
             <Panel className="p-4 space-y-3">
-              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Users className="h-4 w-4 text-sky-400" /> Team RBAC &amp; Enterprise IAM</h3>
+              <h3 className="font-display text-sm font-bold text-white flex items-center gap-2"><Users className="h-4 w-4 text-sky-400" /> Team</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">People you invite can use the marketing side of this workspace with the role you choose. These company tools stay yours alone.</p>
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  await apiCall('/api/members', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, ...memberForm }) });
-                  setMemberForm({ email: '', displayName: '', role: 'manager', mfaRequired: false });
-                  notify('Member added to the list. No email was sent: tell them yourself.', 'success');
+                  const res = await apiCall('/api/customer/team', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, ...memberForm }) });
+                  setInviteLink({ email: memberForm.email, url: `${window.location.origin}/#invite=${res.inviteToken}` });
+                  setMemberForm({ email: '', role: 'manager' });
                   await onRefresh();
                 }}
                 className="grid grid-cols-1 sm:grid-cols-3 gap-2"
               >
-                <input required type="email" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} className={inputCls} placeholder="teammate@company.com" />
-                <select value={memberForm.role} onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value })} className={inputCls}>
-                  {['admin', 'cfo', 'manager', 'editor', 'viewer'].map((r) => <option key={r} value={r}>{r.toUpperCase()}</option>)}
+                <input required type="email" aria-label="Email of the person" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} className={inputCls} placeholder="teammate@company.com" />
+                <select aria-label="Role" value={memberForm.role} onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as typeof memberForm.role })} className={inputCls}>
+                  {INVITABLE_ROLES.map((r) => <option key={r} value={r}>{r}: {ROLE_SUMMARY[r]}</option>)}
                 </select>
-                <button type="submit" className={btnPrimaryCls}>+ Invite</button>
+                <button type="submit" className={btnPrimaryCls}>Make an invitation</button>
               </form>
+              {inviteLink && (
+                <div className="rounded-lg border border-orange-500/50 p-2.5 space-y-2 text-xs">
+                  <p>Send this link to {inviteLink.email}. It works for 7 days and only for them. No email was sent.</p>
+                  <input readOnly aria-label="Invitation link" value={inviteLink.url} onFocus={(e) => e.target.select()} className={`${inputCls} font-mono`} />
+                </div>
+              )}
               <div className="space-y-1.5">
                 {members.map((m) => (
                   <div key={m.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#070b15] border border-slate-800 px-3 py-2 text-xs">
-                    <div><div className="text-white font-semibold">{m.email}</div><div className="text-[10px] text-slate-500 uppercase">{m.role} · {m.status}{m.mfaRequired ? ' · MFA' : ''}</div></div>
+                    <div><div className="text-white font-semibold">{m.email}</div><div className="text-[10px] text-slate-500 uppercase">{m.role} · {m.status}</div></div>
                     <button aria-label="Delete" type="button" onClick={async () => { await apiCall(`/api/members/${m.id}?workspaceId=${data.activeWorkspaceId}`, { method: 'DELETE' }); await onRefresh(); }} className="text-rose-400 hover:underline text-[10px] cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 ))}
-                {members.length === 0 && <div className="text-[11px] text-slate-500">Only workspace owner currently has access. Invite team members above.</div>}
+                {members.length === 0 && <div className="text-[11px] text-slate-500">Only you have access now.</div>}
               </div>
             </Panel>
           </div>

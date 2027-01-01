@@ -112,7 +112,9 @@ describe('utils/saasGrowthEngine', () => {
     assert.equal(plan[0].platform, 'Instagram');
     assert.equal(plan[1].platform, 'TikTok');
     assert.ok(plan[0].caption.includes('Nova Fitness'));
-    assert.ok(plan[0].hashtags.length === 3);
+    assert.deepEqual(plan[0].hashtags, ['#healthwellness', '#novafitness']);
+    const text = plan.map((x) => x.caption).join(' ');
+    assert.ok(!/best-perform|predictable|how we turned|costly|\bproof\b|guarantee/i.test(text), 'no claims that nobody checked');
   });
 
   it('blocks unsafe private/loopback URLs and allows clean public websites', () => {

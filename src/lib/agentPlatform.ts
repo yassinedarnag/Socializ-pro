@@ -34,8 +34,6 @@ import {
   trainingJobs,
   webhookDeliveries,
   webhookEndpoints,
-  workflowRuns,
-  workflows,
   workspaceGuardrails,
   workspaces,
 } from '../db/schema.ts';
@@ -59,7 +57,6 @@ import {
   buildKnowledgeGraphMetrics,
 } from '../utils/aiModelsCatalog.ts';
 import {
-  buildA2aAgentCard,
   buildWorkspaceScopedCteSql,
   computeLlmObservabilityMetrics,
   rankGraphRagFusion,
@@ -2560,6 +2557,8 @@ export async function runDeepResearchAgent(params: {
   // Step 3: Optional Web Search Grounding (respects workspaceGuardrails.allowExternalWebSearch)
   let webSources: Array<{ url: string; title?: string }> = [];
   let webNotes = '';
+  const notes: string[] = [];
+  if (params.includeWeb && !guardrails?.allowExternalWebSearch) notes.push('The web was not searched: it is switched off in the safety rules.');
   if (params.includeWeb && guardrails?.allowExternalWebSearch) {
     try {
       const webRun = await runAgentWithTools({
@@ -2569,8 +2568,9 @@ export async function runDeepResearchAgent(params: {
       });
       webSources = webRun.webSources ?? [];
       webNotes = webRun.answer.slice(0, 1200);
-    } catch {
-      // web search optional fallback
+    } catch (err) {
+      webNotes = '';
+      notes.push(`The web search did not work: ${err instanceof Error ? err.message : 'no answer'}`);
     }
   }
 
@@ -2608,17 +2608,17 @@ export async function runDeepResearchAgent(params: {
       workspaceId: params.workspaceId,
       tier: 'deep',
       systemInstruction:
-        'You are MULTIVERSE Deep Research Agent (2027). Write an executive, high-signal Markdown research report with sections: ## Executive Summary, ## Quantitative Workspace Evidence, ## Strategic Findings & Citations, ## Risks & Guardrails, and ## 3-Step Recommended Action Plan. Ground every claim strictly in the provided KB chunks, PostgreSQL signals, and web notes. Never invent figures or URLs.',
+        'You are a careful research assistant. Write an executive, high-signal Markdown research report with sections: ## Executive Summary, ## Quantitative Workspace Evidence, ## Strategic Findings & Citations, ## Risks & Guardrails, and ## 3-Step Recommended Action Plan. Ground every claim strictly in the provided KB chunks, PostgreSQL signals, and web notes. Never invent figures or URLs.',
       userPrompt: `Research Topic: ${safeTopic}\n\n${contextText}`,
     });
     markdownReport = synth.text.trim();
     modelUsed = `${synth.providerName}:${synth.model}`;
   } catch {
-    // deterministic dossier stands
+    notes.push('No AI answered, so this is only the list of facts that were found.');
   }
 
-  const evidencePoints = citations.length + (fin.revenue > 0 || clientRows.length > 0 ? 2 : 0) + webSources.length;
-  const coveragePct = Math.min(100, Math.round((evidencePoints / 6) * 100));
+  // How many of the sub-questions found at least one passage in the documents.
+  const coveragePct = ragRuns.length > 0 ? Math.round((ragRuns.filter((r) => r.ranked.length > 0).length / ragRuns.length) * 100) : 0;
 
   return {
     title: `Research: ${safeTopic.slice(0, 90)}`,
@@ -2628,6 +2628,7 @@ export async function runDeepResearchAgent(params: {
     sqlSignals,
     webSources,
     coveragePct,
+    notes,
     modelUsed,
   };
 }
@@ -3390,27 +3391,6 @@ export async function getWorkspaceObservabilityMetrics(workspaceId: string) {
     memoriesCount: memRows.length,
     swarmRunsCount: swmRows.length,
     totalMonthlyCapUsd,
-  });
-}
-
-// 41. Open A2A Protocol Agent Card Descriptor
-export async function getWorkspaceA2aCard(workspaceId: string, baseUrl: string) {
-  const [[ws], agents] = await Promise.all([
-    db.select().from(workspaces).where(eq(workspaces.id, workspaceId)),
-    db.select().from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId)),
-  ]);
-  return buildA2aAgentCard({
-    workspaceName: ws?.name || 'MULTIVERSE ADVANCE',
-    workspaceId,
-    baseUrl,
-    agents: agents.map((a) => ({
-      id: a.id,
-      name: a.name,
-      shortTitle: a.shortTitle,
-      role: a.role,
-      toolPermissions: a.toolPermissions ?? [],
-      knowledgeScopes: a.knowledgeScopes ?? [],
-    })),
   });
 }
 

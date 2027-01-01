@@ -17,36 +17,15 @@ import {
 
 test('MULTIVERSE_MODEL_CATALOG includes open-source models across all key modalities', () => {
   const openModels = MULTIVERSE_MODEL_CATALOG.filter((m) => m.openSource);
-  assert.ok(openModels.length >= 52);
-  for (const mod of [
-    'chat',
-    'reasoning',
-    'coding',
-    'vision',
-    'embedding',
-    'rerank',
-    'stt',
-    'tts',
-    'image',
-    'video',
-    'music',
-    'safety',
-    'document',
-    'extraction',
-    'diarization',
-    'forecast',
-    '3d',
-    'audio_fx',
-    'vision_edit',
-    'computer_use',
-    'graph',
-    'translation',
-    'tabular',
-    'edge_webgpu',
-    'omni_realtime',
-    'deep_research',
-  ]) {
-    assert.ok(openModels.some((m) => m.modality === mod), `Expected open-source model for ${mod}`);
+  assert.ok(openModels.length >= 30);
+  const ids = MULTIVERSE_MODEL_CATALOG.map((m) => m.id);
+  assert.equal(new Set(ids).size, ids.length, 'no model is listed twice');
+  // Only kinds of models that this app has a real way to call.
+  for (const mod of ['chat', 'reasoning', 'coding', 'vision', 'embedding', 'rerank', 'stt', 'tts', 'image', 'video', 'music', 'safety', 'vision_edit', 'translation', 'nl2sql']) {
+    assert.ok(MULTIVERSE_MODEL_CATALOG.some((m) => m.modality === mod), mod);
+  }
+  for (const gone of ['diarization', 'forecast', 'tabular', 'edge_webgpu', 'deep_research', 'swarm_a2a', 'memory', 'world_sim']) {
+    assert.ok(!MULTIVERSE_MODEL_CATALOG.some((m) => m.modality === gone), gone);
   }
 });
 

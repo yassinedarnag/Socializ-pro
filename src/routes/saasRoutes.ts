@@ -12,7 +12,6 @@ import {
   posts,
   saasPlans,
   socialConnections,
-  workspaceMembers,
   workspaceSubscriptions,
   workspaces,
 } from '../db/schema.ts';
@@ -829,8 +828,8 @@ export function registerSaasRoutes(
             workspaceId,
             tier: 'fast',
             jsonMode: true,
-            systemInstruction: `You are a direct-response social media strategist for ${brand.businessName}. Audience: ${brand.targetAudience || 'buyers'}. Voice: ${brand.brandVoice}. Offer: ${brand.primaryOffer || 'DM us'}. Return strictly JSON {"drafts":[{"platform":"Instagram","format":"Carousel","caption":"...","hashtags":"#a #b","cta":"..."}]} with 5 distinct platform-native posts covering Instagram, LinkedIn, TikTok, X, and Facebook.`,
-            userPrompt: `Repurpose this core idea into 5 distinct, high-converting platform-native posts:\n\n${sourceContent}`,
+            systemInstruction: `You are a direct-response social media strategist for ${brand.businessName}. Audience: ${brand.targetAudience || 'buyers'}. Voice: ${brand.brandVoice}. Offer: ${brand.primaryOffer || 'not given'}. Return strictly JSON {"drafts":[{"platform":"Instagram","format":"Carousel","caption":"...","hashtags":"#a #b","cta":"..."}]} with 5 distinct platform-native posts covering Instagram, LinkedIn, TikTok, X, and Facebook. Use only the facts you are given: never invent prices, numbers, results, customers or reviews.`,
+            userPrompt: `Repurpose this core idea into 5 distinct platform-native posts:\n\n${sourceContent}`,
           });
           const raw = result.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
           const decoded = JSON.parse(raw);
@@ -1213,7 +1212,7 @@ export function registerSaasRoutes(
             workspaceId,
             tier: 'fast',
             jsonMode: true,
-            systemInstruction: `Write a concise, warm, high-converting ${channel} follow-up message for ${overview.brandKit.businessName || 'our brand'}. Brand voice: ${overview.brandKit.brandVoice}. Primary offer: ${overview.brandKit.primaryOffer || 'our core offer'}. Do NOT invent discounts, testimonials, prices, or promises not given. Return strict JSON {"subject":"...","message":"..."} (subject can be empty string for dm/whatsapp).`,
+            systemInstruction: `Write a concise, warm ${channel} follow-up message for ${overview.brandKit.businessName || 'our brand'}. Brand voice: ${overview.brandKit.brandVoice}. Primary offer: ${overview.brandKit.primaryOffer || 'our core offer'}. Do NOT invent discounts, testimonials, prices, or promises not given. Return strict JSON {"subject":"...","message":"..."} (subject can be empty string for dm/whatsapp).`,
             userPrompt: `Lead: ${lead.name}\nSource: ${lead.leadSource}\nStage: ${lead.pipelineStage}\nNotes: ${lead.notes || 'None'}\nNext action: ${lead.nextAction || 'None'}`,
           });
           const raw = aiRes.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
@@ -1535,7 +1534,7 @@ export function registerSaasRoutes(
             workspaceId,
             tier: 'fast',
             jsonMode: true,
-            systemInstruction: `Write a crisp ${durationSec}-second vertical Reel/TikTok storyboard for ${overview.brandKit.businessName}. Voice: ${overview.brandKit.brandVoice}. Offer: ${overview.brandKit.primaryOffer || 'DM us'}. Do NOT invent fake metrics or testimonials. Return strict JSON {"hook":"...","caption":"...","scenes":[{"scene":1,"durationSec":4,"visual":"...","voiceover":"...","onScreenText":"..."}]}` ,
+            systemInstruction: `Write a crisp ${durationSec}-second vertical Reel/TikTok storyboard for ${overview.brandKit.businessName}. Voice: ${overview.brandKit.brandVoice}. Offer: ${overview.brandKit.primaryOffer || 'not given'}. Do NOT invent fake metrics or testimonials. Return strict JSON {"hook":"...","caption":"...","scenes":[{"scene":1,"durationSec":4,"visual":"...","voiceover":"...","onScreenText":"..."}]}` ,
             userPrompt: `Topic: ${topic}\nAudience: ${overview.brandKit.targetAudience || 'buyers'}\nTarget duration: ${durationSec}s`,
           });
           const raw = aiRes.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();

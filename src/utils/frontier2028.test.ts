@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildA2aAgentCard,
   buildWorkspaceScopedCteSql,
   computeLlmObservabilityMetrics,
   rankGraphRagFusion,
@@ -126,20 +125,8 @@ test('scoreMemorySalience prioritizes relevant recent memories and rankGraphRagF
   assert.equal(fused[0].fusedScore, 0.9);
 });
 
-test('runDeterministicRedTeamSuite and buildA2aAgentCard pass all checks', () => {
+test('runDeterministicRedTeamSuite passes all checks', () => {
   const suite = runDeterministicRedTeamSuite();
   assert.equal(suite.passRatePct, 100);
   assert.equal(suite.passedProbes, suite.totalProbes);
-
-  const card = buildA2aAgentCard({
-    workspaceName: 'MULTIVERSE HQ',
-    workspaceId: 'ws-1',
-    baseUrl: 'https://example.com',
-    agents: [
-      { id: 'ag-1', name: 'Aegis', shortTitle: 'CEO', role: 'Executive Orchestrator', toolPermissions: ['kb'], knowledgeScopes: ['Executive'] },
-    ],
-  });
-  assert.equal(card.protocolVersion, 'a2a-0.2');
-  assert.equal(card.skills.length, 1);
-  assert.equal(card.capabilities.readOnlyNl2Sql, true);
 });

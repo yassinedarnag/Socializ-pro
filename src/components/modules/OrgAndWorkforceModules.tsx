@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   Plus, Pause, Play, Shield, Cpu, CheckCircle2, Trash2, Upload, Copy, RotateCw,
-  FileCode2, Download, X, ChevronDown, ChevronRight, Edit3, Landmark, Scale,
-  AlertTriangle, Users, Sparkles, Check, Flame, Gavel
+  FileCode2, Download, X, ChevronDown, ChevronRight, Edit3, Landmark, 
+  AlertTriangle, Users, Sparkles, Check, Gavel
 } from 'lucide-react';
 import { LABS_ENABLED } from '../../config/features.ts';
 import { authFetch } from '../../lib/firebase.ts';
@@ -17,8 +17,7 @@ import {
   btnPrimaryCls,
   btnSecondaryCls,
   inputCls,
-  type ModuleProps,
-} from './shared.tsx';
+  type ModuleProps, isoDay } from './shared.tsx';
 
 export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleProps) {
   const [tab, setTab] = useState<'hierarchy' | 'departments' | 'positions' | 'objectives' | 'decisions'>('hierarchy');
@@ -98,7 +97,7 @@ export function OrganizationModule({ data, onRefresh, apiCall, notify }: ModuleP
     if (!objTitle.trim()) return;
     await apiCall('/api/resources/objectives', {
       method: 'POST',
-      body: JSON.stringify({ workspaceId: data.activeWorkspaceId, title: objTitle.trim(), departmentId: objDept || null, progressPct: 0, targetDate: '2027-03-31' }),
+      body: JSON.stringify({ workspaceId: data.activeWorkspaceId, title: objTitle.trim(), departmentId: objDept || null, progressPct: 0, targetDate: isoDay(90) }),
     });
     setObjTitle('');
     setShowObjModal(false);
@@ -837,11 +836,11 @@ export function WorkforceModule({ data, onRefresh, apiCall, notify, onOpenImport
                     <h3 className="text-base font-bold text-white flex items-center gap-2">
                       Executive Council Chambers
                       <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                        C-Suite Multi-Agent Quorum
+                        Advice from several AI roles
                       </span>
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Autonomous C-Suite Board debates high-stakes strategic initiatives, capital budgets, and policy changes with deterministic quorum voting, risk matrices, and legal/financial veto powers.
+                      Several AI roles each give their view on a question and vote. Use it as advice: nothing is decided or changed for you.
                     </p>
                   </div>
                 </div>

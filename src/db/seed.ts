@@ -78,6 +78,7 @@ export async function seedWorkspaceIfNeeded(
   ownerName: string,
   workspaceName: string = 'MULTIVERSE ADVANCE',
   type: 'internal_company' | 'customer_workspace' = 'internal_company',
+  withExamples = process.env.SEED_EXAMPLE_DATA === 'true',
 ) {
   const existingDepts = await db
     .select({ id: departments.id })
@@ -103,8 +104,8 @@ export async function seedWorkspaceIfNeeded(
       icon: d.icon,
       mission: d.mission,
       responsibilities: [d.mission],
-      monthlyTarget: d.target,
-      monthlyBudget: type === 'internal_company' ? d.budget : Math.round(d.budget * 0.4),
+      monthlyTarget: withExamples ? d.target : '',
+      monthlyBudget: !withExamples ? 0 : type === 'internal_company' ? d.budget : Math.round(d.budget * 0.4),
       seatCount: d.seats,
       status: 'active',
       sortOrder: idx + 1,
@@ -318,7 +319,7 @@ export async function seedWorkspaceIfNeeded(
       scope: 'Company Policies',
       category: 'policy',
       tags: ['governance', 'approvals', 'autonomy', 'spend'],
-      summary: 'Routine drafting, research, and internal triage run automatically. Spend >= $1,000, contracts, legal releases, and external publishing always require explicit human approval.',
+      summary: 'Drafts, research and summaries that you start need no extra approval. Spend >= $1,000, contracts, legal releases, and external publishing always require explicit human approval.',
       content: `# Controlled Autonomy Matrix\n\nAll AI employees inside MULTIVERSE ADVANCE operate under a three-tier autonomy matrix to prevent unauthorized commitments while keeping routine operations fast.\n\n## Autonomous Actions\nInternal research, ticket triage drafts, meeting minute summaries, KPI analysis, content drafts, and knowledge base searches execute immediately without blocking.\n\n## Mandatory Human Approval Gates\nThe following actions are automatically queued into Pending Approvals and MUST receive explicit human owner sign-off before execution:\n- Financial expenditures or procurement requests >= $1,000 USD.\n- External contracts, proposals with custom legal clauses, and renewals.\n- Public social media publishing, paid ad budget releases, and press announcements.\n- Payroll or personnel status changes.\n\n## Auditability & Verification\nEvery executed task writes a SHA-256 verification hash, latency metric, model identifier, and timestamp into task_executions and audit_logs.`,
       authorId: agentIds.get('ceo')!,
     },
@@ -515,9 +516,16 @@ export async function seedWorkspaceIfNeeded(
     ])
     .onConflictDoNothing();
 
-  // Seed initial live operational dataset only for the primary internal company workspace
-  // These records are invented. services/exampleData.ts lists them, so the owner can remove them.
-  if (type === 'internal_company') {
+  await db
+    .insert(auditLogs)
+    .values([
+      { id: id('aud', wsId, 'a1'), workspaceId: wsId, actorUid: ownerUid, actorName: ownerName || 'Owner', action: 'workspace.initialized', entityType: 'workspace', entityId: wsId, details: 'Created the departments, AI employees, chart of accounts and starter policies.' },
+    ])
+    .onConflictDoNothing();
+
+  // Invented clients, invoices and bookings, only when asked for (SEED_EXAMPLE_DATA=true): a real company starts empty.
+  // services/exampleData.ts lists them, so the owner can remove them.
+  if (type === 'internal_company' && withExamples) {
     const c1 = id('cli', wsId, 'lhg');
     const c2 = id('cli', wsId, 'dm');
     const c3 = id('cli', wsId, 'atlas');
@@ -682,13 +690,6 @@ export async function seedWorkspaceIfNeeded(
       .insert(notifications)
       .values([
         { id: id('ntf', wsId, 'n1'), workspaceId: wsId, title: '2 Pending Approvals Require Sign-Off', body: 'Q1 Paid Acquisition Budget ($2,400) and Atlas Property Contract ($42,000) await review.', category: 'approval', read: false },
-      ])
-      .onConflictDoNothing();
-
-    await db
-      .insert(auditLogs)
-      .values([
-        { id: id('aud', wsId, 'a1'), workspaceId: wsId, actorUid: ownerUid, actorName: ownerName || 'Owner', action: 'workspace.initialized', entityType: 'workspace', entityId: wsId, details: 'Provisioned 18 departments, hierarchical AI workforce, double-entry COA, and starter records.' },
       ])
       .onConflictDoNothing();
   }

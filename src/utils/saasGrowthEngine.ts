@@ -245,16 +245,19 @@ export interface GeneratedPostBlueprint {
   hashtags: string[];
 }
 
+/**
+ * Post ideas without an AI. They go out under the customer's name, so they only use what the
+ * customer told us and never claim results, numbers or offers that nobody checked.
+ */
 export function buildDefaultGrowthPlan(kit: BrandKitDraftInput, days = 7): GeneratedPostBlueprint[] {
   const safeDays = Math.max(1, Math.min(14, Math.floor(days)));
-  const brand = kit.businessName.trim() || 'Your Brand';
-  const audience = kit.targetAudience.trim() || 'growth-minded buyers';
-  const offer = kit.primaryOffer.trim() || 'your core offer';
-  const industryTag = (kit.industry || 'growth').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const brand = kit.businessName.trim() || 'our team';
+  const audience = kit.targetAudience.trim();
+  const offer = kit.primaryOffer.trim() || 'what we do';
+  const industryTag = (kit.industry || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   const platforms = kit.preferredPlatforms.length > 0 ? kit.preferredPlatforms : ['Instagram', 'LinkedIn', 'TikTok'];
-  const pillars = kit.contentPillars.length > 0
-    ? kit.contentPillars
-    : ['Problem & Pain Point', 'Customer Proof', 'How-To Guide', 'Behind the Scenes', 'Direct Offer'];
+  const pillars = kit.contentPillars.length > 0 ? kit.contentPillars : ['Common questions', 'Behind the scenes', 'How it works', 'Our offer'];
+  const forWhom = audience ? ` for ${audience}` : '';
 
   const templates: Array<{
     format: GeneratedPostBlueprint['format'];
@@ -263,34 +266,34 @@ export function buildDefaultGrowthPlan(kit: BrandKitDraftInput, days = 7): Gener
     cta: string;
   }> = [
     {
-      format: 'short_video',
-      hook: (p) => `Stop making this costly ${p.toLowerCase()} mistake.`,
-      body: () => `Most ${audience} waste hours guessing what works. With ${brand}, ${offer} simplifies execution into one repeatable workflow that protects your margin.`,
-      cta: 'Comment "GUIDE" and we will send the quick checklist.',
+      format: 'post',
+      hook: (p) => `Let's talk about ${p.toLowerCase()}.`,
+      body: () => `At ${brand}, we offer ${offer}${forWhom}. What would you like to know about it?`,
+      cta: 'Write your question in the comments.',
     },
     {
       format: 'carousel',
-      hook: () => `3 practical shifts ${audience} can apply this week`,
-      body: (p) => `Slide 1: Cut noise in ${p}. Slide 2: Standardize what converts. Slide 3: Measure cost per lead every Friday with ${brand}.`,
-      cta: 'Save this post for your weekly growth review.',
+      hook: () => `${offer}: how does it work?`,
+      body: () => `Slide 1: What it is. Slide 2: Who it is for. Slide 3: How to start with ${brand}.`,
+      cta: 'Save this post for later.',
     },
     {
-      format: 'post',
-      hook: () => `How we turned one offer into predictable weekly inquiries`,
-      body: () => `When ${brand} focused on ${offer} for ${audience}, every post pointed to one clear outcome instead of ten scattered links.`,
-      cta: 'Send a DM with your goal to see how it fits.',
-    },
-    {
-      format: 'thread',
-      hook: () => `The simple formula behind ${brand}'s best-performing campaigns`,
-      body: (p) => `1) Lead with a real pain point. 2) Teach one fix around ${p}. 3) Close with a friction-free invitation to try ${offer}.`,
-      cta: 'Follow for daily practical growth playbooks.',
+      format: 'short_video',
+      hook: () => `A look behind the scenes at ${brand}`,
+      body: (p) => `Show a real moment from your work, and say in one sentence what it has to do with ${p.toLowerCase()}.`,
+      cta: 'Send us a message if you want to see more.',
     },
     {
       format: 'story',
-      hook: () => `Quick poll for ${audience}: what blocks sales most today?`,
-      body: () => `Reply with A (consistent leads) or B (turning clicks into buyers). Tomorrow we share our playbook for ${offer}.`,
-      cta: 'Tap reply to vote now.',
+      hook: () => `A question${forWhom}: what matters most to you?`,
+      body: () => `Tell us in a reply. We read every answer.`,
+      cta: 'Tap reply to answer.',
+    },
+    {
+      format: 'post',
+      hook: () => `Thinking about ${offer}?`,
+      body: () => `Ask ${brand} anything before you decide.`,
+      cta: 'Send us a message.',
     },
   ];
 
@@ -307,7 +310,7 @@ export function buildDefaultGrowthPlan(kit: BrandKitDraftInput, days = 7): Gener
       hook: t.hook(pillar),
       caption: `${t.hook(pillar)}\n\n${t.body(pillar)}\n\n${t.cta}`,
       callToAction: t.cta,
-      hashtags: [`#${industryTag || 'business'}`, '#growthmarketing', `#${platform.toLowerCase().replace(/[^a-z0-9]/g, '')}`],
+      hashtags: [industryTag, brand.toLowerCase().replace(/[^a-z0-9]/g, '')].filter(Boolean).map((tag) => `#${tag}`),
     });
   }
   return plan;

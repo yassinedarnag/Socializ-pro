@@ -3,11 +3,10 @@ import { endPaidPlans } from './src/services/accountDeletion.ts';
 import { registerSupportRoutes } from './src/routes/supportRoutes.ts';
 import { registerMyAccountRoutes } from './src/routes/myAccountRoutes.ts';
 import { registerOwnerLegalRoutes, registerPublicLegalRoutes } from './src/routes/legalRoutes.ts';
-import { GoogleGenAI } from '@google/genai';
 import crypto from 'node:crypto';
 import 'dotenv/config';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
@@ -60,7 +59,6 @@ import {
   webhookEndpoints,
   workflowRuns,
   workflows,
-  workspaceGuardrails,
   workspaceMembers,
   workspaces,
 } from './src/db/schema.ts';
@@ -68,7 +66,7 @@ import { ensureUserWorkspace, seedWorkspaceIfNeeded } from './src/db/seed.ts';
 import { getOrCreateUser } from './src/db/users.ts';
 import { enforceProductAccess, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import { registerProtectedAuthRoutes, registerPublicAuthRoutes } from './src/lib/localAuth.ts';
-import { checkAgentSpendCap, ensureWorkspaceGuardrails, startBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
+import { ensureWorkspaceGuardrails, startBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
 import { runTaskWithAgent } from './src/services/taskRunService.ts';
 import { loadEnabledRules, loadIntelligenceReport, runWorkflowRules } from './src/services/workflowService.ts';
 import { registerEnterpriseRoutes, registerInboundWebhookRoute } from './src/routes/enterpriseRoutes.ts';
@@ -95,7 +93,6 @@ import {
 } from './src/utils/ragEngine.ts';
 import {
   ensureDefaultAiProviders,
-  ensureWorkspaceChunksIndexed,
   generateProviderCompletion,
   indexKnowledgeDocument,
   isProviderEnvConfigured,
@@ -113,6 +110,7 @@ import { isInvoiceOverdue } from './src/utils/bosMetrics.ts';
 import { WORKFLOW_TRIGGERS } from './src/utils/intelligenceEngine.ts';
 import { checkDatabaseHealth, classifyDbError, closeDatabasePool } from './src/db/helpers.ts';
 import { stopBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
+import { broadcastWorkspaceEvent } from './src/lib/realtimeBus.ts';
 import { logger } from './src/lib/logger.ts';
 import { closeAllSseClients } from './src/lib/realtimeBus.ts';
 import { globalErrorHandler } from './src/middleware/errorHandler.ts';
@@ -161,15 +159,6 @@ function sha256Short(text: string) {
   return crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 
-function getGenAI(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return null;
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-}
-
 const AGENT_MODELS = ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'];
 const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high'];
 
@@ -179,24 +168,6 @@ function checkModelSettings(model: string, thinkingLevel: string): { model: stri
   if (!THINKING_LEVELS.includes(thinkingLevel)) return { error: `The thinking level must be one of: ${THINKING_LEVELS.join(', ')}.` };
   // This model has no "minimal" level.
   return { model, thinkingLevel: model === 'gemini-4-hydrogen' && thinkingLevel === 'minimal' ? 'low' : thinkingLevel };
-}
-
-function extractInteractionText(interaction: unknown): string {
-  const anyInt = interaction as { outputs?: Array<{ type?: string; text?: string }>; output_text?: string };
-  if (typeof anyInt?.output_text === 'string' && anyInt.output_text.trim()) {
-    return anyInt.output_text.trim();
-  }
-  const outputs = anyInt?.outputs;
-  if (Array.isArray(outputs)) {
-    const parts: string[] = [];
-    for (const o of outputs) {
-      if (o && typeof o.text === 'string' && (o.type === 'text' || !o.type)) {
-        parts.push(o.text);
-      }
-    }
-    return parts.join('\n').trim();
-  }
-  return '';
 }
 
 function handleDbError(res: Response, error: unknown, context: string) {
@@ -369,6 +340,16 @@ async function startServer() {
   registerMyAccountRoutes(app, applyRateLimit);
   registerSupportRoutes(app, applyRateLimit);
   app.use('/api', applyRateLimit('general', 240));
+  // A change made with a company tool shows up in every other open window. Customer pages send their own messages.
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && !req.originalUrl.startsWith('/api/customer/')) {
+      const workspaceId = req.body?.workspaceId ?? req.query.workspaceId;
+      res.on('finish', () => {
+        if (res.statusCode < 300 && typeof workspaceId === 'string' && workspaceId) broadcastWorkspaceEvent({ type: 'workspace_changed', workspaceId, summary: 'Something changed.' });
+      });
+    }
+    next();
+  });
   const aiRouteLimiter = applyRateLimit('ai', 45);
   app.use(
     [

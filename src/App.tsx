@@ -3,13 +3,13 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   auth,
   authFetch,
-  getActiveBearerToken,
   getLocalSessionUser,
   logOut,
   restoreLocalSession,
   subscribeLocalSession,
   type LocalSessionUser,
 } from './lib/firebase.ts';
+import { listenForChanges } from './lib/liveUpdates.ts';
 import type { BosBootstrapPayload, NavModuleId } from './types/bos.ts';
 import { AuthGate } from './components/AuthGate.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
@@ -205,6 +205,18 @@ export default function App() {
     [apiCall, activeWorkspaceId],
   );
 
+  /** The same data without the loading state. If it fails, the page keeps what it has; the next change tries again. */
+  const refreshInBackground = useCallback(
+    async (workspaceId: string) => {
+      try {
+        setData((await apiCall(`/api/bootstrap?workspaceId=${encodeURIComponent(workspaceId)}`)) as BosBootstrapPayload);
+      } catch (err) {
+        console.error('Live refresh failed', err);
+      }
+    },
+    [apiCall],
+  );
+
   useEffect(() => {
     // An open invitation comes first: loading would give a new teammate a workspace of their own.
     if (authReady && authUser && !data && !inviteToken && !resetToken) {
@@ -228,44 +240,14 @@ export default function App() {
     };
   }, [authUser, activeWorkspaceId]);
 
-  // Real-time SSE push subscription (auto-refreshes on background job, KB index, and webhook events)
+  // Live updates: what someone else, a job or a webhook changed appears without reloading the page.
   useEffect(() => {
     if (!authUser || !activeWorkspaceId) return;
-    const ctrl = new AbortController();
-    let closed = false;
-    (async () => {
-      try {
-        const token = await getActiveBearerToken();
-        if (!token || closed) return;
-        const resp = await fetch(`/api/events/stream?workspaceId=${encodeURIComponent(activeWorkspaceId)}`, {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: ctrl.signal,
-        });
-        if (!resp.ok || !resp.body) return;
-        const reader = resp.body.getReader();
-        const dec = new TextDecoder();
-        let buf = '';
-        while (!closed) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          if (buf.includes('event: workspace_event')) {
-            buf = '';
-            setLiveRefreshTick((t) => t + 1);
-            void loadBootstrap(activeWorkspaceId);
-          } else if (buf.length > 4096) {
-            buf = buf.slice(-1024);
-          }
-        }
-      } catch {
-        // Silent reconnect on next workspace change / mount
-      }
-    })();
-    return () => {
-      closed = true;
-      ctrl.abort();
-    };
-  }, [authUser, activeWorkspaceId, loadBootstrap]);
+    return listenForChanges(activeWorkspaceId, () => {
+      setLiveRefreshTick((t) => t + 1);
+      void refreshInBackground(activeWorkspaceId);
+    });
+  }, [authUser, activeWorkspaceId, refreshInBackground]);
 
   const isStaff = Boolean(data) && (localUser?.role || data?.user.role || '').toLowerCase() !== 'customer';
   const loadWaiting = useCallback(() => {

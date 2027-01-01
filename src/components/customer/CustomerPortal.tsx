@@ -69,7 +69,7 @@ interface PlanRow {
 interface CustomerOverview {
   role: CustomerRole;
   workspace: { id: string; name: string; industry: string; currency: string; type: string };
-  subscription: { id: string; status: string; billingCycle: string; currentPeriodEnd: string; plan: PlanRow; canManageBilling: boolean; blockedReason: string | null };
+  subscription: { id: string; status: string; billingCycle: string; currentPeriodEnd: string; plan: PlanRow; canManageBilling: boolean; canPay: boolean; blockedReason: string | null };
   linkedin: LinkedInStatus;
   plans: PlanRow[];
   quotas: {
@@ -246,31 +246,6 @@ export function CustomerPortal({
   const [adGoal, setAdGoal] = useState<'Leads' | 'Sales' | 'Bookings' | 'Traffic'>('Leads');
   const [adVariations, setAdVariations] = useState<AdVariation[]>([]);
 
-  // Calendar filter
-  const [calendarFilter, setCalendarFilter] = useState<'all' | 'draft' | 'scheduled' | 'published'>('all');
-
-  // Lead form
-  const [leadName, setLeadName] = useState('');
-  const [leadEmail, setLeadEmail] = useState('');
-  const [leadSource, setLeadSource] = useState('Instagram');
-  const [leadValue, setLeadValue] = useState('');
-
-  // Campaign ROI form
-  const [cmpPlatform, setCmpPlatform] = useState('Instagram');
-  const [cmpName, setCmpName] = useState('');
-  const [cmpSpend, setCmpSpend] = useState('');
-  const [cmpImpressions, setCmpImpressions] = useState('');
-  const [cmpClicks, setCmpClicks] = useState('');
-  const [cmpLeads, setCmpLeads] = useState('');
-  const [cmpConversions, setCmpConversions] = useState('');
-  const [cmpRevenue, setCmpRevenue] = useState('');
-
-  // UTM attribution builder
-  const [utmBaseUrl, setUtmBaseUrl] = useState('');
-  const [utmCampaign, setUtmCampaign] = useState('');
-  const [utmContent, setUtmContent] = useState('');
-  const [utmLinks, setUtmLinks] = useState<UtmBuildResult[]>([]);
-
   const hydrateBrandForm = useCallback((kit: CustomerOverview['brandKit']) => {
     setBkName(kit.businessName || '');
     setBkUrl(kit.websiteUrl || '');
@@ -389,74 +364,12 @@ export function CustomerPortal({
       const sourceNote =
         res.generatedBy && res.generatedBy !== 'deterministic_blueprint'
           ? 'via live AI'
-          : 'from structured blueprint (AI unavailable)';
+          : 'from a template, because AI was not available';
       notify(`Created ${res.savedCount ?? 0} ready-to-review posts ${sourceNote}.`, 'success');
       await loadOverview();
       setTab('calendar');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to generate growth plan.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAddLead = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!leadName.trim()) return;
-    setBusy(true);
-    try {
-      await apiCall('/api/customer/leads', {
-        method: 'POST',
-        body: JSON.stringify({
-          workspaceId,
-          name: leadName.trim(),
-          email: leadEmail.trim(),
-          leadSource,
-          monthlyValueUsd: leadValue ? Number(leadValue) : 0,
-        }),
-      });
-      setLeadName('');
-      setLeadEmail('');
-      setLeadValue('');
-      notify('Lead added to your inbox.', 'success');
-      await loadOverview();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not add lead.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLogCampaign = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!cmpName.trim()) return;
-    setBusy(true);
-    try {
-      await apiCall('/api/customer/roi', {
-        method: 'POST',
-        body: JSON.stringify({
-          workspaceId,
-          platform: cmpPlatform,
-          campaignName: cmpName.trim(),
-          adSpendUsd: Number(cmpSpend || 0),
-          impressions: Number(cmpImpressions || 0),
-          clicks: Number(cmpClicks || 0),
-          leads: Number(cmpLeads || 0),
-          conversions: Number(cmpConversions || 0),
-          revenueUsd: Number(cmpRevenue || 0),
-        }),
-      });
-      setCmpName('');
-      setCmpSpend('');
-      setCmpImpressions('');
-      setCmpClicks('');
-      setCmpLeads('');
-      setCmpConversions('');
-      setCmpRevenue('');
-      notify('Campaign ROI recorded.', 'success');
-      await loadOverview();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not log campaign.', 'error');
     } finally {
       setBusy(false);
     }
@@ -519,7 +432,7 @@ export function CustomerPortal({
         body: JSON.stringify({ workspaceId, sourceContent: repurposeSource.trim(), saveDrafts: true }),
       });
       setRepurposeResults(res.drafts ?? []);
-      const sourceLabel = res.source === 'ai' ? 'via live AI' : 'from structured blueprint (AI unavailable)';
+      const sourceLabel = res.source === 'ai' ? 'via live AI' : 'from a template, because AI was not available';
       notify(`Created ${res.savedCount ?? res.drafts?.length ?? 0} channel-native drafts ${sourceLabel}.`, 'success');
       await loadOverview();
     } catch (err) {
@@ -544,59 +457,11 @@ export function CustomerPortal({
         }),
       });
       setAdVariations(res.variations ?? []);
-      const sourceLabel = res.source === 'ai' ? 'via live AI' : 'from structured blueprint (AI unavailable)';
+      const sourceLabel = res.source === 'ai' ? 'via live AI' : 'from a template, because AI was not available';
       notify(`Generated 3 A/B ad angles ${sourceLabel}.`, 'success');
       await loadOverview();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Ad generation failed.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleUpdateLeadStage = async (leadId: string, pipelineStage: string) => {
-    try {
-      await apiCall(`/api/customer/leads/${leadId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ workspaceId, pipelineStage }),
-      });
-      notify(`Lead moved to ${pipelineStage.replace('_', ' ')}.`, 'success');
-      await loadOverview();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not update lead stage.', 'error');
-    }
-  };
-
-  const handleDeleteCampaign = async (id: string) => {
-    try {
-      await apiCall(`/api/customer/roi/${id}?workspaceId=${encodeURIComponent(workspaceId)}`, {
-        method: 'DELETE',
-      });
-      notify('Campaign entry removed.', 'success');
-      await loadOverview();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not remove campaign entry.', 'error');
-    }
-  };
-
-  const handleBuildUtm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!utmBaseUrl.trim() || !utmCampaign.trim()) return;
-    setBusy(true);
-    try {
-      const res = await apiCall('/api/customer/utm-link', {
-        method: 'POST',
-        body: JSON.stringify({
-          workspaceId,
-          baseUrl: utmBaseUrl.trim(),
-          campaignName: utmCampaign.trim(),
-          contentLabel: utmContent.trim() || undefined,
-        }),
-      });
-      setUtmLinks(res.links ?? []);
-      notify('Generated 6 tracking links ready to share.', 'success');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not build tracking links.', 'error');
     } finally {
       setBusy(false);
     }
@@ -611,7 +476,8 @@ export function CustomerPortal({
           workspaceId,
           platform: 'Instagram',
           format: 'ad_copy',
-          topic: `${ad.headline} — ${ad.primaryText}`,
+          useAi: false, // keep the words that were shown
+          caption: [ad.headline, ad.primaryText, ad.ctaLabel].filter(Boolean).join('\n\n'),
         }),
       });
       notify(`Saved "${ad.angle}" ad copy to your calendar.`, 'success');
@@ -647,7 +513,6 @@ export function CustomerPortal({
     color: overview?.brandKit.primaryColor || '#1c4b80',
     linkedInName: (overview?.linkedin.connected && overview.linkedin.displayName) || null,
   };
-  const filteredPosts = (overview?.posts ?? []).filter((p) => calendarFilter === 'all' || p.status === calendarFilter);
 
   const firstName = (user.displayName || user.email.split('@')[0]!).split(' ')[0]!;
   const newLeads = home?.newLeads ?? 0;
@@ -1064,7 +929,7 @@ export function CustomerPortal({
                               <div className="flex items-center justify-between gap-2 text-xs">
                                 <span className="font-semibold">{d.platform} · <span className="font-normal text-slate-500">{d.format}</span></span>
                                 <div className="flex items-center gap-3">
-                                  <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">{d.score.score}/100</span>
+                                  <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">Writing check {d.score.score}/100</span>
                                   <button
                                     type="button"
                                     onClick={() => void copyCaption(`${d.caption}\n\n${d.hashtags}`)}
@@ -1131,7 +996,7 @@ export function CustomerPortal({
                               <div className="space-y-2">
                                 <div className="flex items-center justify-between text-xs">
                                   <span className="font-semibold text-orange-600 dark:text-orange-400">{ad.angle}</span>
-                                  <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">{ad.score.score}/100</span>
+                                  <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">Writing check {ad.score.score}/100</span>
                                 </div>
                                 <h3 className="font-display text-base font-bold leading-snug">{ad.headline}</h3>
                                 <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{ad.primaryText}</p>
@@ -1176,7 +1041,7 @@ export function CustomerPortal({
                           return (
                             <div key={p.id} className="py-3.5 space-y-1.5">
                               <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-                                <span>{p.platform} · {p.scheduledFor || 'Unscheduled'} · {p.status} · <span className="font-mono tabular-nums">{s.score}/100</span></span>
+                                <span>{p.platform} · {p.scheduledFor || 'Unscheduled'} · {p.status} · <span className="font-mono tabular-nums">Writing check {s.score}/100</span></span>
                                 <button
                                   type="button"
                                   onClick={() => void copyCaption(`${p.caption}\n\n${p.hashtags}`)}
@@ -1394,7 +1259,7 @@ export function CustomerPortal({
                           </div>
                           <button
                             type="button"
-                            disabled={isCurrent || busy || !may('billing')}
+                            disabled={isCurrent || busy || !may('billing') || !overview.subscription.canPay}
                             onClick={() => void handleSwitchPlan(plan)}
                             className={`mt-5 w-full ${isCurrent ? secondaryBtnCls : primaryBtnCls}`}
                           >
@@ -1405,6 +1270,7 @@ export function CustomerPortal({
                     })}
                   </div>
 
+                  {!overview.subscription.canPay && <p role="note" className="text-sm">Card payments are not open yet, so you cannot change your plan here. Please use Help &amp; contact.</p>}
                   <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
                     <span>{may('billing') ? 'Payments open in a new tab on Stripe. Your plan changes once the payment is confirmed.' : 'Only the workspace owner can change the plan.'}</span>
                     {may('billing') && overview.subscription.canManageBilling && (

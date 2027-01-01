@@ -409,34 +409,3 @@ export function runDeterministicRedTeamSuite(): {
     results,
   };
 }
-
-export function buildA2aAgentCard(params: {
-  workspaceName: string;
-  workspaceId: string;
-  baseUrl: string;
-  agents: Array<{ id: string; name: string; shortTitle: string; role: string; toolPermissions: string[]; knowledgeScopes: string[] }>;
-}) {
-  return {
-    protocolVersion: 'a2a-0.2',
-    name: `${params.workspaceName} — MULTIVERSE ADVANCE Swarm`,
-    description: 'Enterprise AI Business OS supporting structured multi-agent delegation, GraphRAG, and MCP tools.',
-    url: `${params.baseUrl.replace(/\/+$/, '')}/api/agents/swarm`,
-    capabilities: {
-      streaming: true,
-      multiAgentDelegation: true,
-      graphRag: true,
-      episodicMemory: true,
-      readOnlyNl2Sql: true,
-    },
-    authentication: {
-      schemes: ['Bearer'],
-    },
-    workspaceId: params.workspaceId,
-    skills: params.agents.slice(0, 18).map((a) => ({
-      id: a.id,
-      name: `${a.name} (${a.shortTitle})`,
-      description: a.role,
-      tags: [...(a.knowledgeScopes || []), ...(a.toolPermissions || [])].slice(0, 6),
-    })),
-  };
-}

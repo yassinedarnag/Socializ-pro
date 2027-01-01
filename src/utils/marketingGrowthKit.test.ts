@@ -35,6 +35,7 @@ describe('utils/marketingGrowthKit', () => {
       drafts.map((d) => d.platform),
       ['Instagram', 'LinkedIn', 'TikTok', 'X', 'Facebook'],
     );
+    assert.ok(!/save hours|measurable|saves hours|switching|minutes\b.*start/i.test(drafts.map((d) => d.caption.replace('10-minute', '')).join(' ')), 'adds no claims');
     for (const draft of drafts) {
       assert.ok(draft.caption.length > 20);
       assert.ok(draft.score.score >= 50);
@@ -50,7 +51,7 @@ describe('utils/marketingGrowthKit', () => {
     });
 
     assert.equal(ads.length, 3);
-    assert.equal(ads[0].ctaLabel, 'Book Free Call');
+    assert.equal(ads[0].ctaLabel, 'Book Now');
     assert.ok(ads.every((a) => a.headline.length > 5 && a.visualBrief.length > 10));
   });
 

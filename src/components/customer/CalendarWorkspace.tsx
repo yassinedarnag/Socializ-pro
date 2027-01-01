@@ -574,7 +574,7 @@ export function CalendarWorkspace({
                   <label className="text-xs text-slate-500">Caption</label>
                   {liveScore && (
                     <span className="font-mono text-xs tabular-nums text-slate-500">
-                      Conversion score: <strong className={liveScore.score >= 70 ? 'text-emerald-500' : 'text-amber-500'}>{liveScore.score}/100</strong>
+                      Writing check: <strong className={liveScore.score >= 70 ? 'text-emerald-500' : 'text-amber-500'}>{liveScore.score}/100</strong>
                     </span>
                   )}
                 </div>

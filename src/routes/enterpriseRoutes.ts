@@ -59,7 +59,6 @@ import {
   generateOpenSourceMusicAsset,
   generateOpenSourceVideoAsset,
   generateVideoStoryboard,
-  getWorkspaceA2aCard,
   getWorkspaceObservabilityMetrics,
   listAgentMemories,
   planComputerUseWorkflow,
@@ -303,7 +302,7 @@ export function registerEnterpriseRoutes(
     return res.json({ mcpServers: rows });
   });
 
-  app.post('/api/mcp-servers', async (req: AuthReq, res: Response) => {
+  app.post('/api/mcp-servers', requirePermission('agents:manage'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -328,7 +327,7 @@ export function registerEnterpriseRoutes(
     return res.status(201).json({ mcpServer: row });
   });
 
-  app.patch('/api/mcp-servers/:id', async (req: AuthReq, res: Response) => {
+  app.patch('/api/mcp-servers/:id', requirePermission('agents:manage'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -345,10 +344,11 @@ export function registerEnterpriseRoutes(
     if (b.authEnvVar !== undefined) patch.authEnvVar = String(b.authEnvVar).trim().toUpperCase().replace(/[^A-Z0-9_]/g, '');
     await db.update(mcpServers).set(patch).where(and(eq(mcpServers.id, String(req.params.id)), eq(mcpServers.workspaceId, workspaceId)));
     const [row] = await db.select().from(mcpServers).where(and(eq(mcpServers.id, String(req.params.id)), eq(mcpServers.workspaceId, workspaceId)));
+    if (!row) return res.status(404).json({ error: 'Not found. It may have been deleted.' });
     return res.json({ mcpServer: row });
   });
 
-  app.delete('/api/mcp-servers/:id', async (req: AuthReq, res: Response) => {
+  app.delete('/api/mcp-servers/:id', requirePermission('agents:manage'), async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
     await db.delete(mcpServers).where(and(eq(mcpServers.id, String(req.params.id)), eq(mcpServers.workspaceId, workspaceId)));
@@ -624,7 +624,7 @@ export function registerEnterpriseRoutes(
     return res.status(201).json({ job: row });
   });
 
-  app.patch('/api/jobs/:id', async (req: AuthReq, res: Response) => {
+  app.patch('/api/jobs/:id', requirePermission('jobs:manage'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -643,10 +643,11 @@ export function registerEnterpriseRoutes(
     }
     await db.update(scheduledJobs).set(patch).where(and(eq(scheduledJobs.id, String(req.params.id)), eq(scheduledJobs.workspaceId, workspaceId)));
     const [row] = await db.select().from(scheduledJobs).where(and(eq(scheduledJobs.id, String(req.params.id)), eq(scheduledJobs.workspaceId, workspaceId)));
+    if (!row) return res.status(404).json({ error: 'Not found. It may have been deleted.' });
     return res.json({ job: row });
   });
 
-  app.delete('/api/jobs/:id', async (req: AuthReq, res: Response) => {
+  app.delete('/api/jobs/:id', requirePermission('jobs:manage'), async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
     await db.delete(scheduledJobs).where(and(eq(scheduledJobs.id, String(req.params.id)), eq(scheduledJobs.workspaceId, workspaceId)));
@@ -703,7 +704,7 @@ export function registerEnterpriseRoutes(
     return res.status(201).json({ webhook: row });
   });
 
-  app.delete('/api/webhooks/:id', async (req: AuthReq, res: Response) => {
+  app.delete('/api/webhooks/:id', requirePermission('webhooks:manage'), async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
     await db.delete(webhookEndpoints).where(and(eq(webhookEndpoints.id, String(req.params.id)), eq(webhookEndpoints.workspaceId, workspaceId)));
@@ -726,44 +727,6 @@ export function registerEnterpriseRoutes(
     return res.json({ workspaceMembers: rows });
   });
 
-  app.post('/api/members', requirePermission('members:manage'), async (req: AuthReq, res: Response) => {
-    const b = req.body as Record<string, unknown>;
-    const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    const email = String(b.email || '').trim().toLowerCase();
-    if (!email.includes('@')) return res.status(400).json({ error: 'Valid email address is required.' });
-    const role = ['owner', 'admin', 'cfo', 'manager', 'editor', 'viewer'].includes(String(b.role)) ? String(b.role) : 'viewer';
-    const id = `mem-${crypto.randomBytes(6).toString('hex')}`;
-    await db.insert(workspaceMembers).values({
-      id,
-      workspaceId,
-      email,
-      displayName: String(b.displayName || email.split('@')[0]).slice(0, 80),
-      role,
-      departmentIds: Array.isArray(b.departmentIds) ? b.departmentIds.map(String) : [],
-      status: 'invited',
-      mfaRequired: Boolean(b.mfaRequired),
-      invitedByUid: req.user?.uid ?? null,
-    });
-    await helpers.writeAudit(workspaceId, req, 'member.invited', 'workspace_member', id, `Invited ${email} with role ${role}.`);
-    const [row] = await db.select().from(workspaceMembers).where(eq(workspaceMembers.id, id));
-    return res.status(201).json({ member: row });
-  });
-
-  app.patch('/api/members/:id', async (req: AuthReq, res: Response) => {
-    const b = req.body as Record<string, unknown>;
-    const workspaceId = String(b.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    const patch: Record<string, unknown> = {};
-    if (b.role && ['owner', 'admin', 'cfo', 'manager', 'editor', 'viewer'].includes(String(b.role))) patch.role = String(b.role);
-    if (b.status && ['invited', 'active', 'suspended'].includes(String(b.status))) patch.status = String(b.status);
-    if (b.mfaRequired !== undefined) patch.mfaRequired = Boolean(b.mfaRequired);
-    if (Array.isArray(b.departmentIds)) patch.departmentIds = b.departmentIds.map(String);
-    await db.update(workspaceMembers).set(patch).where(and(eq(workspaceMembers.id, String(req.params.id)), eq(workspaceMembers.workspaceId, workspaceId)));
-    const [row] = await db.select().from(workspaceMembers).where(and(eq(workspaceMembers.id, String(req.params.id)), eq(workspaceMembers.workspaceId, workspaceId)));
-    return res.json({ member: row });
-  });
-
   app.delete('/api/members/:id', requirePermission('members:manage'), async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -779,7 +742,7 @@ export function registerEnterpriseRoutes(
     return res.json({ trainingJobs: rows });
   });
 
-  app.post('/api/training-jobs', async (req: AuthReq, res: Response) => {
+  app.post('/api/training-jobs', requirePermission('training:manage'), async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -822,16 +785,16 @@ export function registerEnterpriseRoutes(
       .set({
         status: action,
         promotedAt: action === 'promoted' ? new Date() : null,
-        evalScorePct: b.evalScorePct !== undefined ? Number(b.evalScorePct) : undefined,
         adapterRef: b.adapterRef !== undefined ? String(b.adapterRef) : undefined,
       })
       .where(and(eq(trainingJobs.id, String(req.params.id)), eq(trainingJobs.workspaceId, workspaceId)));
     await helpers.writeAudit(workspaceId, req, `training_job.${action}`, 'training_job', String(req.params.id), `Marked adapter job ${action}.`);
     const [row] = await db.select().from(trainingJobs).where(and(eq(trainingJobs.id, String(req.params.id)), eq(trainingJobs.workspaceId, workspaceId)));
+    if (!row) return res.status(404).json({ error: 'Not found. It may have been deleted.' });
     return res.json({ trainingJob: row });
   });
 
-  app.delete('/api/training-jobs/:id', async (req: AuthReq, res: Response) => {
+  app.delete('/api/training-jobs/:id', requirePermission('training:manage'), async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
     await db.delete(trainingJobs).where(and(eq(trainingJobs.id, String(req.params.id)), eq(trainingJobs.workspaceId, workspaceId)));
@@ -839,13 +802,6 @@ export function registerEnterpriseRoutes(
   });
 
   // 12. Multimodal Studio (OCR, Transcription, TTS, Open-Source Image Gen)
-  app.get('/api/media-assets', async (req: AuthReq, res: Response) => {
-    const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    const rows = await db.select().from(mediaAssets).where(eq(mediaAssets.workspaceId, workspaceId)).orderBy(desc(mediaAssets.createdAt)).limit(50);
-    return res.json({ mediaAssets: rows });
-  });
-
   app.get('/api/media-assets/:id/file', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
@@ -958,39 +914,27 @@ export function registerEnterpriseRoutes(
     }
   });
 
-  // 13. Native pgvector Diagnostics
-  app.get('/api/vector/status', async (req: AuthReq, res: Response) => {
-    const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    const rows = await db.select().from(knowledgeVectors).where(eq(knowledgeVectors.workspaceId, workspaceId));
-    return res.json({
-      pgVectorEnabled: (await checkDatabaseHealth()).pgVectorEnabled,
-      vectorCount: rows.length,
-      models: Array.from(new Set(rows.map((r) => `${r.embeddingModel} (${r.dimensions}d)`))),
-    });
-  });
-
   // 14. Open-Source + Multiverse Model Catalog (never returns secret values)
   app.get('/api/models/catalog', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
-    const envFlags: Record<string, boolean> = {
-      GEMINI_API_KEY: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      OLLAMA_BASE_URL: Boolean(process.env.OLLAMA_BASE_URL?.trim()),
-      OPENAI_COMPAT_API_KEY: Boolean(process.env.OPENAI_COMPAT_API_KEY?.trim()),
-      WHISPER_BASE_URL: Boolean(process.env.WHISPER_BASE_URL?.trim()),
-      TTS_BASE_URL: Boolean(process.env.TTS_BASE_URL?.trim()),
-      IMAGE_GEN_BASE_URL: Boolean(process.env.IMAGE_GEN_BASE_URL?.trim()),
-      IMAGE_EDIT_BASE_URL: Boolean(process.env.IMAGE_EDIT_BASE_URL?.trim()),
-      VIDEO_GEN_BASE_URL: Boolean(process.env.VIDEO_GEN_BASE_URL?.trim()),
-      MUSIC_GEN_BASE_URL: Boolean(process.env.MUSIC_GEN_BASE_URL?.trim()),
-      THREE_D_GEN_BASE_URL: Boolean(process.env.THREE_D_GEN_BASE_URL?.trim()),
-      NLLB_BASE_URL: Boolean(process.env.NLLB_BASE_URL?.trim()),
+    const flag = (name: string) => Boolean(process.env[name]?.trim());
+    const envFlags = Object.fromEntries([...new Set(MULTIVERSE_MODEL_CATALOG.map((m) => m.envVarHint))].map((name) => [name, flag(name)]));
+    // "Ready" only when a connected provider lists this very model, or the server settings name it.
+    const providers = await db.select().from(aiProviders).where(eq(aiProviders.workspaceId, workspaceId));
+    const offered = new Set(providers.filter((p) => p.status === 'active').flatMap((p) => [...p.discoveredModels, p.rerankEndpoint ? p.rerankModel : '']).map((m) => m.toLowerCase()).filter(Boolean));
+    const named = new Set(
+      (['IMAGE_GEN', 'IMAGE_EDIT', 'VIDEO_GEN', 'MUSIC_GEN', 'THREE_D_GEN', 'TTS', 'WHISPER'] as const)
+        .filter((k) => flag(`${k}_BASE_URL`))
+        .map((k) => (process.env[`${k}_MODEL`] ?? '').trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const isReady = (m: (typeof MULTIVERSE_MODEL_CATALOG)[number]) => {
+      const id = m.id.toLowerCase();
+      if (!m.openSource) return envFlags.GEMINI_API_KEY;
+      return offered.has(id) || offered.has(`${id}:latest`) || [...named].some((n) => n === id || n.endsWith(`/${id}`));
     };
-    const items = MULTIVERSE_MODEL_CATALOG.map((m) => ({
-      ...m,
-      configured: Boolean(envFlags[m.envVarHint]),
-    }));
+    const items = MULTIVERSE_MODEL_CATALOG.map((m) => ({ ...m, configured: isReady(m) }));
     return res.json({ models: items, envFlags });
   });
 
@@ -1737,16 +1681,6 @@ export function registerEnterpriseRoutes(
     const report = runDeterministicRedTeamSuite();
     await helpers.writeAudit(workspaceId, req, 'guardrails.red_team', 'guardrails', workspaceId, `Executed adversarial suite: ${report.passedProbes}/${report.totalProbes} probes passed.`);
     return res.json(report);
-  });
-
-  // 41. Open A2A Protocol Agent Card Descriptor
-  app.get('/api/a2a/agent-card', async (req: AuthReq, res: Response) => {
-    const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId))) return;
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https');
-    const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost:3000');
-    const card = await getWorkspaceA2aCard(workspaceId, process.env.APP_URL?.trim() || `${proto}://${host}`);
-    return res.json(card);
   });
 
   // 42. Multi-Agent Executive Council Chambers Debate

@@ -89,11 +89,11 @@ export function RoiAnalyticsWorkspace({
       }),
     [aov, marginPct, targetProfit, closeRatePct],
   );
-  const deterministicRecs = useMemo(
+  const ruleRecs = useMemo(
     () => buildProfitCoachRecommendations(campaigns, roi),
     [campaigns, roi],
   );
-  const activeRecs = coachRecs ?? deterministicRecs;
+  const activeRecs = coachRecs ?? ruleRecs;
 
   const handleLogCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,12 +160,12 @@ export function RoiAnalyticsWorkspace({
         }),
       });
       setCoachSummary(String(res.summary || ''));
-      setCoachRecs(Array.isArray(res.recommendations) ? res.recommendations : deterministicRecs);
+      setCoachRecs(Array.isArray(res.recommendations) ? res.recommendations : ruleRecs);
       setCoachSource(res.source === 'ai' ? 'ai' : 'blueprint');
       notify(
         res.source === 'ai'
           ? 'Profit Coach analyzed your real campaign data via live AI.'
-          : 'Profit Coach generated deterministic recommendations (0 AI credits charged).',
+          : 'AI was not available, so these tips come from fixed rules. No credits used.',
         'success',
       );
       await onRefresh();
@@ -259,7 +259,7 @@ export function RoiAnalyticsWorkspace({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Campaigns &amp; ROI Profit Center</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Track real ad spend vs attributed revenue. Automated Ads API sync activates once platform tokens are configured.
+            Compare what you spend on ads with what they bring in. You type the numbers in yourself: a connection to Meta, Google or TikTok Ads is not available yet.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -359,6 +359,7 @@ export function RoiAnalyticsWorkspace({
             <Calculator className="h-4 w-4 text-orange-500" />
             <h2 className="font-display text-base font-semibold">Break-Even ROAS Calculator</h2>
           </div>
+          <p className="text-xs text-slate-500">The first numbers are only an example. Put in your own.</p>
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div>
               <label className="block text-slate-500 mb-1">Avg order value ($)</label>

@@ -193,7 +193,7 @@ export function buildFallbackLeadFollowUp(params: {
     };
   }
   if (stage === 'qualified') {
-    const body = `Hi ${firstName}, great speaking with you! Based on what you shared, the fastest next step with ${brand} is walking through ${offer}. Do you prefer a quick 10-minute call tomorrow or a written summary here?`;
+    const body = `Hi ${firstName}, a good next step with ${brand} would be to go through ${offer} together. Do you prefer a short call or a written summary?`;
     return {
       subject: `Next step for ${firstName} × ${brand}`,
       message: body,

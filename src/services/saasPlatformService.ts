@@ -1,3 +1,5 @@
+import { getPublicAppUrl } from '../config/env.ts';
+import { isStripeConfigured } from './stripeBilling.ts';
 import { incomeOf } from '../utils/ownerIncome.ts';
 import crypto from 'node:crypto';
 import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
@@ -385,6 +387,7 @@ export async function getCustomerPortalOverview(workspaceId: string) {
       currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
       plan: currentPlan,
       canManageBilling: Boolean(sub.stripeCustomerId),
+      canPay: isStripeConfigured() && Boolean(getPublicAppUrl()),
       blockedReason: entitlement.ok ? null : entitlement.reason,
     },
     linkedin: {
@@ -493,9 +496,9 @@ export async function generateCustomerGrowthPlan(workspaceId: string, days = 7, 
   const kit: BrandKitDraftInput = {
     businessName: overview.brandKit.businessName || overview.workspace.name,
     industry: overview.brandKit.industry || overview.workspace.industry,
-    targetAudience: overview.brandKit.targetAudience || 'growth-minded buyers',
+    targetAudience: overview.brandKit.targetAudience,
     brandVoice: overview.brandKit.brandVoice,
-    primaryOffer: overview.brandKit.primaryOffer || 'core service',
+    primaryOffer: overview.brandKit.primaryOffer,
     contentPillars: overview.brandKit.contentPillars,
     preferredPlatforms: overview.brandKit.preferredPlatforms,
   };
@@ -509,13 +512,14 @@ export async function generateCustomerGrowthPlan(workspaceId: string, days = 7, 
       workspaceId,
       tier: 'fast',
       jsonMode: true,
-      systemInstruction: 'You are a conversion-focused social media strategist. Return JSON {"posts":[{"dayOffset":1,"platform":"Instagram","format":"short_video","pillar":"...","hook":"...","caption":"...","callToAction":"...","hashtags":["#a","#b"]}]} with high-converting, specific, non-generic copy.',
-      userPrompt: `Create a ${safeDays}-day social growth plan.\nBrand: ${kit.businessName}\nIndustry: ${kit.industry}\nAudience: ${kit.targetAudience}\nVoice: ${kit.brandVoice}\nOffer: ${kit.primaryOffer}\nPillars: ${kit.contentPillars.join(', ')}\nPlatforms: ${kit.preferredPlatforms.join(', ')}`,
+      systemInstruction: 'You are a conversion-focused social media strategist. Return JSON {"posts":[{"dayOffset":1,"platform":"Instagram","format":"short_video","pillar":"...","hook":"...","caption":"...","callToAction":"...","hashtags":["#a","#b"]}]} with specific, non-generic copy. Use only the facts you are given: never invent prices, numbers, results, offers, customers or reviews.',
+      userPrompt: `Create a ${safeDays}-day social growth plan.\nBrand: ${kit.businessName}\nIndustry: ${kit.industry}\nAudience: ${kit.targetAudience || 'not given'}\nVoice: ${kit.brandVoice}\nOffer: ${kit.primaryOffer || 'not given'}\nPillars: ${kit.contentPillars.join(', ')}\nPlatforms: ${kit.preferredPlatforms.join(', ')}`,
     });
     const parsed = JSON.parse(aiOut.text) as { posts?: Array<Record<string, unknown>> };
-    if (Array.isArray(parsed.posts) && parsed.posts.length > 0) {
-      items = parsed.posts.slice(0, safeDays).map((p, idx) => ({
-        dayOffset: Number(p.dayOffset || idx + 1),
+    const written = (Array.isArray(parsed.posts) ? parsed.posts : []).filter((p) => String(p?.caption || p?.hook || '').trim());
+    if (written.length > 0) {
+      items = written.slice(0, safeDays).map((p, idx) => ({
+        dayOffset: Math.min(safeDays, Math.max(1, Math.round(Number(p.dayOffset)) || idx + 1)),
         platform: String(p.platform || kit.preferredPlatforms[idx % kit.preferredPlatforms.length] || 'Instagram'),
         format: (['carousel', 'short_video', 'story', 'post', 'thread'].includes(String(p.format)) ? String(p.format) : 'post') as 'carousel' | 'short_video' | 'story' | 'post' | 'thread',
         pillar: String(p.pillar || kit.contentPillars[idx % Math.max(1, kit.contentPillars.length)] || 'Value'),
@@ -526,7 +530,7 @@ export async function generateCustomerGrowthPlan(workspaceId: string, days = 7, 
       }));
       generatedBy = aiOut.model || 'ai_router';
     }
-    await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: safeDays * 4, aiCostUsd: aiOut.estimatedCostUsd });
+    await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: generatedBy === 'deterministic_blueprint' ? 0 : items.length * 4, aiCostUsd: aiOut.estimatedCostUsd });
   } catch {
     // Gracefully retain deterministic blueprint if AI provider is offline
   }
