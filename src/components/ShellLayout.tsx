@@ -357,7 +357,6 @@ export function ShellLayout({
                 {dbReady === false ? 'DB Unreachable' : dbReady === true ? 'PostgreSQL Live' : 'Checking DB…'}
               </div>
             </div>
-            <span className="text-[10px] font-mono text-slate-400">v2.0</span>
           </div>
           <EarthHorizonGraphic className="w-full h-7 mt-1 opacity-75" />
         </div>

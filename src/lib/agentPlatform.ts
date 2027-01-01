@@ -2,6 +2,7 @@ import { getBoundSecret, getWebhookSigningSecret } from '../config/env.ts';
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { and, desc, eq, gte, lte, ne, or, sql } from 'drizzle-orm';
+import { HttpError } from '../middleware/security.ts';
 import mammoth from 'mammoth';
 import { extractText } from 'unpdf';
 import { db, pgPool } from '../db/index.ts';
@@ -3301,16 +3302,9 @@ export async function runNaturalLanguageToSql(params: {
     'approvals(id, title, category, amount_usd, risk_level, status)',
   ].join('\n');
 
-  let candidateSql = 'SELECT name, tier, status, monthly_value_usd FROM clients ORDER BY monthly_value_usd DESC LIMIT 10';
-  if (/invoice|overdue|payable|receivable|bill/i.test(question)) {
-    candidateSql = 'SELECT number, counterparty, type, amount_usd, status, due_date FROM invoices ORDER BY amount_usd DESC LIMIT 15';
-  } else if (/task|priority|backlog/i.test(question)) {
-    candidateSql = 'SELECT task_code, title, priority, status, due_date FROM tasks ORDER BY created_at DESC LIMIT 15';
-  } else if (/agent|department|budget/i.test(question)) {
-    candidateSql = 'SELECT employee_code, name, short_title, model, status, monthly_budget_usd FROM ai_agents ORDER BY monthly_budget_usd DESC LIMIT 18';
-  }
-  let modelUsed = 'deterministic-sql-template';
-
+  // Only an AI can turn a question into a query. A fixed query would answer another question than the one asked.
+  let candidateSql: string;
+  let modelUsed: string;
   try {
     const res = await generateSmartCompletionWithFallback({
       workspaceId: params.workspaceId,
@@ -3318,18 +3312,16 @@ export async function runNaturalLanguageToSql(params: {
       systemInstruction: `You are XiYan-SQL / Qwen3-Coder Read-Only PostgreSQL Analyst. Translate the user question into ONE safe PostgreSQL SELECT statement using ONLY these tables & columns (do NOT add workspace_id WHERE filter unless needed, the sandbox injects tenant CTEs automatically; do NOT use semicolons, comments, quoted identifiers, schema prefixes, comma joins, or DDL/DML):\n${schemaSummary}\nReturn ONLY raw SQL.`,
       userPrompt: question,
     });
-    const text = res.text.trim();
-    if (text) {
-      candidateSql = text;
-      modelUsed = `${res.providerName}:${res.model}`;
-    }
-  } catch {
-    // keep heuristic SQL fallback
+    candidateSql = res.text.replace(/^\s*```(?:sql)?\s*|\s*```\s*$/gi, '').trim();
+    modelUsed = `${res.providerName}:${res.model}`;
+  } catch (err) {
+    throw new HttpError(503, `No AI could write this query: ${err instanceof Error ? err.message : 'not available'}`);
   }
+  if (!candidateSql) throw new HttpError(502, 'The AI returned no query. Please try other words.');
 
   const check = validateSafeReadOnlySql(candidateSql);
   if (!check.ok) {
-    throw new Error(`NL2SQL Guardrail rejected generated query: ${check.error}`);
+    throw new HttpError(400, `The AI wrote a query that is not allowed: ${check.error}`);
   }
 
   const scopedSql = buildWorkspaceScopedCteSql(check.cleanedSql);
@@ -3363,35 +3355,22 @@ export async function runNaturalLanguageToSql(params: {
   };
 }
 
-// 40. Real-Time LLM & Platform Observability Telemetry (100% live PostgreSQL data)
+// 40. AI use since the first day of this month (UTC), to compare with the monthly limits
 export async function getWorkspaceObservabilityMetrics(workspaceId: string) {
-  const [execRows, ragRows, jobRunRows, memRows, swmRows, agentRows] = await Promise.all([
-    db.select().from(taskExecutions).where(eq(taskExecutions.workspaceId, workspaceId)).orderBy(desc(taskExecutions.createdAt)).limit(250),
-    db.select().from(ragQueryLogs).where(eq(ragQueryLogs.workspaceId, workspaceId)).orderBy(desc(ragQueryLogs.createdAt)).limit(250),
-    db.select({ id: jobRuns.id }).from(jobRuns).where(eq(jobRuns.workspaceId, workspaceId)),
-    db.select({ id: agentMemories.id }).from(agentMemories).where(eq(agentMemories.workspaceId, workspaceId)),
-    db.select({ id: swarmRuns.id }).from(swarmRuns).where(eq(swarmRuns.workspaceId, workspaceId)),
+  const now = new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const thisMonth = (table: typeof taskExecutions | typeof ragQueryLogs | typeof swarmRuns) => and(eq(table.workspaceId, workspaceId), gte(table.createdAt, monthStart));
+  const [execRows, ragRows, jobRunsCount, memoriesCount, swarmRunsCount, agentRows] = await Promise.all([
+    db.select({ status: taskExecutions.status, latencyMs: taskExecutions.latencyMs, estimatedCostUsd: taskExecutions.estimatedCostUsd, model: taskExecutions.model }).from(taskExecutions).where(thisMonth(taskExecutions)),
+    db.select({ latencyMs: ragQueryLogs.latencyMs, status: ragQueryLogs.status, model: ragQueryLogs.model }).from(ragQueryLogs).where(thisMonth(ragQueryLogs)),
+    db.$count(jobRuns, and(eq(jobRuns.workspaceId, workspaceId), gte(jobRuns.startedAt, monthStart))),
+    db.$count(agentMemories, eq(agentMemories.workspaceId, workspaceId)),
+    db.$count(swarmRuns, thisMonth(swarmRuns)),
     db.select({ monthlyBudgetUsd: aiAgents.monthlyBudgetUsd }).from(aiAgents).where(eq(aiAgents.workspaceId, workspaceId)),
   ]);
 
   const totalMonthlyCapUsd = agentRows.reduce((s, a) => s + Number(a.monthlyBudgetUsd || 0), 0);
-  return computeLlmObservabilityMetrics({
-    executions: execRows.map((e) => ({
-      status: e.status,
-      latencyMs: e.latencyMs,
-      estimatedCostUsd: e.estimatedCostUsd,
-      model: e.model,
-    })),
-    ragQueries: ragRows.map((r) => ({
-      latencyMs: r.latencyMs,
-      status: r.status,
-      model: r.model,
-    })),
-    jobRunsCount: jobRunRows.length,
-    memoriesCount: memRows.length,
-    swarmRunsCount: swmRows.length,
-    totalMonthlyCapUsd,
-  });
+  return computeLlmObservabilityMetrics({ executions: execRows, ragQueries: ragRows, jobRunsCount, memoriesCount, swarmRunsCount, totalMonthlyCapUsd });
 }
 
 // 42. Multi-Agent Executive Council Chambers (CEO, CFO, CTO, CMO, General Counsel)

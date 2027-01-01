@@ -1,3 +1,4 @@
+import { HttpError } from '../middleware/security.ts';
 import { fetchPublic } from '../lib/publicFetch.ts';
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
@@ -1657,7 +1658,7 @@ export function registerEnterpriseRoutes(
       await helpers.writeAudit(workspaceId, req, 'analytics.nl2sql', 'analytics', 'nl2sql', `Read-only SQL query (${result.rowCount} rows) on ${result.referencedTables.join(', ')}.`);
       return res.json(result);
     } catch (err) {
-      return res.status(400).json({ error: err instanceof Error ? err.message : 'NL2SQL execution failed.' });
+      return res.status(err instanceof HttpError ? err.statusCode : 400).json({ error: err instanceof Error ? err.message : 'The query failed.' });
     }
   });
 

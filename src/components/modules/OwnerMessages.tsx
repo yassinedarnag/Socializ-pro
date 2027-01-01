@@ -88,7 +88,10 @@ function Talk({ uid, apiCall, onChanged, onBack }: { uid: string; apiCall: Props
     }
   }, [apiCall, path]);
   useEveryMinute(load);
-  useEffect(() => window.scrollTo({ top: 0 }), []);
+  // With braces: scrollTo returns a promise in new browsers, and React would take it for a clean-up function and crash.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, []);
 
   const upTo = thread?.messages.at(-1)?.id ?? 0;
   const send = async (text: string) => {

@@ -107,5 +107,5 @@ publish again in week 2 without a reminder.
 
 - One server process: rate limits and live updates are kept in memory.
 - Team invitations are links the customer sends. The app sends marketing emails only.
-- No password reset by email.
+- The password reset email needs Resend.
 - Posts publish at 09:00 UTC on their date.

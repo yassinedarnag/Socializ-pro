@@ -46,6 +46,7 @@ interface SwarmRunResult {
 }
 
 interface ObservabilityData {
+  unknownCostRuns: number;
   totalExecutions: number;
   totalRagQueries: number;
   totalJobRuns: number;
@@ -147,7 +148,7 @@ export function Wave5AutonomousTab({
         <Panel className="xl:col-span-7 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <Activity className="h-4 w-4 text-emerald-400" /> AI use and estimated cost
+              <Activity className="h-4 w-4 text-emerald-400" /> AI use and estimated cost this month
             </h3>
             <button type="button" onClick={loadTelemetryAndMemories} className={btnSecondaryCls}>
               {obsLoading ? 'Refreshing…' : 'Refresh Metrics'}
@@ -167,13 +168,14 @@ export function Wave5AutonomousTab({
               </div>
             </div>
             <div className="rounded-xl bg-[#070b15] border border-slate-800 p-2.5">
-              <div className="text-[10px] text-slate-400">Spend / Cap Used</div>
+              <div className="text-[10px] text-slate-400">Estimated cost / share of limit</div>
               <div className="font-mono font-bold text-orange-300">
-                ${(obs?.totalEstimatedCostUsd ?? 0).toFixed(4)} ({obs?.monthlyCapUtilizationPct ?? 0}%)
+                ${(obs?.totalEstimatedCostUsd ?? 0).toFixed(4)} ({obs?.monthlyCapUtilizationPct ?? '—'}%)
+                {Boolean(obs?.unknownCostRuns) && <div className="text-[10px] font-normal text-slate-400">without {obs?.unknownCostRuns} runs of unknown cost</div>}
               </div>
             </div>
             <div className="rounded-xl bg-[#070b15] border border-slate-800 p-2.5">
-              <div className="text-[10px] text-slate-400">Swarms / Memories / RAG</div>
+              <div className="text-[10px] text-slate-400">Team runs / memories kept / document searches</div>
               <div className="font-mono font-bold text-white">
                 {obs?.totalSwarmRuns ?? 0} / {obs?.totalMemories ?? 0} / {obs?.totalRagQueries ?? 0}
               </div>
@@ -181,7 +183,7 @@ export function Wave5AutonomousTab({
           </div>
           {obs && obs.modelBreakdown.length > 0 && (
             <div className="space-y-1">
-              <div className="text-[10px] font-mono uppercase text-slate-500">Observed Model Telemetry</div>
+              <div className="text-[10px] font-mono uppercase text-slate-500">By model</div>
               {obs.modelBreakdown.map((m) => (
                 <div key={m.model} className="rounded-lg bg-[#070b15] border border-slate-800 px-3 py-1.5 text-[11px] flex items-center justify-between gap-2">
                   <span className="font-mono text-white truncate">{m.model}</span>

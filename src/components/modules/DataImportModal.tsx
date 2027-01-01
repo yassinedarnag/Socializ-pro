@@ -127,10 +127,9 @@ export function DataImportPanel({
           backup: json,
         }),
       });
-      const summary = Object.entries(res.restored || {})
-        .map(([k, v]) => `${k}: ${v}`)
-        .join(', ');
-      const msg = `Workspace backup restored (${summary || 'no new rows'}).`;
+      const counts = (rows: Record<string, number>) => Object.entries(rows ?? {}).map(([k, v]) => `${k}: ${v}`).join(', ');
+      const left = counts(res.skipped);
+      const msg = `Brought back from the backup: ${counts(res.restored) || 'nothing'}.${left ? ` Not brought back: ${left}.` : ''}`;
       setResultMsg(msg);
       notify(msg, 'success');
       setBackupText('');

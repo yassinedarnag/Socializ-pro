@@ -200,6 +200,8 @@ export interface LlmObservabilitySummary {
   p50LatencyMs: number | null;
   p95LatencyMs: number | null;
   totalEstimatedCostUsd: number;
+  /** Runs whose cost is not known, and so not in the total. */
+  unknownCostRuns: number;
   monthlyCapUtilizationPct: number | null;
   modelBreakdown: Array<{ model: string; runs: number; avgLatencyMs: number; successPct: number }>;
 }
@@ -254,7 +256,7 @@ export function computeLlmObservabilityMetrics(params: {
     const model = (r.model || 'rag-engine').trim() || 'rag-engine';
     const cur = byModel.get(model) ?? { runs: 0, ok: 0, latencySum: 0 };
     cur.runs += 1;
-    if (!r.status || r.status === 'succeeded') cur.ok += 1;
+    if (r.status === 'succeeded') cur.ok += 1;
     cur.latencySum += Math.max(0, Number(r.latencyMs || 0));
     byModel.set(model, cur);
   }
@@ -271,6 +273,7 @@ export function computeLlmObservabilityMetrics(params: {
 
   return {
     totalExecutions: execs.length,
+    unknownCostRuns: execs.filter((e) => e.estimatedCostUsd == null).length,
     totalRagQueries: params.ragQueries.length,
     totalJobRuns: params.jobRunsCount,
     totalMemories: params.memoriesCount,

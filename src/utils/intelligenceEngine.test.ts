@@ -157,6 +157,8 @@ test('a workspace without records has no health score', () => {
   const empty = { accounts: [], journalEntries: [], invoices: [], agents: [], tasks: [], taskExecutions: [], approvals: [], knowledgeItems: [] };
   const report = analyzeWorkspaceIntelligence(empty);
   assert.deepEqual([report.overallHealthScore, report.grade], [null, null]);
+  const onlyPolicies = analyzeWorkspaceIntelligence({ ...empty, knowledgeItems: [{ id: 'kb', chunkCount: 3, embeddingStatus: 'indexed' }] as never });
+  assert.equal(onlyPolicies.overallHealthScore, null, 'starter documents say nothing about the business');
   const text = buildExecutiveMarkdownReport({
     workspaceName: 'Shop', revenue: 0, expenses: 0, netProfit: 0, isBalanced: true, report,
     deptScorecards: [], modelStats: computeModelPerformance([]), ragStats: computeRagAnalytics([]),

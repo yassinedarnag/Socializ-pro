@@ -444,7 +444,7 @@ export function AnalyticsModule({ data }: ModuleProps) {
                     ) : '—'}
                   </td>
                   <td className="p-2.5 font-mono text-slate-400">{d.avgLatencyMs !== null ? `${d.avgLatencyMs}ms` : '—'}</td>
-                  <td className="p-2.5 text-right font-mono text-orange-400">${d.totalRunCostUsd.toFixed(4)}</td>
+                  <td className="p-2.5 text-right font-mono text-orange-400">{d.unknownCostRuns && !d.totalRunCostUsd ? 'Unknown' : `$${d.totalRunCostUsd.toFixed(4)}${d.unknownCostRuns ? ' +' : ''}`}</td>
                 </tr>
               ))}
             </tbody>
@@ -465,7 +465,7 @@ export function AnalyticsModule({ data }: ModuleProps) {
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-mono font-bold text-emerald-400">{m.successRatePct}%</div>
-                      <div className="font-mono text-[10px] text-orange-400">${m.totalCostUsd.toFixed(4)}</div>
+                      <div className="font-mono text-[10px] text-orange-400">{m.unknownCostRuns === m.runs ? 'Cost unknown' : `$${m.totalCostUsd.toFixed(4)}${m.unknownCostRuns ? ` + ${m.unknownCostRuns} unknown` : ''}`}</div>
                     </div>
                   </div>
                 ))}

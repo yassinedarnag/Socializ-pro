@@ -1,0 +1,78 @@
+# What works, what does not
+
+An honest list of every feature, from the full audit of January 2027. Each line has one of these words:
+
+- **Works**: tested from the button to the database, here, with the real server and a real PostgreSQL.
+- **Works, outside service not tested**: the code is complete and tested against a stand-in of the service. The real
+  service could not be reached from the test machine. Do one real test after you add the keys (see `GO_LIVE.md`).
+- **Needs a server of yours**: works only after you connect the named service. Until then the button is off and says why.
+- **Not available**: does not exist. Nothing on screen says otherwise.
+
+Words on screen: numbers come from records. A number nobody knows is shown as unknown, never as 0 or as a guess.
+Estimates and projections are called estimates.
+
+## Customer side
+
+| Feature | Status | Limits |
+| --- | --- | --- |
+| Sign-up with email and password, forgotten password, delete my account | Works; the password email needs Resend | |
+| Sign-in with Google | Works, outside service not tested | Needs your Firebase project |
+| Home, to-do list, goals, business review, health checks, opportunities | Works | From recorded data only |
+| Leads (public form, board, import), journeys, sources | Works | No tracking on other websites |
+| Landing pages and page tests | Works | No own domain. No tests of emails or posts |
+| Posts, ads, calendar, approval link, comments | Works | Without AI, simple texts from the customer's own words |
+| AI texts everywhere | Works, outside service not tested | Needs Gemini or another AI server. Credits are used only when the AI gave a usable text |
+| Publishing to LinkedIn | Works, outside service not tested | Personal profile only. Posts go out at 09:00 UTC on their day |
+| Publishing to Instagram, TikTok, X, Facebook, YouTube | Not available | Copy the post and share it by hand |
+| Email campaigns, review requests and points by email | Works, outside service not tested | Needs Resend and your own domain |
+| SMS and WhatsApp | Not available | |
+| Reviews through your own form, loyalty points | Works | Google and Facebook reviews are typed in by hand |
+| Shop orders | Works with a CSV file | No direct Shopify or WooCommerce connection |
+| Search engines: page settings, sitemap, website check | Works | No Google Search Console data, so no positions |
+| Competitors: public web pages, read weekly | Works | No social networks, ads or traffic of others |
+| Campaigns and ROI | Works with numbers typed in | No connection to Meta, Google or TikTok Ads |
+| Forecast and What If | Works | Simple statistics from own records, shown as a range. Needs 6 full months |
+| Pictures, graphics, video scripts | Works | No AI pictures and no video files for customers |
+| Team, roles, invitation links | Works | The customer sends the link; the app does not email it |
+| Plans, limits, card payments | Works, outside service not tested | Needs Stripe. Until then the plan buttons are off and say why |
+
+## Owner side
+
+| Feature | Status | Limits |
+| --- | --- | --- |
+| Customers, income, messages, plans, setup checks | Works | Income is what Stripe confirmed |
+| Clients, sales, tasks, finance, operations, content, support | Works | The ledger is for overview, not for tax filing |
+| Approvals | Works | Budgets from $1,000, contracts and publishing wait for a person |
+| AI employees run a task | Works, outside service not tested | They write results. They do not act in other programs, except through tools you connect |
+| Automation rules and background jobs | Works | Checked every minute by one server |
+| Webhooks in and out, MCP tools | Works, outside service not tested | |
+| Documents and questions about them | Works | Search by words without an AI; search by meaning needs an AI that makes embeddings |
+| Questions about data (SQL analyst) | Works, outside service not tested | Reads only. Without AI it says so; it never shows a made-up query |
+| List of AI models | Works | "Ready" only when a server you connected offers that exact model |
+| Speech, writing down speech | Needs a server of yours | Gemini, Whisper or a TTS server |
+| Pictures, picture editing, video, music | Needs a server of yours | `IMAGE_GEN_…`, `IMAGE_EDIT_…`, `VIDEO_GEN_…`, `MUSIC_GEN_…`. Results are stored |
+| Live updates | Works | Several server processes need a shared message service such as Redis: not built |
+| HR, podcasts, 3D models, council debate, model training | Switched off | `LABS_ENABLED` in `src/config/features.ts`. Not part of this audit |
+
+## Estimates, and where they come from
+
+- AI cost: tokens × the list price in the code, for models with a known price. Others count as "unknown cost".
+- Margin of a plan: $0.008 per AI credit, an assumption. Real AI costs stand in the customer list.
+- Writing check of a post (0–100): fixed rules about length, line breaks and a call to action. Not a prediction of sales.
+- Scores given by an AI (decisions, comparisons) are its opinion and are labelled that way.
+
+## Example data
+
+A new company starts empty. `SEED_EXAMPLE_DATA=true` fills a **new** one with invented records for a demonstration; the
+screens then say so and offer a button that removes them. Accounts made before January 2027 have that button too.
+
+## How it was tested
+
+- `npm test`: rules and calculations. `npm run test:integration`: the real server with a real database and stand-ins for
+  Stripe, LinkedIn, Resend and the AI.
+- A browser opened every page of both sides and pressed every button it could, on a full and on an empty company. It left
+  out buttons that delete, download or sign out; those have their own tests only in part.
+- Known security warnings in packages: one, moderate, in `esbuild`. It concerns only its development server, which this
+  app does not run.
+
+Not tested: many users at once, other browsers than Chromium, screen readers.

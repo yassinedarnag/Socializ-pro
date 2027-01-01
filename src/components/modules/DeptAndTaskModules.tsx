@@ -581,7 +581,8 @@ export function TaskCenterModule({ data, onRefresh, apiCall, notify, onOpenAppro
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); handleExecute(t); }}
-                              disabled={runningId === t.id}
+                              disabled={runningId === t.id || !agent}
+                              title={agent ? undefined : 'Open the task and choose an AI employee first'}
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-[10px] font-semibold cursor-pointer disabled:opacity-50"
                             >
                               {runningId === t.id ? <RotateCw className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}

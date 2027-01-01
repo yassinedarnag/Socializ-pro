@@ -147,6 +147,8 @@ import { startHealthMonitor, stopHealthMonitor } from './src/services/businessHe
 import { startPostPublisher, stopPostPublisher } from './src/services/postPublisher.ts';
 import { ensureDefaultSaasPlans } from './src/services/saasPlatformService.ts';
 
+// The placeholder of older .env.example files is no key. With it, AI would look ready and every call would fail.
+if (process.env.GEMINI_API_KEY === 'MY_GEMINI_API_KEY') delete process.env.GEMINI_API_KEY;
 const config = loadServerConfig();
 const PORT = config.port;
 const isProduction = config.isProduction;
@@ -2037,6 +2039,8 @@ Return ONLY raw JSON with no markdown fences.`,
       const accRows = await db.select().from(accounts).where(eq(accounts.workspaceId, workspaceId));
       const validCodes = new Set(accRows.map((a) => a.code));
       const summary: Record<string, number> = {};
+      // What is in the file and not brought back, so nobody believes it was: sections without a rule below, and rows that miss something.
+      const skipped: Record<string, number> = Object.fromEntries(Object.entries(checked.sections).map(([key, rows]) => [key, rows.length]));
       const actor = req.user!.email || 'Owner';
 
       const insertRows = async (
@@ -2049,13 +2053,14 @@ Return ONLY raw JSON with no markdown fences.`,
         const rows = checked.sections[key];
         if (!rows?.length) return;
         let count = 0;
-        for (const r of rows.slice(0, 200)) {
+        for (const r of rows) {
           const mapped = mapper(r);
           if (!mapped) continue;
           await db.insert(table).values({ ...mapped, ...(code ? { [code.field]: await nextCode(code.kind, workspaceId) } : {}), id: newId(prefix), workspaceId });
           count++;
         }
         if (count > 0) summary[key] = count;
+        skipped[key] = rows.length - count;
       };
 
       await insertRows('clients', clients, 'cli', (r) =>
@@ -2089,12 +2094,19 @@ Return ONLY raw JSON with no markdown fences.`,
       await insertRows('sops', sops, 'sop', (r) =>
         r.title && r.content ? { title: String(r.title), category: String(r.category || 'Procedure'), content: String(r.content), version: String(r.version || '1.0') } : null,
       );
+      await insertRows('opportunities', opportunities, 'opp', (r) =>
+        r.title ? { title: String(r.title), valueUsd: Number(r.valueUsd) || 0, stage: String(r.stage || 'new_lead'), probabilityPct: Math.min(100, Math.max(0, Number(r.probabilityPct) || 0)), expectedCloseDate: String(r.expectedCloseDate || '') } : null,
+      );
+      await insertRows('seoItems', seoItems, 'seo', (r) =>
+        r.keyword ? { keyword: String(r.keyword), auditIssue: String(r.auditIssue || ''), recommendation: String(r.recommendation || ''), priority: String(r.priority || 'medium'), status: String(r.status || 'open') } : null,
+      );
       await insertRows('knowledgeItems', knowledgeItems, 'kn', (r) =>
         r.title && r.summary ? { title: String(r.title), scope: String(r.scope || 'Company Policies'), summary: String(r.summary) } : null,
       );
 
-      await writeAudit(workspaceId, req.user!.uid, actor, 'workspace.backup_restored', 'workspace', workspaceId, `Restored backup counts: ${JSON.stringify(summary)}`);
-      res.status(201).json({ ok: true, restored: summary });
+      const notRestored = Object.fromEntries(Object.entries(skipped).filter(([, n]) => n > 0));
+      await writeAudit(workspaceId, req.user!.uid, actor, 'workspace.backup_restored', 'workspace', workspaceId, `Restored: ${JSON.stringify(summary)}. Not restored: ${JSON.stringify(notRestored)}`);
+      res.status(201).json({ ok: true, restored: summary, skipped: notRestored });
     } catch (error) {
       handleDbError(res, error, 'POST /api/import/workspace-backup');
     }

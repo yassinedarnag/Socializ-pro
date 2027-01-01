@@ -1,6 +1,6 @@
 {
-  "name": "SOCIALIZ",
-  "description": "AI Company Operating System uniting an AI-powered agency, AI-operated internal departments, and a multi-tenant AI workforce SaaS platform.",
+  "name": "MULTIVERSE ADVANCE",
+  "description": "A marketing workspace for small businesses, with an owner console to run it.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

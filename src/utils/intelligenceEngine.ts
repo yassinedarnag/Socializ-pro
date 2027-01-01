@@ -320,7 +320,7 @@ export function analyzeWorkspaceIntelligence(input: IntelligenceInput): Intellig
       category: 'knowledge',
       title: `${lowFeedbackRagCount} Low-Confidence / Negative RAG Queries`,
       evidence: 'Users downvoted or retrieval confidence fell below 0.35.',
-      recommendation: 'Expand Knowledge Base coverage and approve QA pairs in Training & Fine-Tuning.',
+      recommendation: 'Add documents about these questions to the Knowledge Base.',
       targetModule: 'dashboard',
       openKnowledgeRag: true,
     });
@@ -358,8 +358,10 @@ export function analyzeWorkspaceIntelligence(input: IntelligenceInput): Intellig
     { score: aiReadinessScore, weight: 0.22 },
   ].filter((part): part is { score: number; weight: number } => part.score !== null);
   const totalWeight = known.reduce((sum, part) => sum + part.weight, 0);
+  // The policies every new company starts with say nothing about how the business does.
+  const hasBusinessRecords = financialHealthScore !== null || operationalHealthScore !== null;
   const overallHealthScore =
-    totalWeight > 0 ? clampScore(known.reduce((sum, part) => sum + part.score * part.weight, 0) / totalWeight) : null;
+    hasBusinessRecords ? clampScore(known.reduce((sum, part) => sum + part.score * part.weight, 0) / totalWeight) : null;
   const grade = overallHealthScore === null ? null : gradeFromScore(overallHealthScore);
 
   const scoreText = overallHealthScore === null ? 'No score yet: there are no business records' : `Health ${overallHealthScore}/100 (Grade ${grade})`;
@@ -603,6 +605,8 @@ export interface DepartmentScorecard {
   failedTasks: number;
   completionRatePct: number | null;
   totalRunCostUsd: number;
+  /** Runs whose cost is not known, and so not in the total. */
+  unknownCostRuns: number;
   avgLatencyMs: number | null;
 }
 
@@ -642,6 +646,7 @@ export function computeDepartmentScorecards(
       failedTasks: failed,
       completionRatePct: deptTasks.length > 0 ? roundMoney((completed / deptTasks.length) * 100) : null,
       totalRunCostUsd,
+      unknownCostRuns: deptExecs.filter((e) => e.estimatedCostUsd === null).length,
       avgLatencyMs,
     };
   });
@@ -768,7 +773,7 @@ export function buildExecutiveMarkdownReport(params: {
     '## AI Model Performance',
     ...(modelStats.length === 0
       ? ['- No recorded AI executions yet.']
-      : modelStats.map((m) => `- **${m.model}**: ${m.runs} run(s) · ${m.successRatePct}% success · ${m.avgLatencyMs}ms avg · $${m.totalCostUsd.toFixed(4)}`)),
+      : modelStats.map((m) => `- **${m.model}**: ${m.runs} run(s) · ${m.successRatePct}% success · ${m.avgLatencyMs}ms avg · ${m.unknownCostRuns === m.runs ? 'cost unknown' : `$${m.totalCostUsd.toFixed(4)}${m.unknownCostRuns ? ` + ${m.unknownCostRuns} run(s) of unknown cost` : ''}`}`)),
     '',
     '## Knowledge & RAG Quality',
     `- Total RAG Queries: ${ragStats.totalQueries}`,

@@ -1679,7 +1679,7 @@ export function EnterpriseLabsPanel({
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-mono text-2xl font-bold text-emerald-400">{scoreOut.score}/100</span>
                 <StatusBadge status={scoreOut.verdict} />
-                <span className="font-mono text-slate-400">confidence {Math.round(scoreOut.confidence * 100)}% · risk {scoreOut.riskLevel} · {scoreOut.model}</span>
+                <span className="font-mono text-slate-400">the AI says it is {Math.round(scoreOut.confidence * 100)}% sure · risk {scoreOut.riskLevel} · {scoreOut.model}</span>
               </div>
               <ul className="list-disc list-inside text-slate-300 space-y-0.5">
                 {scoreOut.reasons.map((r, i) => <li key={i}>{r}</li>)}

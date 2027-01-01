@@ -513,6 +513,23 @@ test('company tools use real records, and say so when something is not known or 
   const words = (await api('POST', '/api/media/translate-text', { text: 'Hello', targetLanguages: ['French', 'German'] })).body.translations;
   assert.deepEqual(words.map((w: any) => [w.translation, Boolean(w.error)]), [['Bonjour', false], ['', true]]);
 
+  // Questions about the data: the query comes from the AI, reads only this workspace, and is never made up.
+  aiAnswer = () => '```sql\nSELECT name FROM clients ORDER BY name LIMIT 3\n```';
+  const asked = await api('POST', '/api/analytics/nl2sql', { question: 'Which clients do we have?' });
+  assert.equal(asked.status, 200, JSON.stringify(asked.body));
+  const own = (await pool.query('SELECT name FROM clients WHERE workspace_id = $1', [ws])).rows.map((r) => r.name);
+  assert.ok(asked.body.rows.length > 0 && asked.body.rows.every((r: any) => own.includes(r.name)));
+  aiAnswer = () => 'DELETE FROM clients';
+  assert.equal((await api('POST', '/api/analytics/nl2sql', { question: 'Delete them' })).status, 400);
+  aiAnswer = () => null;
+  assert.equal((await api('POST', '/api/analytics/nl2sql', { question: 'Which clients do we have?' })).status, 503, 'no fixed query in place of an answer');
+  const use = (await api('GET', `/api/observability/metrics?workspaceId=${ws}`)).body;
+  assert.ok(use.totalExecutions >= use.unknownCostRuns, JSON.stringify(use));
+
+  // Restoring a backup says what it could not bring back.
+  const restored = (await api('POST', '/api/import/workspace-backup', { backup: { opportunities: [{ title: 'Deal', valueUsd: 50 }, { valueUsd: 5 }], campaigns: [{ name: 'Old', budgetUsd: 5000 }] } })).body;
+  assert.deepEqual([restored.restored, restored.skipped], [{ opportunities: 1 }, { opportunities: 1, campaigns: 1 }]);
+
   // The investment sum uses only the numbers given.
   assert.equal((await api('POST', '/api/analytics/financial-model', {})).status, 400);
   const sum = (await api('POST', '/api/analytics/financial-model', { initialOutlay: 1000, cashflows: [1100], discountRate: 0.05 })).body;

@@ -6,8 +6,8 @@ MULTIVERSE ADVANCE is an AI Business Operating System (BOS) featuring 18 integra
 ## Stack
 - **Frontend**: React 19, Vite, Tailwind CSS v4, TypeScript
 - **Backend**: Express (`server.ts`) serving both `/api/*` and the Vite client
-- **Database**: Cloud SQL PostgreSQL (38 normalized tables via Drizzle ORM in `src/db/schema.ts`)
-- **Authentication**: Firebase Authentication (Google Sign-In) with cryptographic Bearer token verification on every protected API endpoint (`src/middleware/auth.ts`)
+- **Database**: Cloud SQL PostgreSQL (tables via Drizzle ORM in `src/db/schema.ts`)
+- **Authentication**: accounts with email and password, and Google Sign-In through Firebase; every protected API call is checked (`src/middleware/auth.ts`)
 - **AI Execution**: Server-side `@google/genai` Interactions API using shared models (`gemini-helium`, `gemini-3.5-flash-lite`, `gemini-4-hydrogen`) with `store: false`
 
 ## Environment Variables (Server-Side Only)
@@ -34,7 +34,7 @@ Never place secrets or API key inputs in browser UI code.
 - Every `/api/*` route except the public ones (health, sign-in, lead form, approval board, signed webhooks) requires a session via `requireAuth`.
 - Customer accounts can only call `/api/customer/*` and a few session routes (`enforceProductAccess`).
 - A workspace can name a server secret only for a host the operator paired it with in `TENANT_SECRET_BINDINGS`.
-- Every query verifies `workspaces.owner_uid === req.user.uid` so customer SaaS workspaces remain strictly isolated.
+- Every route checks that the caller owns the workspace or is a member with the right role.
 - Sensitive operations (`budget_spend`, `contract`, `legal_compliance`, `publishing`, or runs `>= $1,000`) automatically trigger a Human Approval Gate.
 - Audit logs record workspace initialization, approvals, task runs, journal postings, and backups.
 
@@ -48,6 +48,4 @@ These services are **not** bundled inside the preview container and appear hones
 - **Redis**: Distributed job queue (PostgreSQL row locking via `tasks.locked_by` is active by default)
 
 ## Current Limitations
-- Binary image and video rendering are not connected; Content Studio generates text assets, image prompts, and video scripts.
-- Direct publishing covers text posts to a LinkedIn personal profile. Other networks and the social inbox are not connected.
-- The built-in double-entry ledger is intended for operational tracking and reconciled trial balances rather than statutory tax submission.
+See [FEATURE_STATUS.md](FEATURE_STATUS.md).
