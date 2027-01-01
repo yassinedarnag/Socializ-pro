@@ -4,6 +4,7 @@ import { isOwnerEmail } from '../config/env.ts';
 import { isCustomerApiPath, isHiddenApiPath, isPlatformStaffRole } from '../config/features.ts';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { verifyLocalSessionToken, type VerifiedLocalUser } from '../lib/localAuth.ts';
+import { wasDeletedAfter } from '../services/accountDeletion.ts';
 import { isLocalSessionToken } from '../utils/passwordHash.ts';
 
 export type AuthenticatedPrincipal = (Partial<DecodedIdToken> & {
@@ -55,6 +56,10 @@ export const requireAuth = async (
 
   try {
     const decoded = await adminAuth.verifyIdToken(token);
+    if (await wasDeletedAfter(decoded.uid, decoded.auth_time * 1000)) {
+      res.status(401).json({ error: 'This account was deleted. Sign in again to start a new one.' });
+      return;
+    }
     // The role is ours to decide: never trust a "role" claim that arrives in the token.
     const role = isOwnerEmail(decoded.email, decoded.email_verified === true) ? 'owner' : 'customer';
     req.user = { ...decoded, role, authProvider: 'google' };

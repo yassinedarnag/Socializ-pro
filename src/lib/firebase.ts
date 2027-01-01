@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { getAuth, deleteUser, GoogleAuthProvider, reauthenticateWithPopup, signInWithPopup, signOut } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
@@ -57,6 +57,24 @@ export async function restoreLocalSession(): Promise<void> {
 }
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
+
+/** Asks Google again who is there. Fails for any other Google account than the signed-in one. */
+export async function confirmWithGoogle(): Promise<void> {
+  await auth.authStateReady();
+  if (!auth.currentUser) throw new Error('Please sign in again.');
+  await reauthenticateWithPopup(auth.currentUser, googleAuthProvider);
+  await auth.currentUser.getIdToken(true);
+}
+
+/** After the account is deleted here: removes the sign-in record that Google keeps for this app too. */
+export async function removeGoogleSignIn(): Promise<void> {
+  try {
+    if (auth.currentUser) await deleteUser(auth.currentUser);
+  } catch (err) {
+    console.error('The Google sign-in record could not be removed', err);
+    await signOut(auth).catch(() => undefined);
+  }
+}
 
 export async function logOut(): Promise<void> {
   const tokenToRevoke = inMemoryLocalToken;

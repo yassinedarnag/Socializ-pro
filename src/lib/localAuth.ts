@@ -103,6 +103,8 @@ function setSessionCookie(res: Response, session: { token: string; expiresAt: st
   res.cookie(SESSION_COOKIE, session.token, { ...sessionCookieOptions(), expires: new Date(session.expiresAt) });
 }
 
+export const clearSessionCookie = (res: Response) => void res.clearCookie(SESSION_COOKIE, sessionCookieOptions());
+
 const sessionCookieOptions = () => ({
   httpOnly: true,
   sameSite: 'strict' as const,

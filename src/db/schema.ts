@@ -1027,6 +1027,14 @@ export const localAuthSessions = pgTable('local_auth_sessions', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+/** Left after someone deletes their account: a fingerprint, no name or address. One row per deleted business. */
+export const accountDeletions = pgTable('account_deletions', {
+  id: serial('id').primaryKey(),
+  uidHash: text('uid_hash').notNull(),
+  workspaceId: text('workspace_id'), // the business is gone, so this refers to nothing
+  deletedAt: timestamp('deleted_at').defaultNow().notNull(),
+}, (t) => [index('account_deletions_uid_idx').on(t.uidHash), index('account_deletions_workspace_idx').on(t.workspaceId)]);
+
 /** The owner's terms and privacy policy. Each change is a new row; the newest one counts, and empty means offline. */
 export const legalTexts = pgTable('legal_texts', {
   id: serial('id').primaryKey(),

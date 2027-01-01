@@ -22,6 +22,7 @@ import { AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type Icon3dName, type
 import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
+import { DeleteAccount } from './DeleteAccount.tsx';
 import { LegalLinks } from '../LegalLinks.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
 import { CompetitorsWorkspace } from './CompetitorsWorkspace.tsx';
@@ -1393,6 +1394,8 @@ export function CustomerPortal({
               )}
             </fieldset>
           )}
+          {/* A person's own account: shown even if the workspace did not load, never in the owner's preview. */}
+          {tab === 'billing' && !onBackToOwner && <DeleteAccount apiCall={apiCall} />}
         </main>
       </div>
     </div>

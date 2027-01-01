@@ -26,6 +26,7 @@ let serverLog = '';
 type Call = { method: string; path: string; body: string; headers: http.IncomingHttpHeaders };
 const calls: Call[] = [];
 const stripeSubs = new Map<string, any>();
+let stripeDown = false;
 let stripeHooks: Array<{ url: string; status: string; enabled_events: string[] }> = [];
 let linkedInStatus = 201;
 /** Pages of made-up customer websites, by host and path: [status, body, headers]. */
@@ -48,6 +49,10 @@ const fake = http.createServer((req, res) => {
     if (path.startsWith('/api.stripe.com/v1/subscriptions/')) {
       const sub = stripeSubs.get(path.split('/').pop()!);
       if (!sub) return send(404, { error: { message: 'No such subscription' } });
+      if (req.method === 'DELETE') {
+        if (stripeDown) return send(500, {});
+        sub.status = 'canceled';
+      }
       if (req.method === 'POST') {
         const p = new URLSearchParams(body);
         for (const k of ['workspaceId', 'planId', 'billingCycle']) sub.metadata[k] = p.get(`metadata[${k}]`);
@@ -75,6 +80,7 @@ const fake = http.createServer((req, res) => {
       if (mail.to[0].startsWith('flaky') && known.tries === 1) return send(500, {});
       return send(200, { id: known.id });
     }
+    if (path.startsWith('/identitytoolkit.googleapis.com/')) return send(200, { users: [{ localId: JSON.parse(body).localId[0] }] });
     const site = sites.get(path);
     if (site) return res.writeHead(site[0], { 'Content-Type': 'text/html', ...site[2] }).end(site[1]);
     return send(404, {});
@@ -151,6 +157,7 @@ async function startServer(extra: Record<string, string> = {}) {
       LINKEDIN_CLIENT_ID: 'li-id',
       LINKEDIN_CLIENT_SECRET: 'li-secret',
       SOCIAL_TOKEN_KEY: crypto.randomBytes(32).toString('base64'),
+      FIREBASE_AUTH_EMULATOR_HOST: `127.0.0.1:${(fake.address() as AddressInfo).port}`, // accepts unsigned tokens
       GEMINI_API_KEY: '',
       TRUST_PROXY_HOPS: '1',
       PUBLISH_INTERVAL_SECONDS: '1',
@@ -978,6 +985,78 @@ test('forgot password: a link by email that works once, and tells nobody who has
   assert.deepEqual([(await login('brand new pass 1')).status, (await login('brand new pass 2')).status].sort(), [200, 401]);
   assert.equal((await call('GET', '/api/auth/me', { token: u.token })).status, 401, 'signed out everywhere');
   await until('the notice', async () => mails(/was changed/).length === 1);
+});
+
+test('delete my account: ends the plan, removes everything they own, and only that', { skip }, async () => {
+  const from = (n: number) => ({ 'X-Forwarded-For': `10.19.0.${n}` });
+  const u = await register('leaver', from(1));
+  const host = await register('stayer', from(2));
+  const mail = `leaver-${run}@example.com`;
+  const bye = (token: string, body: object) => call('POST', '/api/customer/account/delete', { token, body });
+  const sure = { password: 'correct horse 9', understood: true };
+  const plan = (await pool.query('SELECT id FROM saas_plans LIMIT 1')).rows[0].id;
+  const now = Math.floor(Date.now() / 1000);
+  const addSub = (id: string, ws: string) => stripeSubs.set(id, { id, status: 'active', customer: 'cus_bye', metadata: { workspaceId: ws, planId: plan, billingCycle: 'monthly' }, items: { data: [{ id: 'si', current_period_start: now, current_period_end: now + 1000, price: { product: 'p' } }] } });
+  addSub('sub_bye', u.ws);
+  assert.equal((await stripeEvent('customer.subscription.created', { id: 'sub_bye' })).status, 200);
+
+  // A business with a picture used in a post and as logo, a lead, and a place in someone else's team.
+  await call('POST', '/api/customer/leads', { token: u.token, body: { workspaceId: u.ws, name: 'Lead of leaver', email: 'l@example.com' } });
+  await pool.query(`INSERT INTO workspace_members (id, workspace_id, email, uid, display_name, role, status) VALUES ($1, $2, $3, $4, 'Leaver', 'editor', 'active')`, [`m-${run}`, host.ws, mail, u.uid]);
+  await pool.query(`INSERT INTO brand_assets (id, workspace_id, name, type, width, height, bytes, hash, small_type) VALUES ($1, $2, 'Logo', 'image/png', 1, 1, 1, 'h', 'image/png')`, [`pic-${run}`, u.ws]);
+  assert.equal((await pool.query('UPDATE customer_brand_kits SET logo_id = $1 WHERE workspace_id = $2', [`pic-${run}`, u.ws])).rowCount, 1);
+  await pool.query(`INSERT INTO posts (id, workspace_id, platform, handle, caption, status, image_id) SELECT $1, $2, 'LinkedIn', '@x', 'x', 'draft', $3`, [`post-${run}`, u.ws, `pic-${run}`]);
+  const info = (await call('GET', '/api/customer/account', { token: u.token })).body;
+  assert.deepEqual([info.email, info.google, info.businesses.length, info.businesses[0].leads, info.businesses[0].paidPlan, info.teams.length], [mail, false, 1, 1, true, 1]);
+
+  const exists = async () => (await pool.query('SELECT count(*)::int AS n FROM workspaces WHERE id = $1', [u.ws])).rows[0].n;
+  assert.equal((await bye(u.token, { ...sure, password: 'wrong' })).status, 403);
+  assert.equal((await bye(u.token, { password: sure.password })).status, 400);
+  stripeDown = true;
+  assert.equal((await bye(u.token, sure)).status, 502);
+  stripeDown = false;
+  assert.deepEqual([await exists(), stripeSubs.get('sub_bye').status], [1, 'active'], 'nothing is deleted while the plan could still cost money');
+
+  assert.equal((await bye(u.token, sure)).status, 200);
+  assert.equal(stripeSubs.get('sub_bye').status, 'canceled');
+  const { rows: tables } = await pool.query(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'workspace_id' AND table_name <> 'account_deletions'`);
+  for (const t of tables) assert.equal((await pool.query(`SELECT count(*)::int AS n FROM "${t.table_name}" WHERE workspace_id = $1`, [u.ws])).rows[0].n, 0, t.table_name);
+  for (const t of ['users', 'local_auth_accounts', 'local_auth_sessions', 'workspace_members']) assert.equal((await pool.query(`SELECT count(*)::int AS n FROM ${t} WHERE uid = $1`, [u.uid])).rows[0].n, 0, t);
+  assert.ok(!JSON.stringify((await pool.query('SELECT * FROM account_deletions')).rows).includes(u.uid), 'only a fingerprint stays');
+  assert.equal((await call('GET', '/api/bootstrap', { token: u.token })).status, 401);
+  assert.equal((await call('GET', '/api/bootstrap', { token: host.token })).body.activeWorkspaceId, host.ws, 'the other business is untouched');
+  await until('the goodbye', async () => [...mailbox.values()].some((m) => m.mail.to[0] === mail && /was deleted/.test(m.mail.subject)));
+
+  // A checkout page that was still open: the late payment does not keep running.
+  addSub('sub_late', u.ws);
+  assert.equal((await stripeEvent('checkout.session.completed', { subscription: 'sub_late' })).status, 200);
+  assert.equal(stripeSubs.get('sub_late').status, 'canceled');
+  // A workspace we never knew may belong to another server on the same Stripe account.
+  addSub('sub_foreign', 'ws-elsewhere');
+  await stripeEvent('customer.subscription.created', { id: 'sub_foreign' });
+  assert.equal(stripeSubs.get('sub_foreign').status, 'active');
+  // The address is free again.
+  await register('leaver', from(3));
+});
+
+test('delete my account with Google: needs a fresh sign-in, and an old one cannot bring it back', { skip }, async () => {
+  const uid = `google-${run}`;
+  const at = (secondsAgo: number) => {
+    const now = Math.floor(Date.now() / 1000);
+    const part = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const project = 'seismic-aquifer-s4flp';
+    return `${part({ alg: 'none', typ: 'JWT' })}.${part({ sub: uid, aud: project, iss: `https://securetoken.google.com/${project}`, iat: now, exp: now + 3600, auth_time: now - secondsAgo, email: `${uid}@example.com`, email_verified: true })}.`;
+  };
+  const old = at(3000);
+  assert.equal((await call('GET', '/api/bootstrap', { token: old })).status, 200);
+  const bye = (token: string) => call('POST', '/api/customer/account/delete', { token, body: { understood: true } });
+  assert.equal((await bye(old)).status, 403);
+  const fresh = at(2);
+  assert.equal((await bye(fresh)).status, 200);
+  for (const t of [old, fresh]) assert.equal((await call('GET', '/api/bootstrap', { token: t })).status, 401);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM users WHERE uid = $1', [uid])).rows[0].n, 0);
+  await new Promise((r) => setTimeout(r, 1100));
+  assert.equal((await call('GET', '/api/bootstrap', { token: at(0) })).status, 200, 'signing in again starts a new account');
 });
 
 test('email marketing: consent, approval, sending, reports, unsubscribe and results', { skip }, async () => {

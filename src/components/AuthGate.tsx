@@ -222,6 +222,10 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             </div>
           )}
 
+          {new URLSearchParams(window.location.search).get('account') === 'deleted' && (
+            <p role="status" className="mt-4 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">Your account and its data are deleted.</p>
+          )}
+
           {(localError || errorMessage) && (
             <div
               role="alert"

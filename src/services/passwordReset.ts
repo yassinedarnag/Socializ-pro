@@ -18,15 +18,16 @@ const fingerprint = (token: string) => crypto.createHash('sha256').update(token)
 /** Test mode sends nothing. The link may not be shown on the page instead: it would open anyone's account. */
 export const canResetPasswords = () => getEmailMode() === 'live';
 
-async function deliver(to: string, mail: { subject: string; html: string; text: string }): Promise<void> {
-  const messageId = `pwd-${crypto.randomBytes(16).toString('hex')}`;
+/** For emails about the account itself. */
+export async function deliver(to: string, mail: { subject: string; html: string; text: string }): Promise<void> {
+  const messageId = `acc-${crypto.randomBytes(16).toString('hex')}`;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, attempt * 2000));
     const result = await sendEmail({ messageId, fromName: 'MULTIVERSE ADVANCE', replyTo: null, to, unsubscribeUrl: null, ...mail });
     if (result.kind === 'accepted') return;
     if (result.kind !== 'retry') break;
   }
-  console.error('A password email could not be sent', { messageId });
+  console.error('An account email could not be sent', { messageId });
 }
 
 /** Tells nobody whether there is an account: the answer goes only to the mailbox. */

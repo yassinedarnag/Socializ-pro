@@ -40,8 +40,12 @@ IP addresses are used in memory to stop abuse and to choose a version during a p
 
 1. You are responsible for your customers' accounts. For the **leads and buyers of your customers** you probably work on
    their behalf. Ask if you need a data processing agreement.
-2. How long you keep data. **Nothing is deleted after a fixed time today.**
-3. Deleting an account. **Customers cannot do this themselves today.** They have to write to you, so give an address.
+2. How long you keep data. **Nothing is deleted after a fixed time today.** Your host's database backups keep deleted data
+   until they expire: check how many days.
+3. Deleting an account. Customers do this themselves under **Plan & Usage**. It ends the paid plan at once, without an
+   automatic refund, and deletes the businesses they own. What stays: a fingerprint of the account without name or address,
+   invoices at Stripe, emails in Resend's log, and, in other people's businesses, comments and the history with their name.
+   Single people on a customer's list (leads) are deleted by that customer.
 4. Refunds, cancelling, free trial, price changes, and who may sign up.
 5. AI texts can be wrong. Who checks them before they are published?
 6. In which countries your host and the companies above keep data.

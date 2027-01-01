@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { saasPlans, workspaceSubscriptions } from '../db/schema.ts';
+import { accountDeletions, saasPlans, workspaceSubscriptions } from '../db/schema.ts';
 import { getPublicAppUrl } from '../config/env.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
@@ -29,7 +29,7 @@ export function isStripeConfigured(env: NodeJS.ProcessEnv = process.env): boolea
   return Boolean(env.STRIPE_SECRET_KEY?.trim() && env.STRIPE_WEBHOOK_SECRET?.trim() && getPublicAppUrl(env));
 }
 
-async function stripeRequest<T>(method: 'GET' | 'POST', path: string, params: Record<string, string> = {}): Promise<T> {
+async function stripeRequest<T>(method: 'GET' | 'POST' | 'DELETE', path: string, params: Record<string, string> = {}): Promise<T> {
   const res = await fetch(`${STRIPE_API}${path}`, {
     method,
     headers: {
@@ -136,6 +136,15 @@ export async function createBillingPortalUrl(subscription: Subscription): Promis
   return session.url;
 }
 
+/** Ends a subscription at once. Stripe takes no further payments for it. Safe to repeat. */
+export async function cancelStripeSubscription(id: string): Promise<void> {
+  if (!isStripeConfigured()) throw new HttpError(503, 'Your paid plan could not be ended, so nothing was deleted. Please contact support.');
+  const path = `/subscriptions/${encodeURIComponent(id)}`;
+  const current = await stripeRequest<StripeSubscription>('GET', path);
+  if (current.status === 'canceled' || current.status === 'incomplete_expired') return;
+  await stripeRequest('DELETE', path);
+}
+
 export function mapStripeStatus(status: string): 'active' | 'past_due' | 'cancelled' | null {
   if (status === 'active' || status === 'trialing') return 'active';
   if (status === 'past_due' || status === 'unpaid' || status === 'paused') return 'past_due';
@@ -157,6 +166,14 @@ export async function syncStripeSubscription(stripeSubscriptionId: string): Prom
     db.select().from(workspaceSubscriptions).where(eq(workspaceSubscriptions.workspaceId, workspaceId)).limit(1),
     db.select().from(saasPlans).where(eq(saasPlans.id, planId)).limit(1),
   ]);
+  if (!local && status !== 'cancelled') {
+    // Paid in a checkout page that was still open when the account was deleted.
+    const [gone] = await db.select().from(accountDeletions).where(eq(accountDeletions.workspaceId, workspaceId)).limit(1);
+    if (gone) {
+      await cancelStripeSubscription(remote.id);
+      console.error('Ended a subscription that was bought for a deleted account. Check at Stripe if a refund is due.', { subscription: remote.id });
+    }
+  }
   if (!local || !plan) return false;
   // An old subscription ending must not switch off the one that replaced it.
   if (local.stripeSubscriptionId && local.stripeSubscriptionId !== remote.id && status !== 'active') return false;

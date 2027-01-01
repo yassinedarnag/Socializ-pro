@@ -1,3 +1,4 @@
+import { registerMyAccountRoutes } from './src/routes/myAccountRoutes.ts';
 import { registerOwnerLegalRoutes, registerPublicLegalRoutes } from './src/routes/legalRoutes.ts';
 import { GoogleGenAI } from '@google/genai';
 import crypto from 'node:crypto';
@@ -347,6 +348,7 @@ async function startServer() {
   app.use('/api', requireAuth, enforceProductAccess);
   registerProtectedAuthRoutes(app);
   registerOwnerLegalRoutes(app);
+  registerMyAccountRoutes(app, applyRateLimit);
   app.use('/api', applyRateLimit('general', 240));
   const aiRouteLimiter = applyRateLimit('ai', 45);
   app.use(

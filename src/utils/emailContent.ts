@@ -231,6 +231,15 @@ export function renderPasswordReset(f: { url: string; minutes: number }): { subj
   };
 }
 
+export function renderAccountDeleted(): { subject: string; html: string; text: string } {
+  const paragraphs = ['Your account at MULTIVERSE ADVANCE was deleted, with all its data. If you had a paid plan, it has ended.', 'This is the last email about this account. If that was not you, please contact us.'];
+  return {
+    subject: 'Your account was deleted',
+    html: layout({ title: 'Your account was deleted', color: ACCOUNT_COLOR, preheader: '', paragraphs, button: null, footer: 'You can create a new account at any time.' }),
+    text: paragraphs.join('\n\n'),
+  };
+}
+
 export function renderPasswordChanged(f: { appUrl: string }): { subject: string; html: string; text: string } {
   const paragraphs = ['The password of your account at MULTIVERSE ADVANCE was changed. You were signed out on all devices.', 'If that was not you, open the sign-in page and use "Forgot password?" right away.'];
   return {
