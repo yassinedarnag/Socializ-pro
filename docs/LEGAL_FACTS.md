@@ -21,6 +21,9 @@ IP addresses are used in memory to stop abuse and to choose a version during a p
 **Who can look at it:** the customer and their team. You, as owner of the platform, can open a customer's business to help.
 You can look, not change, and the visit is written into the history of that business ("Platform support", at most once an hour).
 
+**What you see about each customer:** name, email, when they joined, when they last opened the app, their plan and how much they use.
+You can also write private notes about a customer. The customer does not see them in the app. They are deleted together with the business.
+
 ## Which companies receive data
 
 | Company | When | What |

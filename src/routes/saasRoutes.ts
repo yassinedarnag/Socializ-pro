@@ -38,6 +38,7 @@ import {
 } from '../services/saasPlatformService.ts';
 import { legalLaunchItem } from './legalRoutes.ts';
 import { countExamples, removeExamples } from '../services/exampleData.ts';
+import { getOwnerCustomer, getOwnerHome, saveOwnerNotes } from '../services/ownerHomeService.ts';
 import { launchItems, runLiveChecks } from '../services/launchCheck.ts';
 import { requirePicture } from '../services/creativeService.ts';
 import { NETWORKS, rulesOf } from '../utils/postPreview.ts';
@@ -489,6 +490,21 @@ export function registerSaasRoutes(
       return sendError(res, err, 'The plan could not be ended.');
     }
   });
+
+  const ownerRoute = (fallback: string, fn: (req: AuthReq) => Promise<unknown>) => async (req: AuthReq, res: Response) => {
+    if (!requireOwner(req, res)) return;
+    try {
+      return res.json(await fn(req));
+    } catch (err) {
+      return sendError(res, err, fallback);
+    }
+  };
+  app.get('/api/owner/home', ownerRoute('Could not load your customers.', (req) => getOwnerHome(req.user!.uid)));
+  app.get('/api/owner/customers/:id', ownerRoute('Could not load this customer.', (req) => getOwnerCustomer(req.user!.uid, String(req.params.id))));
+  app.put('/api/owner/customers/:id/notes', ownerRoute('The notes could not be saved.', async (req) => {
+    await saveOwnerNotes(String(req.params.id), optionalString(req.body?.notes, 'notes', { maxLen: 2000 }) ?? '');
+    return { ok: true };
+  }));
 
   const examples = (fn: (wsId: string) => Promise<object>) => async (req: AuthReq, res: Response) => {
     if (!requireOwner(req, res)) return;

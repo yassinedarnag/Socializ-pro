@@ -16,22 +16,11 @@ import {
 } from 'lucide-react';
 import { LegalPagesPanel } from './LegalPagesPanel.tsx';
 import { LaunchCheck } from './LaunchCheck.tsx';
-import type { IncomeKind } from '../../utils/ownerIncome.ts';
+import { INCOME_LABEL, type IncomeKind } from '../../utils/ownerIncome.ts';
 import type { ModuleProps } from './shared.tsx';
 import { computePlanMarginGuidance } from '../../utils/marketingGrowthKit.ts';
 
-type ConsoleTab = 'tenants' | 'plans' | 'legal' | 'system';
-
-const INCOME_LABEL: Record<IncomeKind, string> = {
-  stripe: 'Pays by card',
-  test: 'Test payment, no money',
-  failed: 'Payment failed',
-  custom: 'You bill them yourself',
-  free: 'Free, switched on by you',
-  trial: 'On trial',
-  trial_ended: 'Trial ended',
-  none: 'No plan',
-};
+export type ConsoleTab = 'tenants' | 'plans' | 'legal' | 'system';
 
 const fmtMoney = (n: number) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(
@@ -43,8 +32,9 @@ export function OwnerSaasConsole({
   apiCall,
   notify,
   onOpenCustomerPreview,
-}: ModuleProps & { onOpenCustomerPreview?: (workspaceId: string) => void }) {
-  const [tab, setTab] = useState<ConsoleTab>('tenants');
+  initialTab = 'tenants',
+}: ModuleProps & { onOpenCustomerPreview?: (workspaceId: string) => void; initialTab?: ConsoleTab }) {
+  const [tab, setTab] = useState<ConsoleTab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -235,10 +225,10 @@ export function OwnerSaasConsole({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            SaaS & System Console
+            Plans & System
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Manage customer subscriptions, AI cost margins, PostgreSQL health, and live runtime diagnostics.
+            Plans, prices, legal pages and the health of the server.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -259,7 +249,7 @@ export function OwnerSaasConsole({
       <div className="inline-flex max-w-full flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80">
         {(
           [
-            { id: 'tenants', label: 'Tenants & Margins', icon: Building2 },
+            { id: 'tenants', label: 'Customer plans', icon: Building2 },
             { id: 'plans', label: 'Pricing Plans', icon: CreditCard },
             { id: 'legal', label: 'Legal pages', icon: Scale },
             { id: 'system', label: 'System & AI Health', icon: Activity },

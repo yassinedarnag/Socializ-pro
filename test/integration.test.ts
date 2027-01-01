@@ -280,6 +280,32 @@ test('an owner can still be created after customers sign up, but only with the t
   const { rows: cons } = await pool.query(`SELECT status FROM contracts WHERE id LIKE $1 ORDER BY id`, [`${seeded[0].entity_id}%`]);
   assert.deepEqual(cons.map((c) => c.status), ['active', 'awaiting_approval']);
 
+  // The owner's start page and one page per customer. Nobody else may read them.
+  const home = async () => (await call('GET', '/api/owner/home', { token })).body;
+  const mine = async () => (await home()).customers.find((x: any) => x.id === earlyAccount.ws);
+  const paths = ['/api/owner/home', `/api/owner/customers/${earlyAccount.ws}`];
+  for (const path of paths) assert.deepEqual([(await call('GET', path, { token: earlyAccount.token })).status, (await call('GET', path)).status], [403, 401]);
+  assert.equal((await call('PUT', `${paths[1]}/notes`, { token: earlyAccount.token, body: { notes: 'x' } })).status, 403);
+  assert.ok((await home()).summary.newThisWeek >= 1);
+  assert.ok(!(await home()).customers.some((x: any) => x.id === ws), 'my own company is not a customer');
+  assert.deepEqual([(await mine()).reasons, (await mine()).ownedByMe], [[], false]);
+  const { rows: [sub0] } = await pool.query('SELECT current_period_end, status FROM workspace_subscriptions WHERE workspace_id = $1', [earlyAccount.ws]);
+  await pool.query(`UPDATE workspaces SET created_at = now() - interval '5 days' WHERE id = $1`, [earlyAccount.ws]);
+  await pool.query(`UPDATE workspace_subscriptions SET status = 'trialing', current_period_end = now() + interval '2 days' WHERE workspace_id = $1`, [earlyAccount.ws]);
+  assert.deepEqual((await mine()).reasons.map((r: any) => r.kind), ['trial_ending', 'never_posted']);
+  await pool.query(`INSERT INTO posts (id, workspace_id, platform, handle, caption, status, publish_error) VALUES ($1, $2, 'linkedin', 'x', 'Our new cups', 'failed', 'LinkedIn said no')`, [`pst-home-${run}`, earlyAccount.ws]);
+  assert.deepEqual((await mine()).reasons.map((r: any) => r.kind), ['post_failed', 'trial_ending']);
+  assert.equal((await call('PUT', `${paths[1]}/notes`, { token, body: { notes: '  Called on Monday ' } })).status, 200);
+  const page = (await call('GET', paths[1], { token })).body;
+  assert.deepEqual([page.signIn, page.notes, page.failures[0].error, page.linkedIn, page.counts.team], ['password', 'Called on Monday', 'LinkedIn said no', false, 0]);
+  assert.ok(!/hash|token/i.test(Object.keys(page).join()));
+  for (const path of ['overview', 'home', 'usage', 'account']) assert.ok(!JSON.stringify((await call('GET', `/api/customer/${path}?workspaceId=${earlyAccount.ws}`, { token: earlyAccount.token })).body).includes('Called on Monday'), path);
+  assert.equal((await call('GET', '/api/owner/customers/nope', { token })).status, 404);
+  assert.equal((await call('PUT', '/api/owner/customers/nope/notes', { token, body: { notes: 'x' } })).status, 404);
+  await pool.query('DELETE FROM posts WHERE id = $1', [`pst-home-${run}`]);
+  await pool.query('UPDATE workspaces SET created_at = now() WHERE id = $1', [earlyAccount.ws]);
+  await pool.query('UPDATE workspace_subscriptions SET status = $2, current_period_end = $3, notes = \'\' WHERE workspace_id = $1', [earlyAccount.ws, sub0.status, sub0.current_period_end]);
+
   // The plan table: what Stripe runs is ended at Stripe, never just renamed here. By hand is not income.
   const c = earlyAccount;
   const tenant = async () => (await call('GET', '/api/owner/saas-overview', { token })).body.tenants.find((t: any) => t.workspaceId === c.ws);

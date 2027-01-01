@@ -9,6 +9,18 @@ export type IncomeKind =
   | 'trial_ended'
   | 'none';
 
+/** In words, for the owner. */
+export const INCOME_LABEL: Record<IncomeKind, string> = {
+  stripe: 'Pays by card',
+  test: 'Test payment, no money',
+  failed: 'Payment failed',
+  custom: 'You bill them yourself',
+  free: 'Free, switched on by you',
+  trial: 'On trial',
+  trial_ended: 'Trial ended',
+  none: 'No plan',
+};
+
 export interface IncomeInput {
   status: string;
   currentPeriodEnd: Date;

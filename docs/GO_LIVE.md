@@ -84,7 +84,7 @@ Do this before steps 6–8. Payments, LinkedIn and email all store this address,
 
 1. Open `APP_URL/?setup=owner`, and use the text from `OWNER_SETUP_TOKEN`.
 2. Remove `OWNER_SETUP_TOKEN` from the settings.
-3. In the menu open **SaaS & System → System & AI Health**. The list **Ready to launch?** shows what is still missing.
+3. In the menu open **Plans & System → System & AI Health**. The list **Ready to launch?** shows what is still missing.
    Come back to it after each step below.
 4. Look at **Telling visitors apart**. Compare the address there with what a search for "what is my IP" shows. If they
    differ, raise `TRUST_PROXY_HOPS` by 1, deploy and look again. With a wrong number, all visitors share one limit, and sign-in and
@@ -118,7 +118,7 @@ Do this first in Stripe's **test mode**.
    - `customer.subscription.updated`
    - `customer.subscription.deleted`
 3. Turn on Stripe's customer portal. Allow card updates and cancelling. Turn **off** plan changes there.
-4. Check your prices in **SaaS & System → Pricing Plans**. They are in US dollars. Ask an accountant about sales tax or VAT:
+4. Check your prices in **Plans & System → Pricing Plans**. They are in US dollars. Ask an accountant about sales tax or VAT:
    the app does not add it.
 
 **Check:** press **Test AI and payments now**: "Card payments" says **Works**. Then buy a plan as a customer with

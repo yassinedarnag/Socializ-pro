@@ -17,6 +17,7 @@ export type NavModuleId =
   | 'analytics'
   | 'automation'
   | 'settings'
+  | 'owner_home'
   | 'saas_console';
 
 export type AccentColor = 'orange' | 'purple' | 'blue' | 'green' | 'magenta' | 'amber' | 'cyan';

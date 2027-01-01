@@ -43,7 +43,8 @@ import { InvitePage } from './components/customer/InvitePage.tsx';
 import { ReturnPage } from './components/customer/ReturnPage.tsx';
 import { PublicLeadFormPage } from './components/customer/PublicLeadFormPage.tsx';
 import { ExampleNotice } from './components/modules/ExampleNotice.tsx';
-import { OwnerSaasConsole } from './components/modules/OwnerSaasConsole.tsx';
+import { OwnerHome } from './components/modules/OwnerHome.tsx';
+import { OwnerSaasConsole, type ConsoleTab } from './components/modules/OwnerSaasConsole.tsx';
 import type { ImportEntityType } from './utils/importExport.ts';
 
 const LAST_WORKSPACE_KEY = 'mv_last_workspace';
@@ -69,7 +70,8 @@ export default function App() {
   const authUser = localUser || firebaseUser;
   const [data, setData] = useState<BosBootstrapPayload | null>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
-  const [activeModule, setActiveModule] = useState<NavModuleId>('saas_console');
+  const [activeModule, setActiveModule] = useState<NavModuleId>('owner_home');
+  const [consoleTab, setConsoleTab] = useState<ConsoleTab>('tenants');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [darkMode, setDarkMode] = useState(() => {
@@ -417,6 +419,12 @@ export default function App() {
     onOpenKnowledgeRag: () => setRagHubOpen(true),
   };
 
+  const openConsole = (tab: ConsoleTab) => {
+    setConsoleTab(tab);
+    setActiveModule('saas_console');
+    window.scrollTo({ top: 0 });
+  };
+
   const renderModule = () => {
     switch (activeModule) {
       case 'dashboard': return <DashboardModule {...moduleProps} />;
@@ -437,9 +445,22 @@ export default function App() {
       case 'analytics': return <AnalyticsModule {...moduleProps} />;
       case 'automation': return <AutomationModule {...moduleProps} />;
       case 'settings': return <SettingsModule {...moduleProps} />;
+      case 'owner_home':
+        return (
+          <OwnerHome
+            apiCall={apiCall}
+            notify={notify}
+            name={data.user.displayName?.split(' ')[0] ?? ''}
+            onLookInside={(wsId) => setCustomerPreviewWsId(wsId)}
+            onOpenPlans={() => openConsole('tenants')}
+            onOpenLaunchCheck={() => openConsole('system')}
+          />
+        );
       case 'saas_console':
         return (
           <OwnerSaasConsole
+            key={consoleTab}
+            initialTab={consoleTab}
             {...moduleProps}
             onOpenCustomerPreview={(wsId) => setCustomerPreviewWsId(wsId)}
           />
@@ -488,7 +509,7 @@ export default function App() {
       }}
       onOpenSaasConsole={() => {
         setRagHubOpen(false);
-        setActiveModule('saas_console');
+        openConsole('tenants');
       }}
       onOpenCustomerStudio={() => setCustomerPreviewWsId(data.activeWorkspaceId)}
       dbReady={dbReady}
@@ -509,7 +530,7 @@ export default function App() {
         />
       ) : (
         <>
-          <ExampleNotice apiCall={apiCall} notify={notify} onRemoved={() => void loadBootstrap()} />
+          {activeModule !== 'owner_home' && <ExampleNotice apiCall={apiCall} notify={notify} onRemoved={() => void loadBootstrap()} />}
           {renderModule()}
         </>
       )}
