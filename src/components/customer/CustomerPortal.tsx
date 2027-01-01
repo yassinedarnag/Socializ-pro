@@ -22,6 +22,8 @@ import { AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type Icon3dName, type
 import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
+import { HelpWorkspace } from './HelpWorkspace.tsx';
+import { useEveryMinute } from '../../lib/useEveryMinute.ts';
 import { DeleteAccount } from './DeleteAccount.tsx';
 import { LegalLinks } from '../LegalLinks.tsx';
 import { JourneyWorkspace } from './JourneyWorkspace.tsx';
@@ -202,8 +204,14 @@ export function CustomerPortal({
   onSignOut,
   onBackToOwner,
 }: CustomerPortalProps) {
-  // The link in new-lead emails opens the inbox.
-  const [tab, setTab] = useState<CustomerTab>(() => (window.location.hash === '#open=leads' ? 'leads' : 'today'));
+  // Links in our emails open the inbox or the answer from support.
+  const [tab, setTab] = useState<CustomerTab>(() => ({ '#open=leads': 'leads', '#open=help': 'help' } as const)[window.location.hash] ?? 'today');
+  const [newAnswers, setNewAnswers] = useState(0);
+  const preview = Boolean(onBackToOwner);
+  const loadAnswers = useCallback(() => {
+    if (!preview) apiCall('/api/customer/support/unread').then((r: { unread: number }) => setNewAnswers(r.unread)).catch(() => undefined);
+  }, [apiCall, preview]);
+  useEveryMinute(loadAnswers);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [overview, setOverview] = useState<CustomerOverview | null>(null);
   const role: CustomerRole = overview?.role ?? 'viewer';
@@ -674,6 +682,7 @@ export function CustomerPortal({
         tab={tab}
         ready={home?.ready ?? {}}
         newLeads={home?.newLeads ?? 0}
+        newAnswers={newAnswers}
         onSelect={(next) => {
           setTab(next);
           setMobileNavOpen(false);
@@ -800,7 +809,7 @@ export function CustomerPortal({
 
         <nav aria-label="Main areas" className="dark side dock fixed inset-x-3 z-20 grid grid-cols-5 p-1.5 lg:hidden">
           {DOCK.map(([id, icon, label]) => {
-            const on = areaOf(tab) === areaOf(id);
+            const on = tab !== 'help' && areaOf(tab) === areaOf(id);
             return (
               <button key={id} type="button" aria-current={on ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }} className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs font-semibold cursor-pointer ${on ? 'seg-on' : 'text-slate-200'}`}>
                 <Icon3d name={icon} className="h-7 w-7" />
@@ -817,7 +826,16 @@ export function CustomerPortal({
               <button type="button" onClick={onBackToOwner} className="min-h-10 cursor-pointer font-semibold underline underline-offset-2">Back to my dashboard</button>
             </p>
           )}
-          {loading && !overview ? (
+          {newAnswers > 0 && tab !== 'help' && (
+            <p role="status" className="panel flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+              <span>You have an answer from support.</span>
+              <button type="button" onClick={() => setTab('help')} className={`${secondaryBtnCls} min-h-10`}>Read it</button>
+            </p>
+          )}
+          {/* Help must work even when the rest does not load. */}
+          {tab === 'help' ? (
+            <HelpWorkspace workspaceId={workspaceId} email={user.email} preview={preview} apiCall={apiCall} onSeen={loadAnswers} />
+          ) : loading && !overview ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[0, 1, 2, 3].map((k) => (
                 <div key={k} className="h-28 panel animate-pulse" />

@@ -231,6 +231,19 @@ export function renderPasswordReset(f: { url: string; minutes: number }): { subj
   };
 }
 
+/** Says that there is a message, not what is in it. */
+export function renderSupportNotice(f: { to: 'owner' | 'customer'; business: string; url: string }): { subject: string; html: string; text: string } {
+  const business = f.business.replace(/\s+/g, ' ').trim();
+  const title = f.to === 'customer' ? 'You have an answer' : `New message from ${business || 'a customer'}`;
+  const paragraphs = f.to === 'customer' ? ['We answered your message at MULTIVERSE ADVANCE. Sign in to read it.'] : [`${business || 'A customer'} wrote to you and waits for an answer.`, 'You get no more emails about this conversation until you have answered.'];
+  const label = f.to === 'customer' ? 'Read the answer' : 'Open the message';
+  return {
+    subject: title.slice(0, 150),
+    html: layout({ title, color: ACCOUNT_COLOR, preheader: '', paragraphs, button: { label, url: f.url }, footer: 'Please do not answer this email. Write in the app instead.' }),
+    text: [...paragraphs, `${label}: ${f.url}`, 'Please do not answer this email. Write in the app instead.'].join('\n\n'),
+  };
+}
+
 export function renderAccountDeleted(): { subject: string; html: string; text: string } {
   const paragraphs = ['Your account at MULTIVERSE ADVANCE was deleted, with all its data. If you had a paid plan, it has ended.', 'This is the last email about this account. If that was not you, please contact us.'];
   return {

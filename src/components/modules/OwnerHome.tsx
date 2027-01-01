@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronRight, Mail, Search } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, MessageSquare, Search } from 'lucide-react';
 import type { OwnerCustomer, OwnerCustomerDetails, OwnerHome as Home } from '../../services/ownerHomeService.ts';
 import type { LaunchItem } from '../../services/launchCheck.ts';
 import { INCOME_LABEL } from '../../utils/ownerIncome.ts';
@@ -12,6 +12,7 @@ interface Props {
   onLookInside: (workspaceId: string) => void;
   onOpenPlans: () => void;
   onOpenLaunchCheck: () => void;
+  onOpenMessages: (uid: string) => void;
 }
 
 const card = 'min-w-0 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#0c1322]';
@@ -37,7 +38,7 @@ const Problem = ({ text, again }: { text: string; again: () => void }) => (
 );
 
 export function OwnerHome(props: Props) {
-  const { apiCall, name, onOpenPlans, onOpenLaunchCheck } = props;
+  const { apiCall, name, onOpenPlans, onOpenLaunchCheck, onOpenMessages } = props;
   const [home, setHome] = useState<Home | null>(null);
   const [missing, setMissing] = useState<string[] | null>(null);
   const [error, setError] = useState('');
@@ -123,7 +124,7 @@ export function OwnerHome(props: Props) {
                     {c.reasons.map((r) => <p key={r.kind} className={r.kind === 'payment_failed' ? 'text-rose-700 dark:text-rose-300' : muted}>{r.text}</p>)}
                   </div>
                   <div className="flex gap-2">
-                    {!c.ownedByMe && <a href={`mailto:${encodeURIComponent(c.email)}`} className={quiet}><Mail aria-hidden className="h-4 w-4" /> Write<span className="sr-only"> to {c.name}</span></a>}
+                    {!c.ownedByMe && <button type="button" onClick={() => onOpenMessages(c.talkTo)} className={quiet}><MessageSquare aria-hidden className="h-4 w-4" /> {c.waitingMessages > 0 ? 'Answer' : 'Write'}<span className="sr-only"> to {c.name}</span></button>}
                     <button type="button" onClick={() => open(c.id)} className={main}>Details<span className="sr-only"> of {c.name}</span></button>
                   </div>
                 </li>
@@ -179,7 +180,7 @@ function CustomerRow({ c, onOpen }: { c: OwnerCustomer; onOpen: () => void }) {
   );
 }
 
-function CustomerPage({ id, apiCall, notify, onLookInside, onOpenPlans, onBack }: Props & { id: string; onBack: () => void }) {
+function CustomerPage({ id, apiCall, notify, onLookInside, onOpenPlans, onOpenMessages, onBack }: Props & { id: string; onBack: () => void }) {
   const [c, setC] = useState<OwnerCustomerDetails | null>(null);
   const [error, setError] = useState('');
   const [notes, setNotes] = useState('');
@@ -249,7 +250,7 @@ function CustomerPage({ id, apiCall, notify, onLookInside, onOpenPlans, onBack }
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="min-w-0 break-words font-display text-2xl font-bold sm:text-3xl">{c.name}</h1>
         <div className="flex flex-wrap gap-2">
-          {!c.ownedByMe && <a href={`mailto:${encodeURIComponent(c.email)}`} className={main}><Mail aria-hidden className="h-4 w-4" /> Write an email</a>}
+          {!c.ownedByMe && <button type="button" onClick={() => onOpenMessages(c.talkTo)} className={main}><MessageSquare aria-hidden className="h-4 w-4" /> {c.waitingMessages > 0 ? 'Answer' : 'Write a message'}</button>}
           <button type="button" onClick={() => onLookInside(c.id)} className={quiet}>Look inside</button>
         </div>
       </div>

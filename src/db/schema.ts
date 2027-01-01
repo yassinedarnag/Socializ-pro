@@ -1035,6 +1035,17 @@ export const accountDeletions = pgTable('account_deletions', {
   deletedAt: timestamp('deleted_at').defaultNow().notNull(),
 }, (t) => [index('account_deletions_uid_idx').on(t.uidHash), index('account_deletions_workspace_idx').on(t.workspaceId)]);
 
+/** Between a customer and the owner of the platform. One conversation per person; it goes with their account. */
+export const supportMessages = pgTable('support_messages', {
+  id: serial('id').primaryKey(),
+  uid: text('uid').references(() => users.uid, { onDelete: 'cascade' }).notNull(),
+  workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }), // what it was about
+  fromOwner: boolean('from_owner').notNull().default(false),
+  body: text('body').notNull(),
+  doneAt: timestamp('done_at'), // from the owner: seen. From the customer: answered, or no answer needed
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (t) => [index('support_messages_uid_idx').on(t.uid, t.id), index('support_messages_workspace_idx').on(t.workspaceId)]);
+
 /** The owner's terms and privacy policy. Each change is a new row; the newest one counts, and empty means offline. */
 export const legalTexts = pgTable('legal_texts', {
   id: serial('id').primaryKey(),

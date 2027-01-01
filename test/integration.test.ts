@@ -306,6 +306,46 @@ test('an owner can still be created after customers sign up, but only with the t
   await pool.query('UPDATE workspaces SET created_at = now() WHERE id = $1', [earlyAccount.ws]);
   await pool.query('UPDATE workspace_subscriptions SET status = $2, current_period_end = $3, notes = \'\' WHERE workspace_id = $1', [earlyAccount.ws, sub0.status, sub0.current_period_end]);
 
+  // A customer writes, the owner answers. One short email each way, and nobody else can read along.
+  const e = earlyAccount;
+  const tell = (text: unknown, as = e.token, workspaceId = e.ws) => call('POST', '/api/customer/support', { token: as, body: { workspaceId, text } });
+  const talk = `/api/owner/messages/with/${e.uid}`;
+  const mine2 = async () => (await call('GET', '/api/customer/support', { token: e.token })).body;
+  const unread = async () => (await call('GET', '/api/customer/support/unread', { token: e.token })).body.unread;
+  const ownerMail = (await pool.query(`SELECT email FROM users WHERE role = 'owner'`)).rows[0].email;
+  const notices = (to: string, subject: RegExp) => mailsTo(to).filter((m) => subject.test(m.mail.subject));
+  for (const bad of ['', '   ', 7, 'x'.repeat(4001)]) assert.equal((await tell(bad)).status, 400);
+  assert.equal((await tell('Hi', e.token, ws)).status, 403, 'not about a business of someone else');
+  assert.equal((await call('GET', '/api/customer/support')).status, 401);
+  for (const text of ['My <b>secret</b> question', 'And one more']) assert.equal((await tell(text)).status, 200);
+  await until('the note to the owner', async () => notices(ownerMail, /^New message from/).length);
+  assert.equal((await call('GET', '/api/owner/messages/waiting', { token })).body.waiting, 1);
+  assert.deepEqual([(await mine()).reasons[0].kind, (await mine()).waitingMessages, (await mine()).talkTo], ['message_waiting', 2, e.uid]);
+  const seenThen = (await call('GET', talk, { token })).body.messages;
+  assert.deepEqual(seenThen.map((x: any) => [x.body, x.fromOwner, x.done]), [['My <b>secret</b> question', false, false], ['And one more', false, false]]);
+  // A message that arrives while the owner types stays open.
+  await tell('Wait, a third');
+  const answer = (text: string, upTo: unknown, as = token) => call('POST', talk, { token: as, body: { text, upTo } });
+  assert.equal((await answer('x', 'all')).status, 400);
+  assert.equal((await answer('Here is how', seenThen.at(-1).id)).status, 200);
+  assert.equal((await call('GET', '/api/owner/messages', { token })).body.threads.find((t: any) => t.uid === e.uid).waiting, 1);
+  await call('POST', `${talk}/done`, { token, body: { upTo: 2_147_483_647 } });
+  assert.equal((await call('GET', '/api/owner/messages/waiting', { token })).body.waiting, 0);
+  await answer('PS', 0);
+  const note = (await until('the note to the customer', async () => notices(`early-${run}@example.com`, /You have an answer/)[0])) as any;
+  assert.match(note.mail.text, /#open=help/);
+  assert.ok(!JSON.stringify([...mailbox.values()]).match(/Here is how|secret<|secret\b.*question/), 'the text stays in the app');
+  assert.equal(await unread(), 2);
+  await call('POST', '/api/customer/support/seen', { token: e.token, body: { upTo: (await mine2()).messages.at(-1).id } });
+  assert.deepEqual([await unread(), (await call('GET', talk, { token })).body.messages.at(-1).done], [0, true]);
+  assert.deepEqual([notices(ownerMail, /^New message from/).length, notices(`early-${run}@example.com`, /You have an answer/).length], [1, 1]);
+  // Who may not: customers on the owner's side, the owner on a customer's side, strangers.
+  for (const path of ['/api/owner/messages', '/api/owner/messages/waiting', talk]) assert.equal((await call('GET', path, { token: e.token })).status, 403);
+  assert.equal((await answer('x', 0, e.token)).status, 403);
+  assert.equal((await tell('x', token)).status, 403);
+  assert.deepEqual((await call('GET', '/api/customer/support', { token: (await stranger()).token })).body.messages, []);
+  assert.equal((await call('GET', '/api/owner/messages/with/nobody', { token })).status, 404);
+
   // The plan table: what Stripe runs is ended at Stripe, never just renamed here. By hand is not income.
   const c = earlyAccount;
   const tenant = async () => (await call('GET', '/api/owner/saas-overview', { token })).body.tenants.find((t: any) => t.workspaceId === c.ws);
@@ -1084,6 +1124,7 @@ test('delete my account: ends the plan, removes everything they own, and only th
   await pool.query(`INSERT INTO brand_assets (id, workspace_id, name, type, width, height, bytes, hash, small_type) VALUES ($1, $2, 'Logo', 'image/png', 1, 1, 1, 'h', 'image/png')`, [`pic-${run}`, u.ws]);
   assert.equal((await pool.query('UPDATE customer_brand_kits SET logo_id = $1 WHERE workspace_id = $2', [`pic-${run}`, u.ws])).rowCount, 1);
   await pool.query(`INSERT INTO posts (id, workspace_id, platform, handle, caption, status, image_id) SELECT $1, $2, 'LinkedIn', '@x', 'x', 'draft', $3`, [`post-${run}`, u.ws, `pic-${run}`]);
+  await call('POST', '/api/customer/support', { token: u.token, body: { workspaceId: u.ws, text: 'Bye' } });
   const info = (await call('GET', '/api/customer/account', { token: u.token })).body;
   assert.deepEqual([info.email, info.google, info.businesses.length, info.businesses[0].leads, info.businesses[0].paidPlan, info.teams.length], [mail, false, 1, 1, true, 1]);
 
@@ -1101,7 +1142,7 @@ test('delete my account: ends the plan, removes everything they own, and only th
   assert.equal(stripeSubs.get('sub_bye').status, 'canceled');
   const { rows: tables } = await pool.query(`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'workspace_id' AND table_name <> 'account_deletions'`);
   for (const t of tables) assert.equal((await pool.query(`SELECT count(*)::int AS n FROM "${t.table_name}" WHERE workspace_id = $1`, [u.ws])).rows[0].n, 0, t.table_name);
-  for (const t of ['users', 'local_auth_accounts', 'local_auth_sessions', 'workspace_members']) assert.equal((await pool.query(`SELECT count(*)::int AS n FROM ${t} WHERE uid = $1`, [u.uid])).rows[0].n, 0, t);
+  for (const t of ['users', 'local_auth_accounts', 'local_auth_sessions', 'workspace_members', 'support_messages']) assert.equal((await pool.query(`SELECT count(*)::int AS n FROM ${t} WHERE uid = $1`, [u.uid])).rows[0].n, 0, t);
   assert.ok(!JSON.stringify((await pool.query('SELECT * FROM account_deletions')).rows).includes(u.uid), 'only a fingerprint stays');
   assert.equal((await call('GET', '/api/bootstrap', { token: u.token })).status, 401);
   assert.equal((await call('GET', '/api/bootstrap', { token: host.token })).body.activeWorkspaceId, host.ws, 'the other business is untouched');

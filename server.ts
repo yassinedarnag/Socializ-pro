@@ -1,5 +1,6 @@
 import { workspaceSubscriptions } from './src/db/schema.ts';
 import { endPaidPlans } from './src/services/accountDeletion.ts';
+import { registerSupportRoutes } from './src/routes/supportRoutes.ts';
 import { registerMyAccountRoutes } from './src/routes/myAccountRoutes.ts';
 import { registerOwnerLegalRoutes, registerPublicLegalRoutes } from './src/routes/legalRoutes.ts';
 import { GoogleGenAI } from '@google/genai';
@@ -351,6 +352,7 @@ async function startServer() {
   registerProtectedAuthRoutes(app);
   registerOwnerLegalRoutes(app);
   registerMyAccountRoutes(app, applyRateLimit);
+  registerSupportRoutes(app, applyRateLimit);
   app.use('/api', applyRateLimit('general', 240));
   const aiRouteLimiter = applyRateLimit('ai', 45);
   app.use(

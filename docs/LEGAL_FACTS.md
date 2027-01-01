@@ -14,6 +14,7 @@ can write the terms and the privacy policy. Publish the result in your dashboard
 | Email lists | Who agreed, when and how; who stopped; which emails were delivered or bounced. The row stays after someone stops, so they are not emailed again |
 | Orders, loyalty and reviews | What customers import or enter about their own buyers |
 | Visits to customers' landing pages | Time, page and source. No IP address, cookie or device id. Linked to a person only when they send the form |
+| Messages to you | What customers write under "Help & contact", and your answers. Only you and that person see them. Deleted with their account |
 | Plan and payment | Plan, status and Stripe's customer number. Card details stay at Stripe |
 
 IP addresses are used in memory to stop abuse and to choose a version during a page test. Your host may write its own logs.

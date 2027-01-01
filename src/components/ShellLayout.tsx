@@ -71,6 +71,9 @@ export const SIDEBAR_ITEMS: SidebarItem[] = [
 interface ShellLayoutProps {
   activeModule: NavModuleId;
   onSelectModule: (id: NavModuleId) => void;
+  /** Customers who wait for an answer. */
+  waitingCustomers: number;
+  onOpenMessages: () => void;
   workspaces: WorkspaceRecord[];
   activeWorkspaceId: string;
   onSwitchWorkspace: (wsId: string) => void;
@@ -100,6 +103,8 @@ interface ShellLayoutProps {
 
 export function ShellLayout({
   activeModule,
+  waitingCustomers,
+  onOpenMessages,
   onSelectModule,
   workspaces,
   activeWorkspaceId,
@@ -235,6 +240,19 @@ export function ShellLayout({
           >
           <LayoutDashboard className="h-4 w-4 shrink-0" />
           <span className="truncate">Home</span>
+        </button>
+        <button
+          type="button"
+          aria-current={activeModule === 'owner_messages' ? 'page' : undefined}
+          onClick={() => {
+            onOpenMessages();
+            setMobileMenuOpen(false);
+          }}
+          className={ownerItem(activeModule === 'owner_messages')}
+          >
+          <MessageSquare className="h-4 w-4 shrink-0" />
+          <span className="flex-1 truncate">Messages</span>
+          {waitingCustomers > 0 && <span className="rounded-full bg-rose-700 px-2 text-xs leading-5 text-white tabular-nums ring-1 ring-white/40">{waitingCustomers}<span className="sr-only"> waiting</span></span>}
         </button>
         {onOpenSaasConsole && (
           <button
@@ -387,6 +405,8 @@ export function ShellLayout({
               <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                 {activeModule === 'owner_home'
                   ? 'Home'
+                  : activeModule === 'owner_messages'
+                  ? 'Messages'
                   : activeModule === 'saas_console'
                   ? 'Plans & System'
                   : `${SIDEBAR_ITEMS.find((i) => i.id === activeModule)?.num} · ${SIDEBAR_ITEMS.find((i) => i.id === activeModule)?.label}`}

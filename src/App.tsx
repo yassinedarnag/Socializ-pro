@@ -42,7 +42,9 @@ import { ResetPasswordPage } from './components/PasswordPages.tsx';
 import { InvitePage } from './components/customer/InvitePage.tsx';
 import { ReturnPage } from './components/customer/ReturnPage.tsx';
 import { PublicLeadFormPage } from './components/customer/PublicLeadFormPage.tsx';
+import { useEveryMinute } from './lib/useEveryMinute.ts';
 import { ExampleNotice } from './components/modules/ExampleNotice.tsx';
+import { OwnerMessages } from './components/modules/OwnerMessages.tsx';
 import { OwnerHome } from './components/modules/OwnerHome.tsx';
 import { OwnerSaasConsole, type ConsoleTab } from './components/modules/OwnerSaasConsole.tsx';
 import type { ImportEntityType } from './utils/importExport.ts';
@@ -70,7 +72,9 @@ export default function App() {
   const authUser = localUser || firebaseUser;
   const [data, setData] = useState<BosBootstrapPayload | null>(null);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
-  const [activeModule, setActiveModule] = useState<NavModuleId>('owner_home');
+  const [activeModule, setActiveModule] = useState<NavModuleId>(() => (window.location.hash === '#open=messages' ? 'owner_messages' : 'owner_home'));
+  const [talkTo, setTalkTo] = useState<string | null>(null);
+  const [waitingCustomers, setWaitingCustomers] = useState(0);
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>('tenants');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -259,6 +263,13 @@ export default function App() {
     };
   }, [authUser, activeWorkspaceId, loadBootstrap]);
 
+  const isStaff = Boolean(data) && (localUser?.role || data?.user.role || '').toLowerCase() !== 'customer';
+  const loadWaiting = useCallback(() => {
+    // A missing number is no reason to disturb. The page itself shows errors.
+    if (isStaff) apiCall('/api/owner/messages/waiting').then((r: { waiting: number }) => setWaitingCustomers(r.waiting)).catch(() => undefined);
+  }, [isStaff, apiCall]);
+  useEveryMinute(loadWaiting);
+
   if (window.location.pathname.startsWith('/return/')) {
     return (
       <ErrorBoundary>
@@ -425,6 +436,13 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
+  const openMessages = (uid: string | null) => {
+    setRagHubOpen(false);
+    setTalkTo(uid);
+    setActiveModule('owner_messages');
+    window.scrollTo({ top: 0 });
+  };
+
   const renderModule = () => {
     switch (activeModule) {
       case 'dashboard': return <DashboardModule {...moduleProps} />;
@@ -454,8 +472,11 @@ export default function App() {
             onLookInside={(wsId) => setCustomerPreviewWsId(wsId)}
             onOpenPlans={() => openConsole('tenants')}
             onOpenLaunchCheck={() => openConsole('system')}
+            onOpenMessages={openMessages}
           />
         );
+      case 'owner_messages':
+        return <OwnerMessages key={talkTo} apiCall={apiCall} startWith={talkTo} onChanged={loadWaiting} />;
       case 'saas_console':
         return (
           <OwnerSaasConsole
@@ -477,6 +498,8 @@ export default function App() {
     <ErrorBoundary>
     <ShellLayout
       activeModule={activeModule}
+      waitingCustomers={waitingCustomers}
+      onOpenMessages={() => openMessages(null)}
       onSelectModule={(id) => {
         setRagHubOpen(false);
         setActiveModule(id);
@@ -530,7 +553,7 @@ export default function App() {
         />
       ) : (
         <>
-          {activeModule !== 'owner_home' && <ExampleNotice apiCall={apiCall} notify={notify} onRemoved={() => void loadBootstrap()} />}
+          {!activeModule.startsWith('owner_') && <ExampleNotice apiCall={apiCall} notify={notify} onRemoved={() => void loadBootstrap()} />}
           {renderModule()}
         </>
       )}

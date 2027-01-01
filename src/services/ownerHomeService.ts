@@ -6,6 +6,7 @@ import { HttpError } from '../middleware/security.ts';
 import { reasonsFor, urgency, type Reason } from '../utils/ownerAttention.ts';
 import type { IncomeKind } from '../utils/ownerIncome.ts';
 import { getOwnerSaasOverview } from './saasPlatformService.ts';
+import { waitingByBusiness } from './supportService.ts';
 
 export interface OwnerCustomer {
   id: string;
@@ -22,6 +23,9 @@ export interface OwnerCustomer {
   cancelsOn: string | null;
   posts: number;
   failedPosts: number;
+  waitingMessages: number;
+  /** Whose conversation to open: the one who waits, or else the owner of the business. */
+  talkTo: string;
   reasons: Reason[];
 }
 export interface OwnerHome {
@@ -41,11 +45,12 @@ export interface OwnerCustomerDetails extends OwnerCustomer {
 }
 
 async function listCustomers(ownerUid: string) {
-  const [overview, people, written] = await Promise.all([
+  const [overview, people, written, waiting] = await Promise.all([
     getOwnerSaasOverview(),
     // Opening the app updates the person's row, so its time is the last visit.
     db.select({ id: workspaces.id, uid: users.uid, person: users.displayName, email: users.email, seen: users.updatedAt }).from(workspaces).innerJoin(users, eq(users.uid, workspaces.ownerUid)),
     db.select({ id: posts.workspaceId, n: count(), failed: sql<number>`count(*) FILTER (WHERE ${posts.status} = 'failed')::int` }).from(posts).groupBy(posts.workspaceId),
+    waitingByBusiness(),
   ]);
   const personOf = new Map(people.map((p) => [p.id, p]));
   const postsOf = new Map(written.map((p) => [p.id, p]));
@@ -53,7 +58,7 @@ async function listCustomers(ownerUid: string) {
     const who = personOf.get(t.workspaceId);
     if (t.type === 'internal_company' || !who) return [];
     const { income, currentPeriodEnd, cancelsOn, planName } = t.subscription;
-    const facts = { posts: postsOf.get(t.workspaceId)?.n ?? 0, failedPosts: postsOf.get(t.workspaceId)?.failed ?? 0, ownedByMe: who.uid === ownerUid };
+    const facts = { posts: postsOf.get(t.workspaceId)?.n ?? 0, failedPosts: postsOf.get(t.workspaceId)?.failed ?? 0, waitingMessages: waiting.get(t.workspaceId)?.n ?? 0, ownedByMe: who.uid === ownerUid };
     return [{
       id: t.workspaceId,
       name: t.name,
@@ -66,6 +71,7 @@ async function listCustomers(ownerUid: string) {
       monthlyUsd: income.monthlyUsd,
       periodEnd: currentPeriodEnd,
       cancelsOn,
+      talkTo: waiting.get(t.workspaceId)?.uid ?? who.uid,
       ...facts,
       reasons: reasonsFor({ ...facts, income: income.kind, periodEnd: new Date(currentPeriodEnd), cancelsOn: cancelsOn ? new Date(cancelsOn) : null, joinedAt: new Date(t.createdAt) }),
     }];
