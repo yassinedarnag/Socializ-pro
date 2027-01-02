@@ -54,6 +54,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
     localStorage.setItem(`mv_example_${workspaceId}`, on ? 'shown' : 'hidden');
     setExample(on);
   };
+  const business = roleCan(role, 'business');
   const mayDecide = roleCan(role, 'results');
 
   const decide = async (url: string, method: string, body: object, message: string) => {
@@ -79,7 +80,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
   const tasks = (home?.tasks ?? []).filter((t) => !guiding || (t.kind === 'now' && t.section !== 'calendar'));
   const first = tasks[0];
   // The example takes the place of cards that would all be empty.
-  const noNumbers = home?.hasNumbers === false && example;
+  const noNumbers = !business || (home?.hasNumbers === false && example);
   const waiting = tasks.filter((t) => t.kind === 'now').length;
   const shown = showAll ? tasks : tasks.slice(0, SHOWN);
 
@@ -89,10 +90,10 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
     <section aria-label="Setup" className={`${cardCls} space-y-3`}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-display text-base font-semibold">Set up your business</h2>
-        <span className={`${mutedCls} tabular-nums`}>{checklist.length - steps.length} of {checklist.length} done</span>
+        {business && <span className={`${mutedCls} tabular-nums`}>{checklist.length - steps.length} of {checklist.length} done</span>}
       </div>
       <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-        {steps.map((s) => (
+        {(business ? steps : steps.filter((s) => mayDoStep(s.section) && (s.id !== 'calendar' || roleCan(role, 'approve')))).map((s) => (
           <li key={s.id} className="py-2.5 flex items-center gap-3 text-sm">
             <AreaTile tab={s.section} className="h-8 w-8" />
             <span className="min-w-0 flex-1">{s.label}</span>
@@ -111,7 +112,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-      <section aria-label="Welcome" className={`hero flex min-h-60 flex-col justify-center gap-4 p-6 pb-44 sm:p-9 sm:pb-40 md:pb-9 ${home && !guiding ? 'xl:col-span-8' : 'xl:col-span-12'}`}>
+      <section aria-label="Welcome" className={`hero flex min-h-60 flex-col justify-center gap-4 p-6 pb-44 sm:p-9 sm:pb-40 md:pb-9 ${home && business && !guiding ? 'xl:col-span-8' : 'xl:col-span-12'}`}>
         <div className="md:max-w-[52%]">
           <h1 className="font-display text-3xl 2xl:text-4xl font-bold tracking-tight text-balance">{guiding ? `Welcome, ${firstName}!` : `${greeting(new Date().getHours())}, ${firstName}!`}</h1>
           <p className="mt-2 text-base">{guiding ? 'Three steps: your business, a page that collects leads, and your first post.' : first ? `First for ${businessName}: ${first.title}.` : home ? `Nothing is waiting for you at ${businessName}.` : businessName}</p>
@@ -122,7 +123,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
           </div>
         )}
       </section>
-      {home && !guiding && (
+      {home && business && !guiding && (
           <GoalsCard metrics={home.metrics} setup={{ done: checklist.length - steps.length, total: checklist.length }} onOpen={onOpenSection} className="xl:col-span-4" />
       )}
       </div>
@@ -234,7 +235,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
       </div>
 
       {home && !guiding && !noNumbers && <LeadPanels data={home} onOpen={onOpenSection} />}
-      {home && !home.hasNumbers && <HomeExample ym={home.period.ym} guiding={guiding} shown={example} mayOpen={mayDoStep} onShow={showExample} onOpen={onOpenSection} />}
+      {home && business && !home.hasNumbers && <HomeExample ym={home.period.ym} guiding={guiding} shown={example} mayOpen={mayDoStep} onShow={showExample} onOpen={onOpenSection} />}
     </div>
   );
 }

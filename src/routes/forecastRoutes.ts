@@ -7,7 +7,7 @@ import { workspaceRoute } from './workspaceGuards.ts';
 export function registerForecastRoutes(app: Express) {
   app.get(
     '/api/customer/forecast',
-    workspaceRoute('view', async (_req, res, workspaceId) => {
+    workspaceRoute('business', async (_req, res, workspaceId) => {
       const { findings, ...data } = await getForecast(workspaceId);
       res.json({ ...data, suggestions: await listUndecided(workspaceId, findings) });
     }),

@@ -1,5 +1,5 @@
 import { and, asc, eq, gte, inArray, ne, or } from 'drizzle-orm';
-import type { CustomerRole } from '../config/customerRoles.ts';
+import { roleCan, type CustomerRole } from '../config/customerRoles.ts';
 import { db } from '../db/index.ts';
 import { businessActions, clients, posts, socialConnections } from '../db/schema.ts';
 import { daysBetween } from '../utils/businessHealth.ts';
@@ -28,6 +28,14 @@ const orNull = <T>(module: string, work: Promise<T>): Promise<T | null> =>
     console.error('Home page: a module failed', { module, err });
     return null;
   });
+
+type PostRow = { id: string; status: string; platform: string; scheduledFor: string; caption: string };
+const weekOf = (today: string, rows: PostRow[]) =>
+  Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(Date.parse(today) + i * 86_400_000).toISOString().slice(0, 10);
+    return { day, posts: rows.filter((p) => p.status !== 'failed' && p.scheduledFor.startsWith(day)).length };
+  });
+const upcomingOf = (today: string, rows: PostRow[]) => rows.filter((p) => p.scheduledFor >= today && p.status !== 'failed').slice(0, 4);
 
 export async function getHome(workspaceId: string, role: CustomerRole, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
@@ -67,6 +75,17 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
   // An action from an earlier month is still open, so its suggestion is not new.
   const findings = (await listUndecided(workspaceId, found)).filter((f) => !actions.some((a) => a.findingKey === f.key));
 
+  // Writers and designers see their posts, but no customers and no money.
+  if (!roleCan(role, 'business')) {
+    return {
+      period: facts.period, hasNumbers: false, metrics: [], trend: { revenue: [], new_customers: [], new_leads: [] }, pipeline: [], health: null, leadSources: [], newLeads: 0, guide: null,
+      week: weekOf(today, postRows),
+      tasks: buildTodayTasks({ role, today, newLeads: [], posts: postRows, linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired', findings: [], behind: [], actions: [] }),
+      upcoming: upcomingOf(today, postRows),
+      ready: { experiments: false, forecast: false, whatif: false },
+    };
+  }
+
   return {
     period: facts.period,
     hasNumbers: facts.hasNumbers,
@@ -74,10 +93,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     trend: facts.trend,
     pipeline: facts.pipeline,
     health: health?.checks.map(({ key, label, status }) => ({ key, label, status })) ?? null,
-    week: Array.from({ length: 7 }, (_, i) => {
-      const day = new Date(Date.parse(today) + i * 86_400_000).toISOString().slice(0, 10);
-      return { day, posts: postRows.filter((p) => p.status !== 'failed' && p.scheduledFor.startsWith(day)).length };
-    }),
+    week: weekOf(today, postRows),
     leadSources: facts.contributions.filter((c) => c.leads > 0).map((c) => ({ label: c.source, value: c.leads })),
     tasks: buildTodayTasks({
       role,
@@ -89,7 +105,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
       behind: facts.goals.filter((g) => g.status === 'behind').map((g) => g.metric),
       actions: actions.map((a) => ({ id: a.id, findingKey: a.findingKey, title: a.title, detail: a.detail, section: sectionOfAction(a.findingKey) })),
     }),
-    upcoming: postRows.filter((p) => p.scheduledFor >= today && p.status !== 'failed').slice(0, 4),
+    upcoming: upcomingOf(today, postRows),
     newLeads: leads.length,
     guide,
     /** Pages that need a history of records. The menu keeps them apart until they can say something. */

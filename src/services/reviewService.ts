@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { describeVoice } from '../utils/brandVoice.ts';
 import { businessTransactions, clients, customerBrandKits, customerReviews, reviewRequests, reviewSettings, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
@@ -156,7 +157,7 @@ export async function draftReply(workspaceId: string, id: string): Promise<{ tex
   const businessName = brandKit.businessName || workspace.name;
   const template = { text: buildReplyTemplate(review, businessName), source: 'template' as const };
   if (quotas.aiCredits.remaining < REPLY_AI_CREDITS) return template;
-  const facts = JSON.stringify({ businessName, brandVoice: brandKit.brandVoice, stars: review.rating, reviewer: review.authorName, review: review.body });
+  const facts = JSON.stringify({ businessName, brandVoice: describeVoice(brandKit), stars: review.rating, reviewer: review.authorName, review: review.body });
   try {
     const ai = await generateSmartCompletionWithFallback({
       workspaceId,

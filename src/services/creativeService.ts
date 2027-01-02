@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, sql, sum } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { brandAssets, customerBrandKits, landingPages, pageExperiments, posts, webVisits, workspaces } from '../db/schema.ts';
+import { describeVoice } from '../utils/brandVoice.ts';
+import { agencyBrands, brandAssets, customerBrandKits, landingPages, pageExperiments, posts, webVisits, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { HttpError } from '../middleware/security.ts';
 import { usesOnlyKnownNumbers, type Finding } from '../utils/businessIntelligence.ts';
@@ -75,7 +76,7 @@ export async function getPageImages(workspaceId: string, imageId: string | undef
 
 /** Where each picture is used right now. Published posts are history, so they do not count. */
 async function findUses(workspaceId: string): Promise<Map<string, string[]>> {
-  const [kits, pages, waiting, tests] = await Promise.all([
+  const [kits, pages, waiting, tests, agency] = await Promise.all([
     db.select({ logoId: customerBrandKits.logoId }).from(customerBrandKits).where(eq(customerBrandKits.workspaceId, workspaceId)),
     db.select({ name: landingPages.name, draft: sql<string | null>`${landingPages.draft}->>'imageId'`, live: sql<string | null>`${landingPages.live}->>'imageId'` }).from(landingPages).where(eq(landingPages.workspaceId, workspaceId)),
     db.select({ imageId: posts.imageId, platform: posts.platform, on: posts.scheduledFor }).from(posts).where(and(eq(posts.workspaceId, workspaceId), isNotNull(posts.imageId), inArray(posts.status, NOT_PUBLISHED))),
@@ -84,10 +85,12 @@ async function findUses(workspaceId: string): Promise<Map<string, string[]>> {
       .from(pageExperiments)
       .innerJoin(landingPages, eq(landingPages.id, pageExperiments.pageId))
       .where(and(eq(pageExperiments.workspaceId, workspaceId), inArray(pageExperiments.status, ['draft', 'running']))),
+    db.select({ logoId: agencyBrands.logoId }).from(agencyBrands).where(eq(agencyBrands.workspaceId, workspaceId)),
   ]);
   const uses = new Map<string, string[]>();
   const add = (id: string | null, what: string) => id && uses.set(id, [...(uses.get(id) ?? []), what]);
   for (const k of kits) add(k.logoId, 'Logo');
+  for (const a of agency) add(a.logoId, 'Logo of your agency');
   for (const p of pages) for (const id of new Set([p.draft, p.live])) add(id, `Landing page "${p.name}"`);
   for (const t of tests) add(t.imageId, `Test of "${t.name}"`);
   for (const p of waiting) add(p.imageId, `${p.platform} post${p.on ? ` for ${p.on.slice(0, 10)}` : ''}`);
@@ -197,7 +200,7 @@ export async function writeSlides(workspaceId: string, topic: string): Promise<{
   const businessName = brandKit.businessName || workspace.name;
   const template = buildSlides({ topic, businessName, primaryOffer: brandKit.primaryOffer });
   if (quotas.aiCredits.remaining < SLIDES_AI_CREDITS) return { slides: template, source: 'template' };
-  const facts = JSON.stringify({ topic, businessName, offer: brandKit.primaryOffer, audience: brandKit.targetAudience, brandVoice: brandKit.brandVoice, industry: brandKit.industry });
+  const facts = JSON.stringify({ topic, businessName, offer: brandKit.primaryOffer, audience: brandKit.targetAudience, brandVoice: describeVoice(brandKit), industry: brandKit.industry });
   try {
     const ai = await generateSmartCompletionWithFallback({
       workspaceId,

@@ -21,7 +21,7 @@ export function registerMediaJobRoutes(app: Express, helpers: RouteHelpers) {
   app.get(base, workspaceRoute('view', async (_req, res, workspaceId) => res.json(await getMediaJobs(workspaceId))));
   app.post(
     base,
-    workspaceRoute('content', async (req, res, workspaceId) => {
+    workspaceRoute('design', async (req, res, workspaceId) => {
       const b = req.body as Record<string, unknown>;
       const kind = pick(b.kind, MADE_KINDS, 'a picture or a video');
       const plan = kind === 'reel' ? readReelPlan(b.plan) : null;
@@ -46,7 +46,7 @@ export function registerMediaJobRoutes(app: Express, helpers: RouteHelpers) {
   );
   app.delete(
     `${base}/:id`,
-    workspaceRoute('content', async (req, res, workspaceId) => {
+    workspaceRoute('design', async (req, res, workspaceId) => {
       const job = await removeMediaJob(workspaceId, String(req.params.id));
       const stopped = ['queued', 'running'].includes(job.status);
       await helpers.writeAudit(workspaceId, req, `customer.media_${job.kind}_${stopped ? 'stopped' : 'removed'}`, 'media_job', job.id, `${stopped ? 'Stopped before it was ready' : 'Removed from the list'}: "${job.prompt.slice(0, 200)}"`);
@@ -62,7 +62,7 @@ export function registerMediaJobRoutes(app: Express, helpers: RouteHelpers) {
   // A video from the customer's phone. The body is the file itself.
   app.post(
     '/api/customer/videos',
-    workspaceRoute('content', async (req, res, workspaceId) => {
+    workspaceRoute('design', async (req, res, workspaceId) => {
       if (Number(req.headers['content-length']) > MAX_UPLOAD_BYTES) throw new HttpError(413, `A video can have up to ${MAX_UPLOAD_BYTES / 1_000_000} MB.`);
       const name = String(req.query.name ?? '').normalize('NFC').replace(/\.\w{2,5}$/, '').replace(/[\p{Cc}\s_]+/gu, ' ').trim().slice(0, 80) || 'My video';
       const job = await receiveVideo(workspaceId, name, req);

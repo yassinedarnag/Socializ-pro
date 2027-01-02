@@ -36,10 +36,12 @@ describe('usage insights', () => {
 
 it('gives each customer role exactly its permissions', () => {
   const allowed = (r: CustomerRole) => CUSTOMER_PERMISSIONS.filter((p) => roleCan(r, p)).join(' ');
-  assert.equal(allowed('viewer'), 'view');
-  assert.equal(allowed('editor'), 'view content');
-  assert.equal(allowed('manager'), 'view content approve leads results settings');
-  assert.equal(allowed('admin'), 'view content approve leads results settings team');
+  assert.equal(allowed('viewer'), 'view business');
+  assert.equal(allowed('editor'), 'view business content design');
+  assert.equal(allowed('manager'), 'view business content design approve leads results settings review');
+  assert.equal(allowed('account_manager'), 'view business content design approve leads results review');
+  assert.deepEqual([allowed('copywriter'), allowed('designer'), allowed('client')], ['view content', 'view design', 'review']);
+  assert.equal(allowed('admin'), 'view business content design approve leads results settings team clients review');
   assert.equal(allowed('owner'), CUSTOMER_PERMISSIONS.join(' '));
   assert.deepEqual(['owner', 'cfo', '', 'admin'].map(toCustomerRole), ['viewer', 'viewer', 'viewer', 'admin']);
 });

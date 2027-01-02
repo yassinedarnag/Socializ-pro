@@ -12,9 +12,12 @@ import { setLocalSession, signInWithGoogle, type LocalSessionUser } from '../lib
 import { ForgotPasswordPage } from './PasswordPages.tsx';
 import { LegalLinks } from './LegalLinks.tsx';
 import { MultiverseLogo } from './MultiverseBranding.tsx';
+import { AgencyMark, useHostBrand } from './customer/AgencyMark.tsx';
 import { LanguagePicker } from '../i18n/LanguagePicker.tsx';
 
 export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
+  // On the address of an agency people sign in to work with that agency. They see its name, not ours.
+  const host = useHostBrand();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -148,13 +151,13 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
         <div className="order-2 lg:order-1 lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between relative auth-scene lg:min-h-[36rem]">
           <div>
             <div className="flex items-center gap-3">
-              <MultiverseLogo className="h-10 w-10 rounded-xl bg-[#0c1330]" />
+              {host ? <><AgencyMark brand={host} className="h-10 w-10" /><h1 className="font-display text-xl font-bold tracking-tight text-white">{host.name}</h1></> : host === null && <><MultiverseLogo className="h-10 w-10 rounded-xl bg-[#0c1330]" />
               <div>
                 <h1 className="font-display text-xl font-bold tracking-tight text-white">
                   MULTIVERSE <span className="text-[#ffd9b0]">ADVANCE</span>
                 </h1>
                 <p className="text-xs text-white">Growth Studio</p>
-              </div>
+              </div></>}
             </div>
 
             <h2 className="mt-8 font-display text-3xl sm:text-4xl font-bold leading-tight text-white">
@@ -178,7 +181,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               ? 'Create Owner Account'
               : authMode === 'signup'
                 ? 'Start Your Growth Studio'
-                : 'Sign in to Growth Studio'}
+                : host ? `Sign in to ${host.name}` : 'Sign in to Growth Studio'}
           </h3>
           <p className="mt-1.5 text-xs text-slate-400 leading-relaxed">
             {setupRequired
@@ -188,7 +191,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                 : 'Welcome back.'}
           </p>
 
-          {!setupRequired && (
+          {!setupRequired && host === null && (
             <div className="mt-4 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-800">
               <button
                 type="button"
@@ -395,7 +398,8 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
             </button>
           </form>
 
-          <div className="my-4 flex items-center gap-3">
+          {/* Google sign-in works only on the address of the platform. */}
+          {host === null && <><div className="my-4 flex items-center gap-3">
             <div className="h-px flex-1 bg-slate-800" />
             <span className="text-xs text-slate-500">or</span>
             <div className="h-px flex-1 bg-slate-800" />
@@ -414,7 +418,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
               />
             </svg>
             {googleSigningIn ? 'Opening Google Sign-In…' : 'Continue with Google'}
-          </button>
+          </button></>}
 
           {!setupRequired && authMode === 'signin' && <LegalLinks agree className="mt-4 text-xs leading-relaxed text-slate-300" />}
 

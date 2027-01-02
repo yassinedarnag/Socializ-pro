@@ -85,6 +85,7 @@ import {
   resolveWorkspaceProvider,
   runHybridRagSearch,
   type ProviderConfig,
+  ensureDefaultAiProviders,
 } from './aiRouter.ts';
 import sharp from 'sharp';
 import { editSize, VIDEO_SIZES } from '../utils/mediaPrompts.ts';
@@ -269,10 +270,10 @@ export async function generateSmartCompletionWithFallback(params: {
     }
   }
 
-  const allProviders = await db
-    .select()
-    .from(aiProviders)
-    .where(eq(aiProviders.workspaceId, params.workspaceId));
+  // The clients of an agency use the AI of the agency, as they use its plan.
+  const [ws] = await db.select({ payer: workspaces.billingWorkspaceId }).from(workspaces).where(eq(workspaces.id, params.workspaceId));
+  const providerOwner = ws?.payer ?? params.workspaceId;
+  const allProviders = await ensureDefaultAiProviders(providerOwner);
 
   const routable = allProviders.map((p) => ({
     ...p,

@@ -81,6 +81,11 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] New-lead emails: turn them on in Leads Inbox, confirm, and send your own form from a phone. Answer the email and check it
       goes to the lead. Press "Stop these emails" once.
 - [ ] Invite a second person as editor and open the link in another browser. They can write, but not approve.
+- [ ] Agency: add a client from a real website and compare the proposal with what the business says about itself.
+      Send a personal review link to a friend, and let them ask for changes and approve on a phone.
+- [ ] Agency address: choose a name such as `clients.your-domain.com` under Agency brand, set the TXT and CNAME records, press
+      "Check now", then open the address. `deploy/Caddyfile` gets the certificate itself, and only for addresses that were proven.
+      Another web server has to ask `/api/public/domain-check?domain=…` and must pass on the `Host` header.
 - [ ] Switch Stripe to live keys, make one real payment with your own card, and refund it.
 
 ## 6. Before taking money

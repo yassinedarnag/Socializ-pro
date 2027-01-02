@@ -1,4 +1,12 @@
-{$SITE_ADDRESS::80} {
+{
+	# A certificate for an agency's own address is fetched when it is first opened,
+	# but only if the app says that the agency has proven the address is theirs.
+	on_demand_tls {
+		ask http://app:3000/api/public/domain-check
+	}
+}
+
+(app) {
 	encode gzip
 	reverse_proxy {
 		# Every running copy of the app.
@@ -14,4 +22,17 @@
 		# Live updates are sent on at once.
 		flush_interval -1
 	}
+}
+
+# The address of the platform.
+{$SITE_ADDRESS::80} {
+	import app
+}
+
+# The addresses of agencies.
+https:// {
+	tls {
+		on_demand
+	}
+	import app
 }

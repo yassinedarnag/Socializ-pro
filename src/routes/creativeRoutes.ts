@@ -48,7 +48,7 @@ export function registerCreativeRoutes(app: Express, helpers: RouteHelpers) {
   );
   app.post(
     base,
-    workspaceRoute('content', async (req, res, workspaceId) => {
+    workspaceRoute('design', async (req, res, workspaceId) => {
       const { picture, isNew } = await addPicture(workspaceId, { ...readTexts(req.body), data: readFile(req.body.data), small: readFile(req.body.small), design: parseDesign(req.body.design) });
       if (isNew) {
         await helpers.writeAudit(workspaceId, req, 'customer.picture_added', 'picture', picture.id, `Added the picture "${picture.name}".`);
@@ -59,13 +59,13 @@ export function registerCreativeRoutes(app: Express, helpers: RouteHelpers) {
   );
   app.post(
     `${base}/slides`,
-    workspaceRoute('content', async (req, res, workspaceId) => {
+    workspaceRoute('design', async (req, res, workspaceId) => {
       res.json(await writeSlides(workspaceId, assertNonEmptyString(req.body.topic, 'Topic', { maxLen: 140 })));
     }, { paid: true }),
   );
   app.patch(
     `${base}/:id`,
-    workspaceRoute('content', async (req, res, workspaceId) => {
+    workspaceRoute('design', async (req, res, workspaceId) => {
       const picture = await renamePicture(workspaceId, String(req.params.id), readTexts(req.body));
       await helpers.writeAudit(workspaceId, req, 'customer.picture_changed', 'picture', picture.id, `Changed the name or description of the picture "${picture.name}".`);
       changed(workspaceId, picture.id, `Changed: ${picture.name}`);
@@ -74,7 +74,7 @@ export function registerCreativeRoutes(app: Express, helpers: RouteHelpers) {
   );
   app.delete(
     `${base}/:id`,
-    workspaceRoute('content', async (req, res, workspaceId) => {
+    workspaceRoute('design', async (req, res, workspaceId) => {
       const id = String(req.params.id);
       const { name } = await deletePicture(workspaceId, id);
       await helpers.writeAudit(workspaceId, req, 'customer.picture_deleted', 'picture', id, `Deleted the picture "${name}".`);

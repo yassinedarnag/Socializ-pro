@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Copy, ExternalLink, Link2, RefreshCw, Trash2, UserPlus } from 'lucide-react';
-import { INVITABLE_ROLES, ROLE_SUMMARY, roleCan, type CustomerRole } from '../../config/customerRoles.ts';
+import { INVITABLE_ROLES, ROLE_LABEL, ROLE_SUMMARY, roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import { ReviewLinks } from './ReviewLinks.tsx';
 
 interface Member {
   id: string;
@@ -26,6 +27,10 @@ interface Activity {
 
 interface TeamWorkspaceProps {
   workspaceId: string;
+  /** The agency's own address, or ours. */
+  linkBase: string;
+  /** In the agency itself: who belongs to a client is invited in that client. */
+  hasClients: boolean;
   role: CustomerRole;
   liveRefreshTick: number;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
@@ -33,10 +38,8 @@ interface TeamWorkspaceProps {
   onCopy: (text: string) => Promise<void>;
 }
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, notify, onCopy }: TeamWorkspaceProps) {
-  const [data, setData] = useState<{ team: Team; activity: Activity[] } | null>(null);
+export function TeamWorkspace({ workspaceId, linkBase, hasClients, role, liveRefreshTick, apiCall, notify, onCopy }: TeamWorkspaceProps) {
+  const [data, setData] = useState<{ team: Team; activity: Activity[] | null } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState('');
@@ -55,12 +58,12 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
     setError('');
     const query = `?workspaceId=${encodeURIComponent(workspaceId)}`;
     try {
-      const [team, log] = await Promise.all([apiCall(`/api/customer/team${query}`), apiCall(`/api/customer/activity${query}`)]);
+      const [team, log] = await Promise.all([apiCall(`/api/customer/team${query}`), roleCan(role, 'business') ? apiCall(`/api/customer/activity${query}`) : { activity: null }]);
       setData({ team, activity: log.activity });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load your team.');
     }
-  }, [apiCall, workspaceId]);
+  }, [apiCall, role, workspaceId]);
   useEffect(() => {
     void load();
   }, [load, liveRefreshTick]);
@@ -69,13 +72,13 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
     async (rotate: boolean) => {
       try {
         const res = await apiCall('/api/customer/approval-link', { method: 'POST', body: JSON.stringify({ workspaceId, rotate }) });
-        setApprovalUrl(`${window.location.origin}/?approveBoard=${encodeURIComponent(res.token)}`);
+        setApprovalUrl(`${linkBase}/?approveBoard=${encodeURIComponent(res.token)}`);
         if (rotate) notify('New link created. The old one no longer works.', 'success');
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Could not load the approval link.', 'error');
       }
     },
-    [apiCall, notify, workspaceId],
+    [apiCall, linkBase, notify, workspaceId],
   );
   useEffect(() => {
     if (mayApprove) void loadApprovalLink(false);
@@ -92,15 +95,15 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
       setBusy(false);
     }
   };
-  const showLink = (res: { memberId: string; inviteToken: string }, name: string) => setInviteLink({ memberId: res.memberId, url: `${window.location.origin}/#invite=${res.inviteToken}`, name });
+  const showLink = (res: { memberId: string; inviteToken: string }, name: string) => setInviteLink({ memberId: res.memberId, url: `${linkBase}/#invite=${res.inviteToken}`, name });
 
   const invite = (e: React.FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      showLink(
-        await apiCall('/api/customer/team', { method: 'POST', body: JSON.stringify({ workspaceId, email: email.trim(), displayName: displayName.trim() || undefined, role: newRole }) }),
-        displayName.trim() || email.trim(),
-      );
+      const res = await apiCall('/api/customer/team', { method: 'POST', body: JSON.stringify({ workspaceId, email: email.trim(), displayName: displayName.trim() || undefined, role: newRole }) });
+      // Someone who already works for this agency needs no invitation.
+      if (res.inviteToken) showLink(res, displayName.trim() || email.trim());
+      else notify('Added. They see this workspace the next time they open the app.', 'success');
       setEmail('');
       setDisplayName('');
     });
@@ -109,7 +112,7 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
   const changeRole = (m: Member, r: string) =>
     run(async () => {
       await apiCall(`/api/customer/team/${m.id}`, { method: 'PATCH', body: JSON.stringify({ workspaceId, role: r }) });
-      notify(`${m.displayName} is now ${r}.`, 'success');
+      notify(`${m.displayName} is now ${ROLE_LABEL[r as CustomerRole]}.`, 'success');
     });
   const remove = (m: Member) => {
     if (!window.confirm(`Remove ${m.displayName}? They lose access right away.${roleCan(m.role, 'approve') ? ' They may know the approval link for clients, so replace that link too.' : ''}`)) return;
@@ -123,7 +126,7 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
   const header = (
     <div>
       <h1 className="font-display text-2xl font-bold tracking-tight">Team &amp; Approvals</h1>
-      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Work together: some people write, others approve. Everyone on the team can see all pages, including leads and sales.</p>
+      <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Work together: some people write, others design or approve. Each role sees and changes only what it needs.</p>
     </div>
   );
   if (!data) {
@@ -187,7 +190,7 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
                   {m.displayName} {m.isYou && <span className={mutedCls}>(you)</span>}
                 </div>
                 <div className={mutedCls}>
-                  {m.email} · {capital(m.role)}
+                  {m.email} · {ROLE_LABEL[m.role]}
                   {m.status === 'invited' && (m.inviteExpired ? ' · Invitation expired' : ' · Has not joined yet')}
                 </div>
               </div>
@@ -201,7 +204,7 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
                   <select aria-label={`Role of ${m.displayName}`} disabled={busy} value={m.role} onChange={(e) => void changeRole(m, e.target.value)} className={`${inputCls} !w-auto`}>
                     {roles.map((r) => (
                       <option key={r} value={r}>
-                        {capital(r)}
+                        {ROLE_LABEL[r]}
                       </option>
                     ))}
                   </select>
@@ -217,9 +220,8 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
         {mayManage && (
           <form onSubmit={invite} className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
             <h3 className="text-sm font-medium">Invite someone</h3>
-            {team.seats.remaining === 0 ? (
-              <p className={mutedCls}>All seats on your plan are taken. Choose a bigger plan under Plan &amp; Usage to invite more people.</p>
-            ) : (
+            {hasClients && <p className={mutedCls}>People you invite here work in your own workspace. Admins also open every client. To let someone work for one client only, open that client and invite them there. They still need only one seat.</p>}
+            {team.seats.remaining === 0 && <p className={mutedCls}>All seats on your plan are taken. You can still invite client approvers, and people who already work for you. Choose a bigger plan under Plan &amp; Usage to invite more people.</p>}
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input aria-label="Email" type="email" required maxLength={160} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className={inputCls} />
@@ -227,7 +229,7 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
                   <select aria-label="Role" value={newRole} onChange={(e) => setNewRole(e.target.value as CustomerRole)} className={inputCls}>
                     {roles.map((r) => (
                       <option key={r} value={r}>
-                        {capital(r)}
+                        {ROLE_LABEL[r]}
                       </option>
                     ))}
                   </select>
@@ -237,18 +239,19 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
                     <UserPlus className="h-3.5 w-3.5" /> Create invitation
                   </button>
                   <span className={mutedCls}>
-                    {capital(newRole)}: {ROLE_SUMMARY[newRole]}.
+                    {ROLE_LABEL[newRole]}: {ROLE_SUMMARY[newRole]}.
                   </span>
                 </div>
               </>
-            )}
           </form>
         )}
       </section>
 
+      {mayApprove && <ReviewLinks workspaceId={workspaceId} linkBase={linkBase} apiCall={apiCall} notify={notify} onCopy={onCopy} />}
+
       {mayApprove && (
         <section className={`${cardCls} space-y-3`}>
-          <h2 className="font-display text-base font-semibold">Approval link for clients</h2>
+          <h2 className="font-display text-base font-semibold">One link for everyone</h2>
           <p className="truncate rounded-lg bg-slate-50 dark:bg-slate-950 p-3 font-mono text-xs">{approvalUrl || '…'}</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!approvalUrl} onClick={() => void onCopy(approvalUrl)} className={secondaryBtnCls}>
@@ -268,13 +271,13 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
             </button>
           </div>
           <p className={mutedCls}>
-            For people without an account. Anyone with this link can see and approve your drafts and scheduled posts, and approved LinkedIn posts are published on their date. Share it only with people you trust to decide.
+            Without a name, and without an end date. Anyone with this link can see and approve your drafts and scheduled posts, and approved LinkedIn posts are published on their date. Share it only with people you trust to decide.
             If someone who saw this link leaves the team, replace it.
           </p>
         </section>
       )}
 
-      <section className={`${cardCls} space-y-3`}>
+      {activity && <section className={`${cardCls} space-y-3`}>
         <h2 className="font-display text-base font-semibold">Recent activity</h2>
         {activity.length === 0 ? (
           <p className={mutedCls}>Nothing yet. Changes your team makes appear here.</p>
@@ -287,7 +290,7 @@ export function TeamWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
             ))}
           </ul>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-export type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'whatif' | 'health' | 'review' | 'team' | 'billing' | 'help';
+export type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'whatif' | 'health' | 'review' | 'team' | 'billing' | 'help' | 'clients' | 'crosspost' | 'agencybrand';
 interface Item {
   id: CustomerTab;
   label: string;
@@ -54,6 +54,15 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; items: readonly Item[] 
     ],
   },
   {
+    id: 'agency',
+    label: 'Agency',
+    items: [
+      { id: 'clients', label: 'Agency clients' },
+      { id: 'crosspost', label: 'Post for several clients' },
+      { id: 'agencybrand', label: 'Agency brand' },
+    ],
+  },
+  {
     id: 'settings',
     label: 'Settings',
     items: [
@@ -63,6 +72,10 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; items: readonly Item[] 
     ],
   },
 ];
+
+/** Pages with customers, sales and results. Writers and designers do not see them. */
+export const BUSINESS_TABS: readonly CustomerTab[] = ['leads', 'email', 'reviews', 'loyalty', 'shop', 'roi', 'review', 'health', 'journey', 'forecast', 'whatif', 'billing'];
+export const AGENCY_TABS: readonly CustomerTab[] = ['clients', 'crosspost', 'agencybrand'];
 
 /** Pages that say little without a history of records. They stay reachable, one click further away. */
 const NEEDS_DATA: readonly CustomerTab[] = ['experiments', 'forecast', 'whatif'];
@@ -74,14 +87,15 @@ export const areaOf = (tab: CustomerTab) => groupOf(tab) ?? 'home';
 /** The cells of public/assets/ui/icons.webp, row by row. The order is that of scripts/art/icons.json. */
 const SHEET = ['today', 'studio', 'calendar', 'creative', 'pages', 'seo', 'experiments', 'leads', 'email', 'reviews', 'loyalty', 'shop', 'roi', 'competitors', 'results', 'review', 'health', 'journey', 'forecast', 'whatif', 'settings', 'brand', 'team', 'billing', 'crown', 'bell', 'approve', 'send'] as const;
 export type Icon3dName = (typeof SHEET)[number];
-const GROUP_ICON: Record<string, Icon3dName> = { content: 'studio', customers: 'leads', sales: 'shop', results: 'results', settings: 'settings' };
+const GROUP_ICON: Record<string, Icon3dName> = { content: 'studio', customers: 'leads', sales: 'shop', results: 'results', agency: 'crown', settings: 'settings' };
 
 export function Icon3d({ name, className = 'h-7 w-7' }: { name: Icon3dName; className?: string }) {
   const at = SHEET.indexOf(name);
   return <span aria-hidden="true" className={`icon3d ${className}`} style={{ backgroundPosition: `${((at % 7) / 6) * 100}% ${(Math.floor(at / 7) / 3) * 100}%` }} />;
 }
 
-const iconOf = (tab: CustomerTab): Icon3dName => (tab === 'help' ? 'send' : tab);
+const OTHER_ICON = new Map<CustomerTab, Icon3dName>([['help', 'send'], ['clients', 'crown'], ['crosspost', 'send'], ['agencybrand', 'brand']]);
+const iconOf = (tab: CustomerTab): Icon3dName => OTHER_ICON.get(tab) ?? (tab as Icon3dName);
 
 /** The icon of a page on a small raised tile in the color of its area. */
 export function AreaTile({ tab, className = 'h-10 w-10' }: { tab: CustomerTab; className?: string }) {
@@ -96,13 +110,15 @@ interface CustomerMenuProps {
   newLeads: number;
   /** Answers from support that were not read yet. */
   newAnswers: number;
+  /** Pages this person cannot open, or that do not belong to this workspace. */
+  hidden: readonly CustomerTab[];
   onSelect: (tab: CustomerTab) => void;
 }
 
 const rowCls = 'w-full flex items-center gap-2.5 rounded-xl text-start text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
 const idleCls = 'text-slate-600 dark:text-slate-300 hover:bg-white/10';
 
-export function CustomerMenu({ tab, ready, newLeads, newAnswers, onSelect }: CustomerMenuProps) {
+export function CustomerMenu({ tab, ready, newLeads, newAnswers, hidden, onSelect }: CustomerMenuProps) {
   const [open, setOpen] = useState<string | null>(groupOf(tab));
   const [showLater, setShowLater] = useState<string | null>(null);
   // Buttons on pages also change the page, and the menu follows.
@@ -128,7 +144,7 @@ export function CustomerMenu({ tab, ready, newLeads, newAnswers, onSelect }: Cus
   return (
     <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1.5" aria-label="Customer Navigation">
       {item(HOME, false)}
-      {GROUPS.map((g) => {
+      {GROUPS.map((group) => ({ ...group, items: group.items.filter((i) => !hidden.includes(i.id)) })).filter((g) => g.items.length > 0).map((g) => {
         const expanded = open === g.id;
         const later = g.items.filter((i) => NEEDS_DATA.includes(i.id) && !ready[i.id] && i.id !== tab);
         return (

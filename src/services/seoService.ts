@@ -32,7 +32,7 @@ import {
   type SiteProblem,
 } from '../utils/seo.ts';
 import { newId, phraseFacts } from './businessIntelligenceService.ts';
-import { getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
+import { getCustomerPortalOverview, payerColumn, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
 const SUGGEST_AI_CREDITS = 2;
 const EXPLAIN_AI_CREDITS = 2;
@@ -52,7 +52,7 @@ export async function listSearchPages() {
     .select({ slug: landingPages.slug, publishedAt: landingPages.publishedAt, status: workspaceSubscriptions.status, currentPeriodEnd: workspaceSubscriptions.currentPeriodEnd })
     .from(landingPages)
     .innerJoin(workspaces, eq(workspaces.id, landingPages.workspaceId))
-    .innerJoin(workspaceSubscriptions, eq(workspaceSubscriptions.workspaceId, landingPages.workspaceId))
+    .innerJoin(workspaceSubscriptions, eq(workspaceSubscriptions.workspaceId, payerColumn))
     .where(and(sql`${landingPages.live}->>'inSearch' = 'true'`, eq(workspaces.status, 'active')))
     .orderBy(desc(landingPages.publishedAt))
     .limit(50_000); // the most one sitemap may hold

@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, lt, lte } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { mediaAssets, posts, socialConnections, workspaceSubscriptions } from '../db/schema.ts';
+import { payerColumn } from './saasPlatformService.ts';
+import { mediaAssets, posts, socialConnections, workspaces, workspaceSubscriptions } from '../db/schema.ts';
 import { parsePositiveInt } from '../config/env.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
@@ -132,7 +133,8 @@ export async function publishDuePosts(now = new Date()): Promise<number> {
     .select({ id: posts.id, workspaceId: posts.workspaceId, scheduledFor: posts.scheduledFor, sub: workspaceSubscriptions })
     .from(posts)
     .innerJoin(socialConnections, and(eq(socialConnections.workspaceId, posts.workspaceId), eq(socialConnections.platform, 'linkedin')))
-    .innerJoin(workspaceSubscriptions, eq(workspaceSubscriptions.workspaceId, posts.workspaceId))
+    .innerJoin(workspaces, eq(workspaces.id, posts.workspaceId))
+    .innerJoin(workspaceSubscriptions, eq(workspaceSubscriptions.workspaceId, payerColumn))
     .where(
       and(
         eq(posts.status, 'scheduled'),

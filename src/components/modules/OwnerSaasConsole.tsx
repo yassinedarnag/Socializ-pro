@@ -67,6 +67,7 @@ export function OwnerSaasConsole({
     maxSocialAccounts: number;
     maxTeamSeats: number;
     maxEmailsPerMonth: number;
+    maxClients: number;
   } | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -340,6 +341,7 @@ export function OwnerSaasConsole({
                   <tr key={t.workspaceId} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <td className="py-3 px-4">
                       <div className="font-medium">{t.name}</div>
+                      {t.clientWorkspaces > 0 && <div className="text-xs text-slate-500">Agency with {t.clientWorkspaces} {t.clientWorkspaces === 1 ? 'client' : 'clients'}</div>}
                       <div className="text-xs text-slate-500">{t.industry} · {t.type === 'internal_company' ? 'HQ' : 'Customer'}</div>
                     </td>
                     <td className="py-3 px-4">
@@ -434,6 +436,7 @@ export function OwnerSaasConsole({
                           maxSocialAccounts: Number(p.maxSocialAccounts),
                           maxTeamSeats: Number(p.maxTeamSeats),
                           maxEmailsPerMonth: Number(p.maxEmailsPerMonth),
+                          maxClients: Number(p.maxClients),
                         });
                       }}
                       className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-xs text-slate-600 dark:text-slate-300 hover:border-orange-500 cursor-pointer"
@@ -490,6 +493,10 @@ export function OwnerSaasConsole({
                       <div className="flex justify-between">
                         <span className="text-slate-500">Team seats</span>
                         <span className="font-mono tabular-nums font-semibold">{p.maxTeamSeats}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Agency clients</span>
+                        <span className="font-mono tabular-nums font-semibold">{p.maxClients}</span>
                       </div>
                     </div>
                   </>
@@ -563,6 +570,16 @@ export function OwnerSaasConsole({
                           min={1}
                           value={planDraft.maxTeamSeats}
                           onChange={(e) => setPlanDraft({ ...planDraft, maxTeamSeats: Number(e.target.value) })}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-slate-500 mb-1">Agency clients</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={planDraft.maxClients}
+                          onChange={(e) => setPlanDraft({ ...planDraft, maxClients: Number(e.target.value) })}
                           className={inputCls}
                         />
                       </div>

@@ -14,7 +14,7 @@ export function registerHomeRoutes(app: Express) {
 
   app.get(
     '/api/customer/leads/board',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       const search = typeof req.query.search === 'string' ? req.query.search.slice(0, 100) : '';
       // The export needs everyone, the board only what fits on a page.
       res.json(await getLeadBoard(workspaceId, { search, limit: req.query.all === '1' ? 100_000 : 100 }));

@@ -46,6 +46,13 @@ Estimates and projections are called estimates.
 | Uploading own videos, for posts and as scenes in a new video | Works | MP4, MOV, WebM; up to 2 minutes and 200 MB. Free of credits. Tested with files made by FFmpeg, not yet with files from real phones |
 | AI video clips, 3 or 5 seconds | Needs a graphics card | Only tested with a stand-in, because real models need a graphics card. MP4 clips can be published to LinkedIn |
 | Team, roles, invitation links | Works | The customer sends the link; the app does not email it |
+| Agency: several clients on one plan, each in a workspace of its own | Works | Brand, AI voice, pictures, accounts, posts and customers are separate; posts, AI credits and seats are counted together. Plans include 1, 5 or 25 clients, the owner can change this |
+| New clients from a website, a list, or a form the client fills in | Works, outside service not tested | AI makes a proposal, a person checks it. Websites that show their text only with JavaScript, or block visitors like us, give little |
+| One post for several clients | Works | The same text, or written by AI in the voice of each client. Pictures are added per client |
+| Roles: account manager, copywriter, designer, client approver | Works | Checked on the server for every address, not only hidden on the screen |
+| Review links for one person, with an end date, and a login that shows only the review page | Works | Nobody can approve a version they did not see |
+| The agency's name, logo and color for its clients | Works | Emails from the server still carry the name of the platform |
+| The agency's own web address | Not tested with a real domain | Needs DNS records and the web server in `deploy/` (or your own with the same rule), see [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md). Google sign-in is off there |
 | Plans, limits, card payments | Works, outside service not tested | Needs Stripe. Until then the plan buttons are off and say why |
 
 ## Owner side

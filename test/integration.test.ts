@@ -1032,7 +1032,7 @@ test('team: invite, join, write, review, approve, leave; and staying signed in',
   // She sees this workspace and no other, and did not get one of her own.
   const boot = (await call('GET', '/api/bootstrap', { token: evaToken })).body;
   assert.deepEqual(boot.workspaces.map((w: any) => w.id), [ws]);
-  assert.deepEqual(Object.keys(boot).sort(), ['activeWorkspaceId', 'user', 'workspaces']);
+  assert.deepEqual(Object.keys(boot).sort(), ['activeRole', 'activeWorkspaceId', 'agencyBrand', 'user', 'workspaces']);
   assert.equal((await editor('GET', '/api/customer/overview')).body.role, 'editor');
   assert.equal((await call('GET', `/api/customer/overview?workspaceId=${other.ws}`, { token: evaToken })).status, 403);
 
@@ -3407,4 +3407,212 @@ test('two servers on one database: shared news, shared limits, and everything is
     media.delayMs = 0;
     second.kill('SIGKILL');
   }
+});
+
+test('an agency runs several clients on one plan, and nothing crosses over', { skip }, async () => {
+  const boss = await register('agency');
+  await pool.query(`UPDATE workspace_subscriptions SET plan_id = (SELECT id FROM saas_plans WHERE slug = 'growth') WHERE workspace_id = $1`, [boss.ws]);
+  await pool.query(`UPDATE ai_providers SET is_default = false WHERE workspace_id = $1`, [boss.ws]);
+  await pool.query(`INSERT INTO ai_providers (id, workspace_id, name, provider_type, base_url, chat_model, is_default, status) VALUES ('aip-' || gen_random_uuid(), $1, 'Stand-in', 'openai_compat', 'https://ai.example.com/v1', 'test-model', true, 'active')`, [boss.ws]);
+  const as = (token: string, ws: string) => (method: string, path: string, body: Record<string, unknown> = {}) =>
+    method === 'GET' ? call(method, `${path}${path.includes('?') ? '&' : '?'}workspaceId=${ws}`, { token }) : call(method, path, { token, body: { workspaceId: ws, ...body } });
+  const home = as(boss.token, boss.ws);
+  const agency = '/api/customer/agency';
+
+  // ---- intake: the client fills in a form, the website is read, the agency checks the proposal ----
+  sites.set('/atlas.site.test/', [200, '<html lang="fr"><head><title>Atlas Bakery</title><meta name="description" content="Fresh bread in Casablanca every morning."></head><body><h1>Atlas Bakery</h1><p>We bake bread and cakes for families since 1998. Order before 9.</p></body></html>']);
+  aiAnswer = (system, user) => {
+    if (!system.includes('brand guidelines')) return null;
+    assert.match(user, /Casablanca/);
+    assert.match(user, /Wedding cakes/, 'what the client wrote is used');
+    return JSON.stringify({ businessName: 'Wrong', industry: 'Bakery', targetAudience: 'Families', brandVoice: 'Warm and homely', primaryOffer: 'Bread for 777 dirhams', contentPillars: ['Recipes', 'The team'], preferredPlatforms: ['Instagram', 'MySpace'], contentLanguage: 'fr', voiceProfile: { words: ['fresh'], avoid: ['cheap'], dos: ['Say vous'], donts: ['No slang'], emojis: 'few' }, personas: [{ name: 'Busy parents', about: 'Two jobs', wants: 'Time', worries: 'Price' }] });
+  };
+  const link = await home('POST', `${agency}/intake-link`, { name: 'Atlas' });
+  assert.equal(link.status, 201, JSON.stringify(link.body));
+  const form = `/api/public/intake/${link.body.token}`;
+  assert.deepEqual((await call('GET', form)).body, { name: 'Atlas', agency: null });
+  assert.equal((await home('POST', `${agency}/intakes/${link.body.id}/read`)).status, 409, 'not sent yet');
+  const answers = { name: 'Atlas Bakery', websiteUrl: 'atlas.site.test', offer: 'Wedding cakes', audience: '', avoid: 'industrial, frozen' };
+  assert.equal((await call('POST', form, { body: { ...answers, websiteUrl: 'http://127.0.0.1/' } })).status, 400);
+  assert.equal((await call('POST', form, { body: answers })).status, 201);
+  assert.equal((await call('POST', form, { body: answers })).status, 404, 'a form is sent once');
+  let intake: any;
+  for (let i = 0; i < 50 && intake?.status !== 'ready'; i += 1) {
+    await new Promise((r) => setTimeout(r, 100));
+    intake = (await home('GET', agency)).body.intakes[0];
+  }
+  assert.equal(intake.status, 'ready', serverLog.slice(-500));
+  assert.equal(intake.proposal.businessName, 'Atlas Bakery');
+  assert.equal(intake.proposal.primaryOffer, 'Wedding cakes', 'the words of the client count more than AI');
+  assert.deepEqual(intake.proposal.voiceProfile.avoid, ['industrial', 'frozen', 'cheap']);
+  assert.deepEqual([intake.proposal.preferredPlatforms, intake.proposal.personas[0].name, intake.proposal.contentLanguage], [['Instagram'], 'Busy parents', 'fr']);
+  const accepted = await Promise.all([1, 2].map(() => home('POST', `${agency}/intakes/${intake.id}/accept`, { proposal: intake.proposal })));
+  assert.deepEqual(accepted.map((r) => r.status).sort(), [201, 404], 'a double click makes one client');
+  const atlas = accepted.find((r) => r.status === 201)!.body.client.id as string;
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM posts WHERE workspace_id = $1`, [atlas])).rows[0].n, 0, 'a new client has no made-up posts');
+
+  // ---- several at once, up to what the plan includes ----
+  const bulk = await home('POST', `${agency}/intakes`, { lines: 'Nour Clinic\nOne, two, three\nSahara Tours\nRif Coffee\nOasis Spa\nSixth' });
+  assert.deepEqual([bulk.status, bulk.body.intakes.length, bulk.body.problems], [201, 5, ['One, two, three']]);
+  aiAnswer = () => null;
+  const ids: Record<string, string> = {};
+  for (const i of bulk.body.intakes) {
+    const r = await home('POST', `${agency}/intakes/${i.id}/accept`, { proposal: { businessName: i.name } });
+    assert.equal(r.status, i.name === 'Sixth' ? 402 : 201, JSON.stringify(r.body));
+    if (r.status === 201) ids[i.name] = r.body.client.id;
+  }
+  const nour = ids['Nour Clinic'];
+  assert.equal((await home('GET', agency)).body.intakes.length, 1, 'the one that did not fit still waits');
+
+  // ---- one plan for all ----
+  const inAtlas = as(boss.token, atlas);
+  const inNour = as(boss.token, nour);
+  const made = await createPost({ token: boss.token, ws: atlas }, 'Instagram', { useAi: false, caption: 'Warm bread' });
+  const other = await createPost({ token: boss.token, ws: nour }, 'Instagram', { useAi: false, caption: 'Clinic hours' });
+  for (const ws of [boss.ws, atlas, nour]) assert.equal((await overview({ token: boss.token, ws })).quotas.posts.used, 2, 'posts of clients count together');
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM workspace_subscriptions WHERE workspace_id = $1`, [atlas])).rows[0].n, 0);
+  assert.equal((await inAtlas('POST', '/api/customer/upgrade-plan', { planSlug: 'scale' })).status, 409);
+  assert.equal((await inAtlas('POST', '/api/customer/billing-portal')).status, 409);
+  const smaller = await home('POST', '/api/customer/upgrade-plan', { planSlug: 'starter' });
+  assert.equal(smaller.status, 409);
+  assert.match(smaller.body.error, /includes 1 clients, and you have 5/);
+  assert.equal((await inAtlas('GET', agency)).status, 409, 'a client is no agency');
+
+  // ---- isolation: knowing an id of another client does not help ----
+  assert.equal((await inNour('PATCH', `/api/customer/posts/${made.id}`, { caption: 'Mixed up' })).status, 404);
+  assert.equal((await inNour('DELETE', `/api/customer/posts/${made.id}?workspaceId=${nour}`)).status, 404);
+  const pictureId = `img-${crypto.randomBytes(16).toString('hex')}`;
+  await pool.query(`INSERT INTO brand_assets (id, workspace_id, name, type, width, height, bytes, hash, data, small_type, small) VALUES ($1, $2, 'Bread', 'image/png', 1, 1, 1, $1, decode($3, 'base64'), 'image/png', decode($3, 'base64'))`, [pictureId, atlas, ONE_PIXEL]);
+  assert.equal((await inNour('PATCH', `/api/customer/posts/${other.id}`, { imageId: pictureId })).status >= 400, true, 'a picture of one client cannot be put on a post of another');
+  assert.equal((await inAtlas('PATCH', `/api/customer/posts/${made.id}`, { imageId: pictureId })).status, 200);
+  const saved = await inAtlas('PUT', '/api/customer/brand-kit', { businessName: 'Atlas Bakery', voiceProfile: { ...intake.proposal.voiceProfile, dos: ['Say vous'] } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(JSON.stringify((await overview({ token: boss.token, ws: nour })).brandKit).includes('vous'), false);
+
+  // ---- roles ----
+  const people: Record<string, string> = {};
+  const join = async (role: string, ws: string) => {
+    const email = `${role}-${run}@example.com`;
+    const invited = await as(boss.token, ws)('POST', '/api/customer/team', { email, displayName: role, role });
+    assert.equal(invited.status, 201, JSON.stringify(invited.body));
+    const session = await call('POST', '/api/auth/invitation/register', { body: { token: invited.body.inviteToken, displayName: role, password: 'correct horse 9' }, headers: { 'X-Forwarded-For': `10.9.0.${Object.keys(people).length + 1}` } });
+    assert.equal(session.status, 201, JSON.stringify(session.body));
+    people[role] = session.body.token;
+    return invited.body.memberId as string;
+  };
+  for (const role of ['account_manager', 'copywriter', 'designer', 'client']) await join(role, atlas);
+  const seats = (await home('GET', '/api/customer/team')).body.seats;
+  assert.equal(seats.used, 4, 'the owner and three people of the team; the client needs no seat');
+  // Working for a second client takes no second seat and needs no second invitation.
+  const again = await inNour('POST', '/api/customer/team', { email: `copywriter-${run}@example.com`, role: 'copywriter' });
+  assert.deepEqual([again.status, again.body.inviteToken], [201, null], JSON.stringify(again.body));
+  assert.equal((await home('GET', '/api/customer/team')).body.seats.used, 4);
+
+  assert.equal((await inAtlas('POST', '/api/customer/leads', { name: 'Secret Buyer', email: `buyer-${run}@example.com`, monthlyValueUsd: 999 })).status, 201);
+  const writer = as(people.copywriter, atlas), designer = as(people.designer, atlas), manager = as(people.account_manager, atlas), guest = as(people.client, atlas);
+  const allRoutes = [...new Set([...fs.readdirSync('src/routes')].filter((f) => f.endsWith('.ts')).flatMap((f) => [...fs.readFileSync(`src/routes/${f}`, 'utf8').matchAll(/get\(\s*[`'](\/api\/customer\/[^`'$]+)[`']/g)].map((m) => m[1])))].filter((p) => !/support|invitations|customer.account/.test(p));
+  assert.equal(allRoutes.length > 25, true, String(allRoutes.length));
+  for (const route of [...allRoutes, '/api/customer/media-jobs', agency]) {
+    const path = route.replace(/:\w+/g, 'x-1');
+    for (const [role, may] of [['copywriter', writer], ['designer', designer]] as const) {
+      const r = await may('GET', path);
+      assert.equal(JSON.stringify(r.body).includes('Secret Buyer'), false, `${role} sees a customer in ${path}`);
+    }
+    // A client gets nothing but the review page.
+    if (!route.startsWith('/api/customer/review-board')) assert.equal((await guest('GET', path)).status, 403, `client may open ${path}`);
+  }
+  assert.equal(JSON.stringify((await manager('GET', '/api/customer/overview')).body.leads).includes('Secret Buyer'), true);
+  assert.equal((await as(people.account_manager, nour)('GET', '/api/customer/overview')).status, 403, 'only for the client they were added to');
+  const edit = (who: typeof writer, body: Record<string, unknown>) => who('PATCH', `/api/customer/posts/${made.id}`, body).then((r) => r.status);
+  assert.deepEqual([await edit(writer, { caption: 'Warm bread, every day' }), await edit(writer, { status: 'scheduled' })], [200, 403]);
+  assert.deepEqual([await edit(designer, { imageId: pictureId }), await edit(designer, { caption: 'x' }), await edit(designer, { scheduledFor: '2030-01-01' })], [200, 403, 403]);
+  assert.equal((await writer('DELETE', `/api/customer/pictures/${pictureId}`)).status, 403, 'the library belongs to designers');
+  assert.equal((await manager('PUT', '/api/customer/brand-kit', { businessName: 'x' })).status, 403);
+  assert.equal((await manager('GET', agency)).status, 403);
+  assert.equal(await edit(guest, { caption: 'x' }), 403);
+  assert.equal((await fetch(`${BASE}/api/events/stream?workspaceId=${atlas}`, { headers: { Authorization: `Bearer ${people.client}` } })).status, 403);
+
+  // ---- the client reviews: only what was sent, never the notes of the team ----
+  await writer('POST', `/api/customer/posts/${made.id}/comments`, { body: 'Internal: the client is late with the payment' });
+  await writer('POST', `/api/customer/posts/${made.id}/comments`, { body: 'Is the photo fine for you?', clientVisible: true });
+  await pool.query(`UPDATE posts SET status = 'draft' WHERE id = $1`, [made.id]);
+  assert.deepEqual((await guest('GET', '/api/customer/review-board')).body.posts, [], 'a draft was not sent');
+  assert.deepEqual((await writer('POST', '/api/customer/posts/send-to-client', { postIds: [made.id, other.id] })).body, { sent: 1 }, 'only posts of this client');
+  const seen = (await guest('GET', '/api/customer/review-board')).body;
+  assert.deepEqual(seen.posts.map((p: any) => p.comments.map((c: any) => c.body)), [['Is the photo fine for you?']]);
+
+  // ---- a personal link ----
+  const personal = await manager('POST', '/api/customer/review-links', { name: 'Sara', days: 7 });
+  assert.equal(personal.status, 201, JSON.stringify(personal.body));
+  assert.equal(JSON.stringify((await manager('GET', '/api/customer/review-links')).body).includes(personal.body.token), false, 'the link is shown once');
+  const board = `/api/public/approval-board/${personal.body.token}`;
+  const shown = (await call('GET', board)).body;
+  assert.deepEqual([shown.reviewer.name, shown.posts.length], ['Sara', 1]);
+  const decide = (body: Record<string, unknown>) => call('POST', `${board}/approve`, { body });
+  const ask = [{ id: made.id, stamp: shown.posts[0].stamp }];
+  await writer('PATCH', `/api/customer/posts/${made.id}`, { caption: 'Changed in the meantime' });
+  assert.equal((await decide({ action: 'approve', posts: ask })).status, 409, 'nobody approves a text they did not see');
+  const fresh = (await call('GET', board)).body.posts[0];
+  assert.equal(fresh.caption, 'Changed in the meantime');
+  assert.equal((await decide({ action: 'request_changes', posts: [{ id: made.id, stamp: fresh.stamp }], comment: 'Use the other photo' })).status, 200);
+  assert.equal((await home('GET', agency)).body.clients.find((c: any) => c.id === atlas).posts.sentBack, 1);
+  await writer('POST', '/api/customer/posts/send-to-client', { postIds: [made.id] });
+  const third = (await call('GET', board)).body.posts[0];
+  assert.equal((await decide({ action: 'approve', posts: [{ id: made.id, stamp: third.stamp }, { id: other.id, stamp: 'x' }] })).body.updatedCount, 1);
+  assert.deepEqual((await pool.query(`SELECT status FROM posts WHERE id = ANY($1) ORDER BY id = $2 DESC`, [[made.id, other.id], made.id])).rows.map((r) => r.status), ['scheduled', 'draft']);
+  const log = (await manager('GET', '/api/customer/activity')).body.activity;
+  assert.equal(log.some((a: any) => a.actorName === 'Sara (client)' && a.details.startsWith('Approved 1')), true, JSON.stringify(log.slice(0, 3)));
+  const lookOnly = (await manager('POST', '/api/customer/review-links', { name: 'Omar', days: 30, canApprove: false })).body;
+  assert.equal((await call('POST', `/api/public/approval-board/${lookOnly.token}/approve`, { body: { action: 'approve', postIds: [made.id] } })).status, 403);
+  await pool.query(`UPDATE review_links SET expires_at = now() - interval '1 minute' WHERE id = $1`, [lookOnly.id]);
+  assert.equal((await call('GET', `/api/public/approval-board/${lookOnly.token}`)).status, 404, 'an expired link is closed');
+  assert.equal((await inNour('DELETE', `/api/customer/review-links/${personal.body.id}`)).status, 404);
+  assert.equal((await manager('DELETE', `/api/customer/review-links/${personal.body.id}`)).status, 200);
+  assert.equal((await call('GET', board)).status, 404);
+
+  // ---- one text for several clients, or an idea in the voice of each ----
+  const cross = (body: Record<string, unknown>) => home('POST', `${agency}/cross-post`, { clientIds: [atlas, nour], platforms: ['Instagram', 'LinkedIn'], mode: 'same', text: '{business} is open on Friday. Not frozen!', scheduledFor: '2031-05-01', toClient: true, ...body });
+  const sent = await cross({});
+  assert.deepEqual([sent.status, sent.body.saved], [201, 4], JSON.stringify(sent.body));
+  const rows = (await pool.query(`SELECT workspace_id, caption, status FROM posts WHERE workspace_id = ANY($1) AND scheduled_for = '2031-05-01' ORDER BY workspace_id = $2 DESC`, [[atlas, nour], atlas])).rows;
+  assert.deepEqual([rows[0].caption, rows[0].status], ['Atlas Bakery is open on Friday. Not frozen!', 'draft'], 'a word the client avoids keeps it with the team');
+  assert.deepEqual([rows[3].caption, rows[3].status], ['Nour Clinic is open on Friday. Not frozen!', 'pending_review']);
+  assert.deepEqual(sent.body.clients.find((c: any) => c.id === atlas).avoided, ['frozen']);
+  assert.equal((await cross({ clientIds: [(await stranger()).ws] })).status, 404);
+  // The clients have no AI of their own: they use the one of the agency.
+  const prompts: string[] = [];
+  aiAnswer = (system, user) => { prompts.push(`${system}\n${user}`); return JSON.stringify({ caption: 'Written for this client', hashtags: '#x' }); };
+  const adapted = await cross({ mode: 'adapt', text: 'We are open on Friday', clientIds: [atlas], platforms: ['Instagram'] });
+  aiAnswer = () => null;
+  assert.equal(adapted.status, 201, JSON.stringify(adapted.body));
+  assert.equal(adapted.body.clients[0].source, 'ai');
+  assert.match(prompts.join('\n'), /Say vous/, 'AI gets the voice of the client');
+  assert.match(prompts.join('\n'), /must not appear: .*frozen/);
+
+  // ---- the brand of the agency, and its own address ----
+  assert.equal((await home('PATCH', `${agency}/brand`, { name: 'North Star Agency', color: '#225588', logoId: pictureId })).status >= 400, true, 'a picture of a client is not the logo of the agency');
+  assert.equal((await home('PATCH', `${agency}/brand`, { name: 'North Star Agency', color: '#225588' })).status, 200);
+  assert.equal((await call('GET', '/api/bootstrap', { token: people.client })).body.agencyBrand.name, 'North Star Agency');
+  assert.equal((await guest('GET', '/api/customer/review-board')).body.agency.name, 'North Star Agency');
+  const domain = `clients-${run}.example.org`;
+  const check = async () => (await call('GET', `/api/public/domain-check?domain=${domain}`)).status;
+  assert.equal((await home('POST', `${agency}/domain`, { domain: 'not a domain' })).status, 400);
+  const { record } = (await home('POST', `${agency}/domain`, { domain: `https://${domain}/` })).body.brand.domain;
+  assert.deepEqual([(await home('POST', `${agency}/domain/verify`)).body.ok, await check()], [false, 404]);
+  sites.set(`/dns.test/${record.name}`, [200, JSON.stringify([['something else'], [record.value]])]);
+  assert.deepEqual([(await home('POST', `${agency}/domain/verify`)).body.ok, await check()], [true, 200]);
+  assert.equal((await call('GET', '/api/bootstrap', { token: boss.token })).body.agencyBrand.linkBase, `https://${domain}`);
+
+  // ---- leaving: who leaves the agency loses every client, and a deleted client is gone ----
+  const admin = await join('admin', boss.ws);
+  assert.equal((await as(people.admin, nour)('GET', '/api/customer/overview')).body.role, 'admin', 'an admin of the agency runs all clients');
+  assert.equal((await as(people.admin, boss.ws)('DELETE', `${agency}/clients/${nour}`, { confirmName: 'Nour Clinic' })).status, 403);
+  assert.equal((await home('DELETE', `/api/customer/team/${admin}?workspaceId=${boss.ws}`)).status, 200);
+  assert.equal((await as(people.admin, nour)('GET', '/api/customer/overview')).status, 403);
+  assert.equal((await home('DELETE', `${agency}/clients/${nour}`, { confirmName: 'nour' })).status, 400);
+  assert.equal((await home('DELETE', `${agency}/clients/${(await stranger()).ws}`, { confirmName: 'stranger Shop' })).status, 404);
+  assert.equal((await home('DELETE', `${agency}/clients/${nour}`, { confirmName: 'Nour Clinic' })).status, 200);
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM posts WHERE workspace_id = $1`, [nour])).rows[0].n, 0);
+  assert.equal((await inAtlas('GET', '/api/customer/overview')).status, 200);
+  assert.equal(JSON.stringify((await call('GET', '/api/owner/saas-overview', { token: owner.token })).body).includes(atlas), false, 'the platform owner sees the agency, not its clients, as paying');
 });

@@ -39,7 +39,7 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
   const [mode, setMode] = useState<(typeof MODES)[number]['id']>('library');
   const [busy, setBusy] = useState(false);
   const library = useLibrary(workspaceId, apiCall, liveRefreshTick);
-  const mayWork = roleCan(role, 'content');
+  const mayWork = roleCan(role, 'design');
   // Kept here, so switching to the pictures and back does not lose the work.
   const [draft, setDraft] = useState<GraphicDraft>(() => ({
     look: { size: 'square', color: look.primaryColor, background: look.secondaryColor, showLogo: Boolean(look.logoId) },

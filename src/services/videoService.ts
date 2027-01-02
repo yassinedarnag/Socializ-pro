@@ -46,8 +46,8 @@ export async function loadVideo(workspaceId: string, id: string) {
 }
 
 /** For the private approval link: only the video of a post that is on the board right now. */
-export async function loadBoardVideo(workspaceId: string, postId: string) {
-  const [post] = await db.select({ videoId: posts.videoId }).from(posts).where(and(eq(posts.workspaceId, workspaceId), eq(posts.id, postId), inArray(posts.status, ['draft', 'pending_review', 'scheduled'])));
+export async function loadBoardVideo(workspaceId: string, postId: string, statuses: string[]) {
+  const [post] = await db.select({ videoId: posts.videoId }).from(posts).where(and(eq(posts.workspaceId, workspaceId), eq(posts.id, postId), inArray(posts.status, statuses)));
   const file = post?.videoId ? await readMediaFile(workspaceId, post.videoId) : null;
   if (!file) throw new HttpError(404, 'This video is not available.');
   return file;

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { and, count, desc, eq, gte, inArray, isNotNull, lt, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { getPublicAppUrl, parsePositiveInt } from '../config/env.ts';
+import { describeVoice } from '../utils/brandVoice.ts';
 import { db } from '../db/index.ts';
 import { businessTransactions, clients, contactConsents, customerBrandKits, emailCampaigns, emailMessages, emailSettings, landingPages, saasPlans, webVisits, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
@@ -32,7 +33,7 @@ import { getActiveProgram, getBalances, syncLoyalty } from './loyaltyService.ts'
 import { newId, recordActivity } from './businessIntelligenceService.ts';
 import { getEmailMode, sendEmail } from './emailProvider.ts';
 import { buildAlertEmail, endAlerts, isAlertKind, previewAlert } from './leadAlertService.ts';
-import { ensureWorkspaceSubscription, getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
+import { ensureWorkspaceSubscription, getCustomerPortalOverview, getPayer, payerColumn, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
 type Campaign = typeof emailCampaigns.$inferSelect;
 type Message = typeof emailMessages.$inferSelect;
@@ -209,7 +210,8 @@ export async function getEmailUsage(tx: Pick<typeof db, 'select'>, workspaceId: 
   const [row] = await tx
     .select({ used: count() })
     .from(emailMessages)
-    .where(and(eq(emailMessages.workspaceId, workspaceId), eq(emailMessages.kind, 'campaign'), gte(emailMessages.createdAt, monthStart), inArray(emailMessages.status, COUNTED)));
+    .innerJoin(workspaces, eq(workspaces.id, emailMessages.workspaceId))
+    .where(and(eq(payerColumn, sub.workspaceId), eq(emailMessages.kind, 'campaign'), gte(emailMessages.createdAt, monthStart), inArray(emailMessages.status, COUNTED)));
   return { used: row.used, limit: plan?.limit ?? 0 };
 }
 
@@ -320,7 +322,7 @@ export async function draftEmail(workspaceId: string, offer: string): Promise<{ 
   const businessName = brandKit.businessName || workspace.name;
   const template = buildEmailTemplate(offer, businessName);
   if (quotas.aiCredits.remaining < DRAFT_AI_CREDITS) return { content: template, source: 'template' };
-  const facts = JSON.stringify({ businessName, targetAudience: brandKit.targetAudience, brandVoice: brandKit.brandVoice, news: offer });
+  const facts = JSON.stringify({ businessName, targetAudience: brandKit.targetAudience, brandVoice: describeVoice(brandKit), news: offer });
   try {
     const ai = await generateSmartCompletionWithFallback({
       workspaceId,
@@ -473,7 +475,7 @@ async function startDueCampaigns(now: Date): Promise<void> {
     await syncLoyalty(workspaceId); // so points in the email include the latest sales
     const reason = await db.transaction(async (tx) => {
       // One at a time per workspace, so two campaigns cannot both use the last of the allowance.
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`email:${workspaceId}`}))`);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`email:${await getPayer(workspaceId, tx)}`}))`);
       const [c] = await tx.update(emailCampaigns).set({ status: 'sending', startedAt: now }).where(and(eq(emailCampaigns.id, id), eq(emailCampaigns.status, 'scheduled'))).returning();
       if (!c) return null;
       if (c.testMode !== (mode === 'test')) return 'Email sending was switched between test and real after you approved this.';

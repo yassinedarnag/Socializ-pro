@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Response } from 'express';
-import { roleCan, type CustomerPermission, type CustomerRole } from '../config/customerRoles.ts';
+import { ROLE_LABEL, roleCan, type CustomerPermission, type CustomerRole } from '../config/customerRoles.ts';
 import { isPlatformStaffRole } from '../config/features.ts';
 import { db } from '../db/index.ts';
 import { auditLogs, workspaces } from '../db/schema.ts';
@@ -13,6 +13,9 @@ import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 export interface RouteHelpers {
   writeAudit: (workspaceId: string, req: AuthRequest, action: string, entityType: string, entityId: string, details: string) => Promise<void>;
 }
+
+/** With several permissions, one of them is enough. */
+type Needed = CustomerPermission | readonly CustomerPermission[];
 
 const lastNoted = new Map<string, number>();
 
@@ -40,7 +43,7 @@ async function supportRole(req: AuthRequest, workspaceId: string): Promise<Custo
 }
 
 /** Checks that the caller belongs to the workspace and that their role allows this. Sends the error itself. */
-export async function requireWs(req: AuthRequest, res: Response, workspaceId: string, permission: CustomerPermission): Promise<CustomerRole | null> {
+export async function requireWs(req: AuthRequest, res: Response, workspaceId: string, permission: Needed): Promise<CustomerRole | null> {
   if (!workspaceId) {
     res.status(400).json({ error: 'workspaceId is required.' });
     return null;
@@ -51,14 +54,14 @@ export async function requireWs(req: AuthRequest, res: Response, workspaceId: st
     return null;
   }
   if (!roleCan(role, permission)) {
-    res.status(403).json({ error: `Your role (${role}) does not allow this. Ask the workspace owner.`, code: 'ROLE_NOT_ALLOWED' });
+    res.status(403).json({ error: `Your role (${ROLE_LABEL[role]}) does not allow this. Ask the workspace owner.`, code: 'ROLE_NOT_ALLOWED' });
     return null;
   }
   return role;
 }
 
 /** As requireWs, plus a live trial or paid plan. Used by everything that costs money to run. */
-export async function requirePaidWs(req: AuthRequest, res: Response, workspaceId: string, permission: CustomerPermission): Promise<CustomerRole | null> {
+export async function requirePaidWs(req: AuthRequest, res: Response, workspaceId: string, permission: Needed): Promise<CustomerRole | null> {
   const role = await requireWs(req, res, workspaceId, permission);
   if (!role) return null;
   const entitlement = evaluateEntitlement(await ensureWorkspaceSubscription(workspaceId));
@@ -77,7 +80,7 @@ export function sendError(res: Response, err: unknown, fallback: string) {
 
 /** Wraps a route: finds the workspace, checks access, and turns errors into clean responses. */
 export function workspaceRoute(
-  permission: CustomerPermission,
+  permission: Needed,
   fn: (req: AuthRequest, res: Response, workspaceId: string, role: CustomerRole) => Promise<unknown>,
   opts: { paid?: boolean } = {},
 ) {

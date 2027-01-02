@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CalendarDays, Check, Lightbulb, Sparkles, Undo2 } from 'lucide-react';
 import { canCheckWriting, scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
+import { findAvoided } from '../../utils/brandVoice.ts';
 import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
 import { joinSchedule } from '../../utils/postTime.ts';
 import { buildPostText, checkPost, NETWORKS, postLength, rulesOf } from '../../utils/postPreview.ts';
@@ -22,6 +23,9 @@ interface PostComposerProps {
   /** Kept by the page around it, so changing the page does not lose the text. */
   draft: PostDraft;
   setDraft: React.Dispatch<React.SetStateAction<PostDraft>>;
+  /** Words this brand does not use. */
+  avoid: readonly string[];
+  mayDesign: boolean;
   creditsLeft: number;
   postsLeft: number;
   planBusy: boolean;
@@ -33,7 +37,7 @@ interface PostComposerProps {
 }
 
 /** Write a post, or let AI write it, and see it as it will look. Nothing is kept before "Save". */
-export function PostComposer({ workspaceId, brand, language, draft, setDraft, creditsLeft, postsLeft, planBusy, apiCall, notify, onRefresh, onGeneratePlan, onOpenCalendar }: PostComposerProps) {
+export function PostComposer({ workspaceId, brand, language, draft, setDraft, avoid, mayDesign, creditsLeft, postsLeft, planBusy, apiCall, notify, onRefresh, onGeneratePlan, onOpenCalendar }: PostComposerProps) {
   const [busy, setBusy] = useState<'write' | 'save' | null>(null);
   const [before, setBefore] = useState<Pick<PostDraft, 'caption' | 'hashtags'> | null>(null);
   const [source, setSource] = useState<'ai' | 'template' | null>(null);
@@ -55,6 +59,7 @@ export function PostComposer({ workspaceId, brand, language, draft, setDraft, cr
     } else if (draft.also.includes(n)) set({ also: draft.also.filter((x) => x !== n) });
     else set({ also: [...draft.also, n] });
   };
+  const avoided = findAvoided(text, avoid);
   const tips = canCheckWriting(draft.caption) ? scoreConversionCopy(draft.caption, draft.platform).tips.slice(0, 2) : [];
   const tooLong = checks.some((c) => c.level === 'problem');
 
@@ -144,10 +149,11 @@ export function PostComposer({ workspaceId, brand, language, draft, setDraft, cr
             Hashtags
             <input dir="auto" maxLength={400} value={draft.hashtags} onChange={(e) => set({ hashtags: e.target.value })} placeholder="#roses #garden" className={`${inputCls} mt-1.5 font-normal`} />
           </label>
-          <PicturePicker workspaceId={workspaceId} label="Picture" value={draft.imageId} apiCall={apiCall} onChange={(p) => set({ imageId: p?.id ?? null, ...(p && { videoId: null }) })} />
+          <PicturePicker mayUpload={mayDesign} workspaceId={workspaceId} label="Picture" value={draft.imageId} apiCall={apiCall} onChange={(p) => set({ imageId: p?.id ?? null, ...(p && { videoId: null }) })} />
           <VideoPicker workspaceId={workspaceId} value={draft.videoId} apiCall={apiCall} onChange={(videoId) => set({ videoId, ...(videoId && { imageId: null }) })} />
-          {(checks.length > 0 || tips.length > 0) && (
+          {(checks.length > 0 || tips.length > 0 || avoided.length > 0) && (
             <ul aria-label="Good to know" className="space-y-2 text-sm">
+              {avoided.length > 0 && <li className="flex gap-2 font-semibold text-rose-700 dark:text-rose-300"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> Your Brand Kit says to avoid: {avoided.join(', ')}</li>}
               {checks.map((c) => <li key={c.text} className={`flex gap-2 ${c.level === 'problem' ? 'font-semibold text-rose-700 dark:text-rose-300' : ''}`}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {c.text}</li>)}
               {tips.map((t) => <li key={t} className="flex gap-2"><Lightbulb className="mt-0.5 h-4 w-4 shrink-0" /> {t}</li>)}
             </ul>

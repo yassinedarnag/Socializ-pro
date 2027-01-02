@@ -10,6 +10,7 @@ import {
   Edit3,
   Film,
   List,
+  Send,
   Share2,
   Trash2,
   X,
@@ -19,6 +20,7 @@ import {
   buildMonthCalendarGrid,
   computePostStatusSummary,
 } from '../../utils/customerWorkspaceEngine.ts';
+import { findAvoided } from '../../utils/brandVoice.ts';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import { pictureUrl } from '../../utils/pictures.ts';
 import { PageLinkPicker } from './PageLinkPicker.tsx';
@@ -54,6 +56,8 @@ interface CalendarWorkspaceProps {
   brand: PreviewBrand;
   posts: CustomerPost[];
   canPublishToLinkedIn: boolean;
+  /** Words this brand does not use. */
+  avoid: readonly string[];
   role: CustomerRole;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
@@ -69,6 +73,7 @@ export function CalendarWorkspace({
   brand,
   posts,
   canPublishToLinkedIn,
+  avoid,
   role,
   apiCall,
   notify,
@@ -76,6 +81,7 @@ export function CalendarWorkspace({
   onCopy,
 }: CalendarWorkspaceProps) {
   const mayWrite = roleCan(role, 'content');
+  const mayDesign = roleCan(role, 'design');
   const mayApprove = roleCan(role, 'approve');
   /** Writers may remove their drafts, but not something that was approved or published. */
   const mayDelete = (status: string) => mayApprove || (mayWrite && ['draft', 'pending_review'].includes(status));
@@ -179,15 +185,13 @@ export function CalendarWorkspace({
         method: 'PATCH',
         body: JSON.stringify({
           workspaceId,
-          platform: editPlatform,
-          caption: editCaption.trim(),
-          hashtags: editHashtags.trim(),
+          ...(mayWrite && { platform: editPlatform, caption: editCaption.trim(), hashtags: editHashtags.trim() }),
           // Only when changed: someone in another time zone must not move the post by saving a text.
           ...(scheduleChanged ? { scheduledFor: joinSchedule(editDate, editTime) } : {}),
           imageId: editImageId,
           videoId: editVideoId,
           // "failed" and "publishing" are set by the publisher and cannot be sent back.
-          ...(['failed', 'publishing'].includes(editStatus) ? {} : { status: editStatus }),
+          ...(!mayWrite || ['failed', 'publishing'].includes(editStatus) ? {} : { status: editStatus }),
         }),
       });
       setEditing(null);
@@ -260,6 +264,21 @@ export function CalendarWorkspace({
     }
   };
 
+  const undated = posts.filter((p) => !/^\d{4}-\d{2}-\d{2}/.test(p.scheduledFor)).length;
+  const drafts = posts.filter((p) => p.status === 'draft');
+  const handleSendToClient = async () => {
+    setBusy(true);
+    try {
+      const res = await apiCall('/api/customer/posts/send-to-client', { method: 'POST', body: JSON.stringify({ workspaceId, postIds: drafts.map((p) => p.id).slice(0, 60) }) });
+      notify(`Sent for review: ${res.sent}`, 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Something went wrong.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const csv = buildCsv(
       ['scheduledFor', 'platform', 'handle', 'status', 'caption', 'hashtags', 'publishMode'],
@@ -304,6 +323,12 @@ export function CalendarWorkspace({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {mayWrite && drafts.length > 0 && (
+            <button type="button" disabled={busy} onClick={() => void handleSendToClient()} className={btnSecondaryCls}>
+              <Send className="h-3.5 w-3.5" />
+              Send drafts for review ({drafts.length})
+            </button>
+          )}
           {mayApprove && summary.draft > 0 && (
             <button type="button" disabled={busy} onClick={() => void handleBulkApprove()} className={btnPrimaryCls}>
               <CheckCheck className="h-3.5 w-3.5" />
@@ -396,6 +421,11 @@ export function CalendarWorkspace({
       {/* MONTH GRID VIEW */}
       {viewMode === 'grid' ? (
         <div className="space-y-4">
+          {undated > 0 && (
+            <p className="text-sm">
+              Posts without a day: {undated}. <button type="button" onClick={() => setViewMode('list')} className="cursor-pointer font-semibold underline underline-offset-2">Show them in the list</button>
+            </p>
+          )}
           <div className={`${cardCls} overflow-hidden`}>
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
               <button type="button" onClick={() => shiftMonth(-1)} aria-label="Previous month" className={btnSecondaryCls}>
@@ -654,6 +684,7 @@ export function CalendarWorkspace({
                 ))}
               </div>
 
+              {findAvoided(`${editCaption} ${editHashtags}`, avoid).length > 0 && <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">Your Brand Kit says to avoid: {findAvoided(`${editCaption} ${editHashtags}`, avoid).join(', ')}</p>}
               {mayWrite && editStatus !== 'published' && (
                 <PageLinkPicker workspaceId={workspaceId} postId={editing.id} caption={editCaption} apiCall={apiCall} onAdd={(url) => setEditCaption((c) => `${c.trimEnd()}\n\n${url}`)} />
               )}
@@ -663,10 +694,12 @@ export function CalendarWorkspace({
                 <input dir="auto" value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} className={inputCls} placeholder="#growth #marketing" />
               </div>
 
-              {mayWrite && <PicturePicker workspaceId={workspaceId} label="Picture" value={editImageId} apiCall={apiCall} onChange={(p) => { setEditImageId(p?.id ?? null); if (p) setEditVideoId(null); }} />}
-              {mayWrite && <VideoPicker workspaceId={workspaceId} value={editVideoId} apiCall={apiCall} onChange={(id) => { setEditVideoId(id); if (id) setEditImageId(null); }} />}
+              </fieldset>
+              <fieldset disabled={!mayWrite && !mayDesign} className="space-y-4">
+              {(mayWrite || mayDesign) && <PicturePicker mayUpload={mayDesign} workspaceId={workspaceId} label="Picture" value={editImageId} apiCall={apiCall} onChange={(p) => { setEditImageId(p?.id ?? null); if (p) setEditVideoId(null); }} />}
+              {(mayWrite || mayDesign) && <VideoPicker workspaceId={workspaceId} value={editVideoId} apiCall={apiCall} onChange={(id) => { setEditVideoId(id); if (id) setEditImageId(null); }} />}
 
-              {!mayApprove && mayWrite && editing.approvedAt && (
+              {!mayApprove && (mayWrite || mayDesign) && editing.approvedAt && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">This post is approved. If you change it, it goes back for review.</p>
               )}
               </fieldset>
@@ -692,7 +725,7 @@ export function CalendarWorkspace({
                       Picture
                     </a>
                   )}
-                  {mayWrite && (
+                  {(mayWrite || mayDesign) && (
                     <button type="submit" disabled={busy} className={btnPrimaryCls}>
                       {busy ? 'Saving…' : 'Save Changes'}
                     </button>
@@ -705,7 +738,7 @@ export function CalendarWorkspace({
               <PostDiscussion
                 workspaceId={workspaceId}
                 postId={editing.id}
-                canComment={mayWrite}
+                canComment={mayWrite || mayDesign}
                 canRequestChanges={mayApprove && ['draft', 'pending_review', 'scheduled', 'failed'].includes(editing.status)}
                 apiCall={apiCall}
                 notify={notify}

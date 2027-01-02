@@ -16,9 +16,9 @@ import {
   Target,
 } from 'lucide-react';
 import { onReturnMessage, openInNewTab } from '../../lib/returnChannel.ts';
-import { roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
+import { ROLE_LABEL, roleCan, type CustomerPermission, type CustomerRole } from '../../config/customerRoles.ts';
 import type { HomeData } from '../../services/homeService.ts';
-import { AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type Icon3dName, type CustomerTab } from './CustomerMenu.tsx';
+import { AGENCY_TABS, BUSINESS_TABS, AreaTile, areaOf, CustomerMenu, Icon3d, tabLabel, type Icon3dName, type CustomerTab } from './CustomerMenu.tsx';
 import { HomeWorkspace } from './HomeWorkspace.tsx';
 import { UsagePanel } from './UsagePanel.tsx';
 import { EmailWorkspace } from './EmailWorkspace.tsx';
@@ -52,6 +52,12 @@ import { LanguagePicker } from '../../i18n/LanguagePicker.tsx';
 import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
 import { scheduleText } from '../../utils/postTime.ts';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
+import { AgencyBrand } from './AgencyBrand.tsx';
+import { AgencyClients } from './AgencyClients.tsx';
+import { AgencyMark, useTitle, type ShownBrand } from './AgencyMark.tsx';
+import { AgencyPosts } from './AgencyPosts.tsx';
+import { fromDraft, toDraft, VoiceForm, type VoiceDraft } from './VoiceForm.tsx';
+import { EMPTY_VOICE, parsePersonas, parseVoice, type Persona, type VoiceProfile } from '../../utils/brandVoice.ts';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
 interface PlanRow {
@@ -66,6 +72,7 @@ interface PlanRow {
   maxSocialAccounts: number;
   maxTeamSeats: number;
   maxEmailsPerMonth: number;
+  maxClients: number;
   features: string[];
 }
 
@@ -89,6 +96,8 @@ interface CustomerOverview {
     targetAudience: string;
     brandVoice: string;
     contentLanguage: string;
+    voiceProfile: Partial<VoiceProfile>;
+    personas: Persona[];
     primaryOffer: string;
     contentPillars: string[];
     preferredPlatforms: string[];
@@ -163,11 +172,11 @@ interface CustomerOverview {
 }
 
 /** What someone needs to change things on a page. Pages without an entry hide their own buttons. */
-const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission>> = {
+const TAB_PERMISSION: Partial<Record<CustomerTab, CustomerPermission | CustomerPermission[]>> = {
   brand: 'settings',
   studio: 'content',
-  creative: 'content',
-  calendar: 'content',
+  creative: 'design',
+  calendar: ['content', 'design'],
   pages: 'content',
   leads: 'leads',
   roi: 'results',
@@ -181,10 +190,15 @@ const WRITE_ONLY_TABS: readonly CustomerTab[] = ['brand', 'studio'];
 /** The five places people need most, at the thumb on a phone. Everything else is in the menu. */
 const DOCK = [['today', 'today', 'Home'], ['studio', 'studio', 'Create'], ['leads', 'leads', 'Leads'], ['roi', 'shop', 'Sales'], ['review', 'results', 'Results']] as const satisfies ReadonlyArray<readonly [CustomerTab, Icon3dName, string]>;
 
+const DOCK_WITHOUT_BUSINESS = [['today', 'today', 'Home'], ['calendar', 'calendar', 'Calendar'], ['creative', 'creative', 'Pictures'], ['studio', 'studio', 'Create'], ['pages', 'pages', 'Pages']] as const satisfies ReadonlyArray<readonly [CustomerTab, Icon3dName, string]>;
+
 interface CustomerPortalProps {
   workspaceId: string;
   /** Every workspace this person belongs to. */
-  workspaces: Array<{ id: string; name: string }>;
+  workspaces: Array<{ id: string; name: string; agencyId?: string | null }>;
+  /** Shown instead of our name, in the agency and in all of its clients. */
+  agencyBrand: (ShownBrand & { linkBase: string | null }) | null;
+  onBrandChanged: () => void;
   onSwitchWorkspace: (workspaceId: string) => void;
   user: { displayName: string; email: string; role: string };
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
@@ -199,6 +213,8 @@ interface CustomerPortalProps {
 export function CustomerPortal({
   workspaceId,
   workspaces,
+  agencyBrand,
+  onBrandChanged,
   onSwitchWorkspace,
   user,
   apiCall,
@@ -220,7 +236,12 @@ export function CustomerPortal({
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [overview, setOverview] = useState<CustomerOverview | null>(null);
   const role: CustomerRole = overview?.role ?? 'viewer';
-  const may = (permission: CustomerPermission) => roleCan(role, permission);
+  const may = (permission: CustomerPermission | CustomerPermission[]) => roleCan(role, permission);
+  const isClient = Boolean(workspaces.find((w) => w.id === workspaceId)?.agencyId);
+  const linkBase = agencyBrand?.linkBase ?? window.location.origin;
+  const business = !overview || may('business');
+  const hidden: CustomerTab[] = [...(business ? [] : BUSINESS_TABS), ...(may('clients') && !isClient ? [] : AGENCY_TABS), ...(isClient ? (['billing'] as const) : [])];
+  useTitle(agencyBrand?.name);
   const [home, setHome] = useState<HomeData | null>(null);
   const [homeError, setHomeError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -232,6 +253,7 @@ export function CustomerPortal({
   const [bkIndustry, setBkIndustry] = useState('');
   const [bkAudience, setBkAudience] = useState('');
   const [bkVoice, setBkVoice] = useState('');
+  const [bkPersonal, setBkPersonal] = useState<VoiceDraft>(() => toDraft(EMPTY_VOICE, []));
   const [bkLanguage, setBkLanguage] = useState('en');
   const [bkOffer, setBkOffer] = useState('');
   const [bkPillars, setBkPillars] = useState('');
@@ -259,6 +281,7 @@ export function CustomerPortal({
     setBkAudience(kit.targetAudience || '');
     setBkVoice(kit.brandVoice || '');
     setBkLanguage(kit.contentLanguage || 'en');
+    setBkPersonal(toDraft(parseVoice(kit.voiceProfile), parsePersonas(kit.personas)));
     setBkOffer(kit.primaryOffer || '');
     setBkPillars((kit.contentPillars || []).join(', '));
     setBkPlatforms((kit.preferredPlatforms || []).join(', '));
@@ -323,6 +346,8 @@ export function CustomerPortal({
       if (s.targetAudience) setBkAudience(s.targetAudience);
       if (s.brandVoice) setBkVoice(s.brandVoice);
       if (s.primaryOffer) setBkOffer(s.primaryOffer);
+      if (s.contentLanguage) setBkLanguage(s.contentLanguage);
+      if (s.voiceProfile || s.personas) setBkPersonal((d) => { const now = fromDraft(d); return toDraft(s.voiceProfile ? { ...parseVoice(s.voiceProfile), samples: now.voiceProfile.samples } : now.voiceProfile, s.personas ?? now.personas); });
       if (Array.isArray(s.contentPillars)) setBkPillars(s.contentPillars.join(', '));
       if (Array.isArray(s.preferredPlatforms)) setBkPlatforms(s.preferredPlatforms.join(', '));
       notify(res.note || 'Brand details pre-filled from your site.', 'success');
@@ -347,6 +372,7 @@ export function CustomerPortal({
           targetAudience: bkAudience.trim(),
           brandVoice: bkVoice.trim(),
           contentLanguage: bkLanguage,
+          ...fromDraft(bkPersonal),
           primaryOffer: bkOffer.trim(),
           contentPillars: bkPillars.split(',').map((x) => x.trim()).filter(Boolean),
           preferredPlatforms: bkPlatforms.split(',').map((x) => x.trim()).filter(Boolean),
@@ -522,11 +548,13 @@ export function CustomerPortal({
     linkedInName: (overview?.linkedin.connected && overview.linkedin.displayName) || null,
   };
 
+  const avoid = parseVoice(overview?.brandKit.voiceProfile).avoid;
+
   const firstName = (user.displayName || user.email.split('@')[0]!).split(' ')[0]!;
   const newLeads = home?.newLeads ?? 0;
 
   const logoId = overview?.brandKit.logoId ?? null;
-  const ownMark = <span className="portrait grid h-16 w-16 place-items-center"><MultiverseLogo className="h-9 w-9" /></span>;
+  const ownMark = <span className="portrait grid h-16 w-16 place-items-center">{agencyBrand ? <AgencyMark brand={agencyBrand} className="h-11 w-11" /> : <MultiverseLogo className="h-9 w-9" />}</span>;
 
   const renderSidebar = () => (
     <div data-area="settings" className="dark side relative flex flex-col h-full overflow-hidden">
@@ -545,7 +573,7 @@ export function CustomerPortal({
           ownMark
         )}
         <p className="mt-3 max-w-full truncate text-base font-semibold text-white">Hi, {firstName}!</p>
-        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-300">{logoId && <MultiverseLogo className="h-4 w-4" />} Growth Studio</p>
+        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-300">{agencyBrand ? <><AgencyMark brand={agencyBrand} className="h-5 w-5 !rounded-md !text-[10px]" /> {agencyBrand.name}</> : <>{logoId && <MultiverseLogo className="h-4 w-4" />} Growth Studio</>}</p>
         {overview && !logoId && may('settings') && (
           <button type="button" onClick={() => { setTab('brand'); setMobileNavOpen(false); }} className="mt-1 min-h-9 cursor-pointer px-2 text-xs font-semibold text-white underline underline-offset-2">Add your logo</button>
         )}
@@ -556,6 +584,7 @@ export function CustomerPortal({
         ready={home?.ready ?? {}}
         newLeads={home?.newLeads ?? 0}
         newAnswers={newAnswers}
+        hidden={hidden}
         onSelect={(next) => {
           setTab(next);
           setMobileNavOpen(false);
@@ -567,7 +596,7 @@ export function CustomerPortal({
           <select aria-label="Workspace" value={workspaceId} onChange={(e) => onSwitchWorkspace(e.target.value)} className={inputCls}>
             {workspaces.map((w) => (
               <option key={w.id} value={w.id}>
-                {w.name}
+                {workspaces.some((x) => x.agencyId === w.id) ? `★ ${w.name}` : w.name}
               </option>
             ))}
           </select>
@@ -682,7 +711,7 @@ export function CustomerPortal({
         </header>
 
         <nav aria-label="Main areas" className="dark side dock fixed inset-x-3 z-20 grid grid-cols-5 p-1.5 lg:hidden">
-          {DOCK.map(([id, icon, label]) => {
+          {(business ? DOCK : DOCK_WITHOUT_BUSINESS).map(([id, icon, label]) => {
             const on = tab !== 'help' && areaOf(tab) === areaOf(id);
             return (
               <button key={id} type="button" aria-current={on ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }} className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs font-semibold cursor-pointer ${on ? 'seg-on' : 'text-slate-200'}`}>
@@ -839,6 +868,11 @@ export function CustomerPortal({
                       </div>
                     </div>
 
+                    <details className="rounded-xl border border-slate-300 p-4 dark:border-slate-700" open={bkPersonal.personas.length > 0 || Boolean(bkPersonal.dos || bkPersonal.avoid)}>
+                      <summary className="cursor-pointer text-sm font-semibold">AI voice: words, rules, examples and typical customers</summary>
+                      <div className="pt-4"><VoiceForm draft={bkPersonal} onChange={setBkPersonal} /></div>
+                    </details>
+
                     <div className="flex flex-wrap gap-3 pt-2">
                       <button type="submit" disabled={busy} className={primaryBtnCls}>
                         {busy ? 'Saving…' : 'Save Brand Kit'}
@@ -900,6 +934,8 @@ export function CustomerPortal({
                       workspaceId={workspaceId}
                       brand={previewBrand}
                       language={overview.brandKit.contentLanguage}
+                      avoid={avoid}
+                      mayDesign={may('design')}
                       draft={postDraft}
                       setDraft={setPostDraft}
                       creditsLeft={overview.quotas.aiCredits.remaining}
@@ -1102,7 +1138,7 @@ export function CustomerPortal({
 
               {TAB_PERMISSION[tab] && !may(TAB_PERMISSION[tab]) && (
                 <p role="note" className="rounded-xl border border-slate-300 dark:border-slate-700 p-3 text-sm">
-                  Your role is {role}. You can look at this page, but you cannot make changes here.
+                  Your role is {ROLE_LABEL[role]}. You can look at this page, but you cannot make changes here.
                 </p>
               )}
 
@@ -1125,6 +1161,7 @@ export function CustomerPortal({
                     workspaceId={workspaceId}
                     brand={previewBrand}
                     posts={overview.posts}
+                    avoid={avoid}
                     canPublishToLinkedIn={overview.linkedin.connected}
                     role={role}
                     apiCall={apiCall}
@@ -1150,6 +1187,9 @@ export function CustomerPortal({
               )}
 
               {/* TAB 6: Campaigns & ROI Profit Center */}
+              {tab === 'clients' && <AgencyClients workspaceId={workspaceId} role={role} linkBase={linkBase} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenClient={onSwitchWorkspace} />}
+              {tab === 'crosspost' && <AgencyPosts workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} postsLeft={overview.quotas.posts.remaining} creditsLeft={overview.quotas.aiCredits.remaining} apiCall={apiCall} notify={notify} onRefresh={loadOverview} onOpenClient={onSwitchWorkspace} />}
+              {tab === 'agencybrand' && <AgencyBrand workspaceId={workspaceId} apiCall={apiCall} notify={notify} onCopy={copyCaption} onSaved={onBrandChanged} />}
               {tab === 'experiments' && <PageTestsWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
               {tab === 'pages' && (
                 <LandingPagesWorkspace
@@ -1215,6 +1255,8 @@ export function CustomerPortal({
               {tab === 'team' && (
                 <TeamWorkspace
                   workspaceId={workspaceId}
+                  linkBase={linkBase}
+                  hasClients={workspaces.some((w) => w.agencyId === workspaceId)}
                   role={role}
                   liveRefreshTick={liveRefreshTick}
                   apiCall={apiCall}
@@ -1264,6 +1306,10 @@ export function CustomerPortal({
                               <div className="flex justify-between">
                                 <span>Team seats, with the owner</span>
                                 <span className="font-mono tabular-nums font-semibold">{plan.maxTeamSeats}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Agency clients</span>
+                                <span className="font-mono tabular-nums font-semibold">{plan.maxClients}</span>
                               </div>
                               <div className="flex justify-between">
                                 <span>Marketing emails / mo</span>

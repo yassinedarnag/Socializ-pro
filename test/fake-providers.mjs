@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 
@@ -12,6 +13,13 @@ globalThis.fetch = (input, init) => {
   }
   if (!['127.0.0.1', 'localhost'].includes(url.hostname)) return Promise.reject(new Error(`Blocked in tests: ${url.hostname}`));
   return realFetch(input, init);
+};
+
+// DNS records of made-up domains, as the fake server has them.
+dns.promises.resolveTxt = async (name) => {
+  const res = await realFetch(`${fake}/dns.test/${name}`);
+  if (res.status !== 200) throw new Error('ENOTFOUND');
+  return res.json();
 };
 
 // Customer websites are opened with http(s).request. Names ending in .site.test are pages of the fake server.

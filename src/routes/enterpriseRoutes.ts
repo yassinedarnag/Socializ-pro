@@ -1,3 +1,4 @@
+import { roleCan } from '../config/customerRoles.ts';
 import { HttpError } from '../middleware/security.ts';
 import { fetchPublic } from '../lib/publicFetch.ts';
 import crypto from 'node:crypto';
@@ -192,7 +193,8 @@ export function registerEnterpriseRoutes(
   app.get('/api/events/stream', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     // Customer teammates use this route too, so it checks the team and not only the owner.
-    if (!req.user?.uid || !(await getWorkspaceRole(workspaceId, req.user.uid))) {
+    const role = req.user?.uid ? await getWorkspaceRole(workspaceId, req.user.uid) : null;
+    if (!req.user?.uid || !role || !roleCan(role, 'view')) {
       return res.status(403).json({ error: 'You do not have access to this workspace.' });
     }
 
@@ -203,7 +205,7 @@ export function registerEnterpriseRoutes(
     res.write(`event: connected\ndata: ${JSON.stringify({ workspaceId, ok: true })}\n\n`);
 
     const clientId = `sse-${crypto.randomBytes(6).toString('hex')}`;
-    const cleanup = registerSseClient(clientId, workspaceId, req.user.uid, res);
+    const cleanup = registerSseClient(clientId, workspaceId, req.user.uid, res, roleCan(role, 'business'));
     req.on('close', cleanup);
   });
 

@@ -13,6 +13,7 @@ export interface PlanLimits {
   maxPostsPerMonth: number;
   maxAiCreditsPerMonth: number;
   maxTeamSeats: number;
+  maxClients?: number;
 }
 
 /** Month-end use at the current daily rate, or null while it is too early to say. */
@@ -22,14 +23,14 @@ export function projectUsage(used: number, period: ReportingPeriod): number | nu
 }
 
 /** The cheapest plan that covers the busiest of the last 3 finished months. Null without a finished month. */
-export function findFittingPlan(months: UsageMonth[], seatsUsed: number, plans: PlanLimits[], currentYm: string) {
+export function findFittingPlan(months: UsageMonth[], seatsUsed: number, plans: PlanLimits[], currentYm: string, clients = 0) {
   const finished = months.filter((m) => m.ym < currentYm).sort((a, b) => a.ym.localeCompare(b.ym)).slice(-3);
   if (finished.length === 0) return null;
   const posts = Math.max(...finished.map((m) => m.posts));
   const aiCredits = Math.max(...finished.map((m) => m.aiCredits));
   const plan = [...plans]
     .sort((a, b) => a.monthlyPriceUsd - b.monthlyPriceUsd)
-    .find((p) => p.maxPostsPerMonth >= posts && p.maxAiCreditsPerMonth >= aiCredits && p.maxTeamSeats >= seatsUsed);
+    .find((p) => p.maxPostsPerMonth >= posts && p.maxAiCreditsPerMonth >= aiCredits && p.maxTeamSeats >= seatsUsed && (p.maxClients ?? 0) >= clients);
   return { planId: plan?.id ?? null, planName: plan?.name ?? null, posts, aiCredits, monthsCompared: finished.length };
 }
 

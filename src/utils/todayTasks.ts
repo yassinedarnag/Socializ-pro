@@ -29,7 +29,7 @@ export const SECTION_PERMISSION: Record<Section, CustomerPermission> = {
   email: 'content',
   seo: 'content',
   competitors: 'content',
-  creative: 'content',
+  creative: 'design',
   experiments: 'content',
   brand: 'settings',
   roi: 'results',

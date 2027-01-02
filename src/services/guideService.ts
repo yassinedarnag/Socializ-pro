@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { describeVoice } from '../utils/brandVoice.ts';
 import { customerBrandKits, landingPages, posts, socialConnections } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
@@ -54,7 +55,7 @@ export async function createFirstPost(workspaceId: string, platform: string) {
   let hashtags = '';
   let source: 'ai' | 'template' = 'template';
   if (quotas.aiCredits.remaining >= POST_AI_CREDITS) {
-    const facts = JSON.stringify({ ...kit, industry: brandKit.industry, brandVoice: brandKit.brandVoice });
+    const facts = JSON.stringify({ ...kit, industry: brandKit.industry, brandVoice: describeVoice(brandKit) });
     try {
       const ai = await generateSmartCompletionWithFallback({
         workspaceId,

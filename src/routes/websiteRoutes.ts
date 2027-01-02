@@ -299,7 +299,7 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/journeys',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       const period = requirePeriod(String(req.query.period || ''));
       const model = assertEnumValue(req.query.model, 'model', ATTRIBUTION_MODELS, 'first');
       const [data, suggestions] = await Promise.all([
@@ -312,7 +312,7 @@ export function registerWebsiteRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/leads/:id/journey',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       res.json(await getCustomerTimeline(workspaceId, String(req.params.id)));
     }),
   );

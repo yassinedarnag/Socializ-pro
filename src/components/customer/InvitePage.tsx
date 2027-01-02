@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import type { CustomerRole } from '../../config/customerRoles.ts';
-import { ROLE_SUMMARY } from '../../config/customerRoles.ts';
+import { ROLE_LABEL, ROLE_SUMMARY } from '../../config/customerRoles.ts';
 import { authFetch, logOut, setLocalSession, signInWithGoogle, type LocalSessionUser } from '../../lib/firebase.ts';
 import { LegalLinks } from '../LegalLinks.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
+import { AgencyMark, useHostBrand } from './AgencyMark.tsx';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
 interface Invitation {
@@ -29,6 +30,7 @@ async function post(url: string, body: unknown, send: (url: string, init: Reques
 }
 
 export function InvitePage({ token, signedInEmail, onDone }: InvitePageProps) {
+  const host = useHostBrand();
   const [invite, setInvite] = useState<Invitation | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ export function InvitePage({ token, signedInEmail, onDone }: InvitePageProps) {
   return (
     <div className="portal min-h-screen flex items-center justify-center p-5 text-slate-900 dark:text-slate-100">
       <div className={`${cardCls} w-full max-w-md space-y-4`}>
-        <MultiverseLogo className="h-9 w-9" />
+        {host === undefined ? null : host ? <span className="flex items-center gap-2.5 font-semibold"><AgencyMark brand={host} /> {host.name}</span> : <MultiverseLogo className="h-9 w-9" />}
         {!invite ? (
           error ? (
             <>
@@ -99,7 +101,7 @@ export function InvitePage({ token, signedInEmail, onDone }: InvitePageProps) {
             <div>
               <h1 className="font-display text-xl font-bold">Join {invite.workspaceName}</h1>
               <p className={`mt-1 ${mutedCls}`}>
-                Invited: {invite.email} as {invite.role}. {ROLE_SUMMARY[invite.role]}.
+                Invited: {invite.email} as {ROLE_LABEL[invite.role]}. {ROLE_SUMMARY[invite.role]}.
               </p>
             </div>
             {signedInEmail ? (
@@ -147,9 +149,10 @@ export function InvitePage({ token, signedInEmail, onDone }: InvitePageProps) {
                     {invite.hasAccount ? 'Sign in and join' : 'Create account and join'}
                   </button>
                 </form>
-                <button type="button" disabled={busy} onClick={() => void run(async () => void (await signInWithGoogle()))} className={`${secondaryBtnCls} w-full`}>
+                {/* Google only knows the address of the platform. */}
+                {host === null && <button type="button" disabled={busy} onClick={() => void run(async () => void (await signInWithGoogle()))} className={`${secondaryBtnCls} w-full`}>
                   Use Google instead
-                </button>
+                </button>}
               </>
             )}
             {error && (

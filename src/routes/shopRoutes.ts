@@ -18,7 +18,7 @@ export function registerShopRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/shop',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       const { advice, ...data } = await getShop(workspaceId, readMonth(req.query.month));
       res.json({ ...data, suggestions: await listUndecided(workspaceId, advice) });
     }),

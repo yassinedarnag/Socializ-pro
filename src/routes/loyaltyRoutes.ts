@@ -41,7 +41,7 @@ export function registerLoyaltyRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/loyalty',
-    workspaceRoute('view', async (_req, res, workspaceId) => {
+    workspaceRoute('business', async (_req, res, workspaceId) => {
       const data = await getLoyalty(workspaceId);
       const suggestions = await listUndecided(workspaceId, await getLoyaltyFindings(workspaceId, data));
       res.json({ ...data, members: data.members.slice(0, 500), totalMembers: data.members.length, suggestions });
@@ -64,7 +64,7 @@ export function registerLoyaltyRoutes(app: Express, helpers: RouteHelpers) {
   );
   app.get(
     '/api/customer/loyalty/members/:id',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       res.json({ entries: await listEntries(workspaceId, String(req.params.id)) });
     }),
   );

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { and, asc, count, desc, eq, gte, isNotNull, lte, min, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { describeVoice } from '../utils/brandVoice.ts';
 import { landingPages, pageExperiments, webVisits } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
@@ -278,7 +279,7 @@ export async function suggestText(workspaceId: string, id: string, part: Suggest
   const [{ test }, { brandKit, workspace, quotas }] = await Promise.all([requireTest(workspaceId, id), getCustomerPortalOverview(workspaceId)]);
   if (quotas.aiCredits.remaining < SUGGEST_AI_CREDITS) return { text: null };
   const { headline, subheadline, benefits, details, ctaLabel } = test.control;
-  const facts = JSON.stringify({ page: { headline, subheadline, benefits, details, ctaLabel }, businessName: brandKit.businessName || workspace.name, offer: brandKit.primaryOffer, audience: brandKit.targetAudience, brandVoice: brandKit.brandVoice });
+  const facts = JSON.stringify({ page: { headline, subheadline, benefits, details, ctaLabel }, businessName: brandKit.businessName || workspace.name, offer: brandKit.primaryOffer, audience: brandKit.targetAudience, brandVoice: describeVoice(brandKit) });
   try {
     const ai = await generateSmartCompletionWithFallback({
       workspaceId,

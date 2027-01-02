@@ -18,8 +18,8 @@ function Avatar({ brand, className = 'h-9 w-9' }: { brand: PreviewBrand; classNa
   return brand.logoId ? <LogoPlate key={brand.logoId} logoId={brand.logoId} fallback={letter} className={`${className} rounded-full border border-black/10`} /> : letter;
 }
 
-function Text({ platform, text, lead }: { platform: string; text: string; lead?: string }) {
-  const [open, setOpen] = useState(false);
+function Text({ platform, text, lead, whole }: { platform: string; text: string; lead?: string; whole: boolean }) {
+  const [open, setOpen] = useState(whole);
   const cut = foldText(platform, text);
   const shown = cut !== null && !open ? cut : text;
   return (
@@ -60,14 +60,18 @@ interface PostPreviewProps {
   /** Instead of a picture. Opening it needs `workspaceId`. */
   videoId?: string | null;
   workspaceId?: string;
+  /** For people without an account: how to open the video. */
+  openVideo?: () => Promise<Response>;
+  /** Someone decides about this post: the whole text is open, and nothing is said to the writer. */
+  forReview?: boolean;
 }
 
 /** The post on a phone. It shows no likes or comments, because there are none yet. */
-export function PostPreview({ platform, brand, caption, hashtags, imageId, videoId = null, workspaceId = '' }: PostPreviewProps) {
-  const video = (className: string) => videoId && <VideoFile key={videoId} load={loadVideoFile(workspaceId, videoId)} name="Video of this post" className={className} />;
+export function PostPreview({ platform, brand, caption, hashtags, imageId, videoId = null, workspaceId = '', openVideo, forReview = false }: PostPreviewProps) {
+  const video = (className: string) => videoId && <VideoFile key={videoId} load={openVideo ?? loadVideoFile(workspaceId, videoId)} name="Video of this post" className={className} />;
   const text = buildPostText({ caption, hashtags });
   const name = platform === 'LinkedIn' ? (brand.linkedInName ?? brand.name) : brand.name;
-  const body = text ? <Text key={platform} platform={platform} text={text} lead={platform === 'Instagram' ? name : undefined} /> : <p className="text-[13px] opacity-50">Your text appears here while you write.</p>;
+  const body = text ? <Text key={platform} whole={forReview} platform={platform} text={text} lead={platform === 'Instagram' ? name : undefined} /> : <p className="text-[13px] opacity-50">Your text appears here while you write.</p>;
   const header = (
     <div className="flex items-center gap-2.5 px-3 py-2.5">
       <Avatar brand={brand} />
@@ -79,7 +83,7 @@ export function PostPreview({ platform, brand, caption, hashtags, imageId, video
   );
   const missing = (
     <div className="grid aspect-square place-items-center bg-[#e8edf1] text-center text-xs text-[#4a5a68]">
-      <span><ImageIcon aria-hidden="true" className="mx-auto mb-2 h-8 w-8 opacity-50" />Your picture</span>
+      <span><ImageIcon aria-hidden="true" className="mx-auto mb-2 h-8 w-8 opacity-50" />{forReview ? 'No picture yet' : 'Your picture'}</span>
     </div>
   );
 
@@ -97,7 +101,7 @@ export function PostPreview({ platform, brand, caption, hashtags, imageId, video
             </>
           ) : platform === 'TikTok' ? (
             <div className="relative aspect-[9/15] overflow-hidden">
-              {videoId ? <div className="absolute inset-0">{video('h-full')}</div> : imageId ? <img src={pictureUrl(imageId)} alt="Picture of this post" className="absolute inset-0 h-full w-full object-contain" /> : <p className="absolute inset-x-0 top-1/3 text-center text-xs opacity-70">Your video</p>}
+              {videoId ? <div className="absolute inset-0">{video('h-full')}</div> : imageId ? <img src={pictureUrl(imageId)} alt="Picture of this post" className="absolute inset-0 h-full w-full object-contain" /> : <p className="absolute inset-x-0 top-1/3 text-center text-xs opacity-70">{forReview ? 'No video yet' : 'Your video'}</p>}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 flex max-h-full items-end gap-3 bg-gradient-to-t from-black/90 to-transparent p-3 pt-16">
                 <div className="pointer-events-auto min-w-0 flex-1 space-y-1"><p className="truncate text-[13px] font-bold">{name}</p>{body}</div>
                 <div aria-hidden="true" className="flex flex-col items-center gap-4"><Avatar brand={brand} /><Heart className="h-6 w-6" /><MessageCircle className="h-6 w-6" /><Share2 className="h-6 w-6" /></div>
@@ -126,7 +130,7 @@ export function PostPreview({ platform, brand, caption, hashtags, imageId, video
         </div>
       </div>
       <figcaption className="mt-3 text-center text-xs text-slate-600 dark:text-slate-400">
-        About how it looks on a phone. {rulesOf(platform).fold !== null && 'People see the text up to “more” first. '}{platform === 'LinkedIn' ? '' : `You post it on ${platform} yourself.`}
+        About how it looks on a phone. {!forReview && rulesOf(platform).fold !== null && 'People see the text up to “more” first. '}{forReview || platform === 'LinkedIn' ? '' : `You post it on ${platform} yourself.`}
       </figcaption>
     </figure>
   );

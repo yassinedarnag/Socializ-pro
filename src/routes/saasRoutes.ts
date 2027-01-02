@@ -29,6 +29,7 @@ import {
   ensureCustomerBrandKit,
   ensureDefaultSaasPlans,
   ensureWorkspaceSubscription,
+  getPayer,
   generateCustomerGrowthPlan,
   getCustomerPortalOverview,
   getOwnerSaasOverview,
@@ -60,6 +61,9 @@ import { buildProfitCoachRecommendations } from '../utils/customerAnalyticsEngin
 import {
   buildFallbackStoryboard,
 } from '../utils/creativeStudioEngine.ts';
+import { describeVoice, parsePersonas, parseVoice } from '../utils/brandVoice.ts';
+import { NO_OWN_PLAN, countClients } from '../services/agencyService.ts';
+import { writePost } from '../services/postWriter.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { isPlatformStaffRole } from '../config/features.ts';
 import { HttpError, type RequestWithMeta } from '../middleware/security.ts';
@@ -68,7 +72,7 @@ import { newId, recordActivity } from '../services/businessIntelligenceService.t
 import { forgetEmailContact } from '../services/emailService.ts';
 import { captureFormLead } from '../services/websiteService.ts';
 import { campaignKey, normalizeChannel } from '../utils/attribution.ts';
-import { roleCan } from '../config/customerRoles.ts';
+import { ROLE_LABEL, roleCan } from '../config/customerRoles.ts';
 import { getSeats } from '../services/teamService.ts';
 import { requirePaidWs, requireWs, sendError, type RouteHelpers } from './workspaceGuards.ts';
 import { nextCode } from '../services/recordCodes.ts';
@@ -164,7 +168,6 @@ export function registerPublicLeadCaptureRoutes(
 }
 
 // 24 random bytes. Separate from the workspace id, which appears in public lead-form links.
-const APPROVAL_TOKEN_RE = /^[A-Za-z0-9_-]{32}$/;
 const newApprovalToken = () => crypto.randomBytes(24).toString('base64url');
 
 /** Stripe calls this directly, so it is authenticated by signature rather than by session. */
@@ -181,125 +184,6 @@ export function registerStripeWebhookRoute(app: Express) {
     } catch (err) {
       console.error('Stripe webhook failed', err);
       return res.status(500).json({ error: 'Webhook processing failed.' }); // Stripe retries
-    }
-  });
-}
-
-export function registerPublicApprovalBoardRoutes(
-  app: Express,
-  applyRateLimit: (bucket: string, maxRequests: number) => any,
-) {
-  app.get('/api/public/approval-board/:token', applyRateLimit('public_approval_read', 60), async (req: Request, res: Response) => {
-    try {
-      const token = String(req.params.token || '').trim();
-      if (!APPROVAL_TOKEN_RE.test(token)) {
-        return res.status(404).json({ error: 'Approval board not found.' });
-      }
-      const [ws] = await db
-        .select({ id: workspaces.id, name: workspaces.name, status: workspaces.status })
-        .from(workspaces)
-        .where(eq(workspaces.approvalBoardToken, token))
-        .limit(1);
-      if (!ws || ws.status !== 'active') {
-        return res.status(404).json({ error: 'Approval board not found.' });
-      }
-      const workspaceId = ws.id;
-      const [kit] = await db
-        .select({
-          businessName: customerBrandKits.businessName,
-          primaryColor: customerBrandKits.primaryColor,
-        })
-        .from(customerBrandKits)
-        .where(eq(customerBrandKits.workspaceId, workspaceId))
-        .limit(1);
-
-      const boardPosts = await db
-        .select({
-          id: posts.id,
-          platform: posts.platform,
-          handle: posts.handle,
-          caption: posts.caption,
-          hashtags: posts.hashtags,
-          scheduledFor: posts.scheduledFor,
-          status: posts.status,
-          imageId: posts.imageId,
-          imageAlt: brandAssets.alt,
-          hasVideo: sql<boolean>`${posts.videoId} IS NOT NULL`,
-        })
-        .from(posts)
-        .leftJoin(brandAssets, eq(brandAssets.id, posts.imageId))
-        .where(and(eq(posts.workspaceId, workspaceId), inArray(posts.status, ['draft', 'pending_review', 'scheduled'])))
-        .orderBy(desc(posts.createdAt))
-        .limit(40);
-
-      return res.json({
-        businessName: kit?.businessName || ws.name,
-        primaryColor: /^#[0-9a-fA-F]{6}$/.test(kit?.primaryColor || '') ? kit!.primaryColor : '#f97316',
-        posts: boardPosts,
-      });
-    } catch {
-      return res.status(500).json({ error: 'Unable to load approval board.' });
-    }
-  });
-
-  app.get('/api/public/approval-board/:token/posts/:id/video', applyRateLimit('public_approval_read', 60), async (req: Request, res: Response) => {
-    try {
-      const token = String(req.params.token || '').trim();
-      const [ws] = APPROVAL_TOKEN_RE.test(token) ? await db.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.approvalBoardToken, token), eq(workspaces.status, 'active'))).limit(1) : [];
-      if (!ws) throw new HttpError(404, 'Approval board not found.');
-      return sendFile(res, await loadBoardVideo(ws.id, String(req.params.id)));
-    } catch (err) {
-      return sendError(res, err, 'This video is not available.');
-    }
-  });
-
-  app.post('/api/public/approval-board/:token/approve', applyRateLimit('public_approval_write', 20), async (req: Request, res: Response) => {
-    try {
-      const token = String(req.params.token || '').trim();
-      if (!APPROVAL_TOKEN_RE.test(token)) {
-        return res.status(404).json({ error: 'Approval board not found.' });
-      }
-      const [ws] = await db
-        .select({ id: workspaces.id, status: workspaces.status })
-        .from(workspaces)
-        .where(eq(workspaces.approvalBoardToken, token))
-        .limit(1);
-      if (!ws || ws.status !== 'active') {
-        return res.status(404).json({ error: 'Approval board not found.' });
-      }
-      const workspaceId = ws.id;
-      const b = (req.body ?? {}) as Record<string, unknown>;
-      const rawIds = Array.isArray(b.postIds)
-        ? b.postIds.filter((x): x is string => typeof x === 'string' && /^pst-[a-zA-Z0-9_-]{3,40}$/.test(x)).slice(0, 40)
-        : [];
-      if (rawIds.length === 0) {
-        return res.status(400).json({ error: 'Select at least one post to update.' });
-      }
-      const action = b.action === 'request_changes' ? 'request_changes' : 'approve';
-      const nextStatus = action === 'approve' ? 'scheduled' : 'draft';
-
-      const updated = await db
-        .update(posts)
-        .set({ status: nextStatus, approvedAt: action === 'approve' ? new Date() : null, publishError: null })
-        .where(
-          and(
-            eq(posts.workspaceId, workspaceId),
-            inArray(posts.id, rawIds),
-            // Only posts shown on the board: never ones already published or going out right now.
-            inArray(posts.status, ['draft', 'pending_review', 'scheduled']),
-          ),
-        )
-        .returning({ id: posts.id });
-
-      broadcastWorkspaceEvent({
-        type: 'posts_client_approved',
-        workspaceId,
-        summary: `Client ${action === 'approve' ? 'approved' : 'requested edits on'} ${updated.length} post(s).`,
-      });
-
-      return res.json({ ok: true, updatedCount: updated.length, status: nextStatus });
-    } catch {
-      return res.status(500).json({ error: 'Unable to submit approval.' });
     }
   });
 }
@@ -374,6 +258,7 @@ export function registerSaasRoutes(
           maxSocialAccounts: assertFiniteNumber(b.maxSocialAccounts ?? 5, 'maxSocialAccounts', { min: 1, max: 500, integer: true }),
           maxTeamSeats: assertFiniteNumber(b.maxTeamSeats ?? 3, 'maxTeamSeats', { min: 1, max: 500, integer: true }),
           maxEmailsPerMonth: assertFiniteNumber(b.maxEmailsPerMonth ?? 1000, 'maxEmailsPerMonth', { min: 0, max: 10_000_000, integer: true }),
+          maxClients: assertFiniteNumber(b.maxClients ?? 0, 'maxClients', { min: 0, max: 1000, integer: true }),
           features: Array.isArray(b.features) ? assertStringArray(b.features, 'features', { maxItems: 12 }) : [],
           isActive: true,
           sortOrder: assertFiniteNumber(b.sortOrder ?? 10, 'sortOrder', { min: 0, max: 100, integer: true }),
@@ -400,6 +285,7 @@ export function registerSaasRoutes(
       if (b.maxSocialAccounts !== undefined) patch.maxSocialAccounts = assertFiniteNumber(b.maxSocialAccounts, 'maxSocialAccounts', { min: 1, max: 500, integer: true });
       if (b.maxTeamSeats !== undefined) patch.maxTeamSeats = assertFiniteNumber(b.maxTeamSeats, 'maxTeamSeats', { min: 1, max: 500, integer: true });
       if (b.maxEmailsPerMonth !== undefined) patch.maxEmailsPerMonth = assertFiniteNumber(b.maxEmailsPerMonth, 'maxEmailsPerMonth', { min: 0, max: 10_000_000, integer: true });
+      if (b.maxClients !== undefined) patch.maxClients = assertFiniteNumber(b.maxClients, 'maxClients', { min: 0, max: 1000, integer: true });
       if (typeof b.isActive === 'boolean') patch.isActive = b.isActive;
       const [updated] = await db.update(saasPlans).set(patch).where(eq(saasPlans.id, String(req.params.id))).returning();
       if (!updated) return res.status(404).json({ error: 'Plan not found.' });
@@ -544,7 +430,9 @@ export function registerSaasRoutes(
     if (!role) return;
     try {
       const overview = await getCustomerPortalOverview(workspaceId);
-      return res.json({ ...overview, role });
+      // Writers and designers do their work without seeing who buys and for how much.
+      const hidden = roleCan(role, 'business') ? {} : { leads: [], campaigns: [], roi: computeMarketingRoi([]) };
+      return res.json({ ...overview, ...hidden, role });
     } catch (err) {
       return res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to load customer dashboard.' });
     }
@@ -588,6 +476,8 @@ export function registerSaasRoutes(
           preferredPlatforms,
           primaryColor,
           weeklyPostGoal,
+          ...(b.voiceProfile !== undefined && { voiceProfile: parseVoice(b.voiceProfile) }),
+          ...(b.personas !== undefined && { personas: parsePersonas(b.personas) }),
           ...(isContentLanguage(b.contentLanguage) && { contentLanguage: b.contentLanguage }),
           onboardingCompleted: true,
           updatedAt: new Date(),
@@ -611,7 +501,7 @@ export function registerSaasRoutes(
       const result = await scanWebsiteForBrandKit(workspaceId, websiteUrl);
       return res.json(result);
     } catch (err) {
-      return res.status(400).json({ error: err instanceof Error ? err.message : 'Website scan failed.' });
+      return sendError(res, err, 'The website could not be read.');
     }
   });
 
@@ -634,33 +524,6 @@ export function registerSaasRoutes(
     const value = (optionalString(raw, 'scheduledFor', { maxLen: 40 }) ?? '').trim();
     if (!isSchedule(value)) throw new HttpError(400, 'Choose a day from the calendar, and a time if you like.');
     return value;
-  }
-
-  /** Writes the text of one post with AI, or from a free template when AI or the credits are not there. */
-  async function writePost(overview: Awaited<ReturnType<typeof getCustomerPortalOverview>>, workspaceId: string, platform: string, format: string, topic: string, language: string = overview.brandKit.contentLanguage) {
-    const kit = overview.brandKit;
-    try {
-      if (overview.quotas.aiCredits.remaining < 4) throw new Error('AI credits used up');
-      const aiOut = await generateSmartCompletionWithFallback({
-        workspaceId,
-        tier: 'fast',
-        jsonMode: true,
-        systemInstruction: `Write a ${platform} ${format} that makes readers want to get in touch. At most ${Math.min(2000, rulesOf(platform).max - 20)} characters, hashtags included. Use only the facts you are given: never invent prices, numbers, reviews, dates or results. Return JSON {"caption":"...","hashtags":"#tag1 #tag2 #tag3"}.${languageRule(language)}`,
-        userPrompt: `Brand: ${kit.businessName}\nVoice: ${kit.brandVoice}\nAudience: ${kit.targetAudience}\nOffer: ${kit.primaryOffer}\nTopic / Goal: ${topic}`,
-      });
-      const parsed = JSON.parse(aiOut.text) as { caption?: unknown; hashtags?: unknown };
-      if (typeof parsed.caption !== 'string' || !parsed.caption.trim()) throw new Error('AI returned no text');
-      await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: 4, aiCostUsd: aiOut.estimatedCostUsd });
-      return { caption: parsed.caption.trim().slice(0, 2200), hashtags: typeof parsed.hashtags === 'string' ? parsed.hashtags.trim().slice(0, 300) : '', generatedBy: aiOut.model || 'ai_router' };
-    } catch {
-      const tag = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-      return {
-        // The template is English. In another language only the customer's own words are used.
-        caption: language !== 'en' ? topic : `${topic}\n\nBuilt for ${kit.targetAudience || 'our community'} by ${kit.businessName || 'our team'}. Send us a message to learn more about ${kit.primaryOffer || 'our offer'}.`,
-        hashtags: `#${tag(kit.industry || 'growth')} #${tag(platform)}`,
-        generatedBy: 'smart_template',
-      };
-    }
   }
 
   // The text only. The person reads and changes it before anything is saved.
@@ -795,7 +658,7 @@ export function registerSaasRoutes(
 
   app.get('/api/customer/roi', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
-    if (!(await requireWs(req, res, workspaceId, 'view'))) return;
+    if (!(await requireWs(req, res, workspaceId, 'business'))) return;
     const rows = await db
       .select()
       .from(customerCampaignMetrics)
@@ -865,7 +728,7 @@ export function registerSaasRoutes(
             workspaceId,
             tier: 'fast',
             jsonMode: true,
-            systemInstruction: `You are a direct-response social media strategist for ${brand.businessName}. Audience: ${brand.targetAudience || 'buyers'}. Voice: ${brand.brandVoice}. Offer: ${brand.primaryOffer || 'not given'}. Return strictly JSON {"drafts":[{"platform":"Instagram","format":"Carousel","caption":"...","hashtags":"#a #b","cta":"..."}]} with 5 distinct platform-native posts covering Instagram, LinkedIn, TikTok, X, and Facebook. Use only the facts you are given: never invent prices, numbers, results, customers or reviews.${languageRule(brand.contentLanguage)}`,
+            systemInstruction: `You are a direct-response social media strategist for ${brand.businessName}. Audience: ${brand.targetAudience || 'buyers'}. Voice: ${describeVoice(brand)}. Offer: ${brand.primaryOffer || 'not given'}. Return strictly JSON {"drafts":[{"platform":"Instagram","format":"Carousel","caption":"...","hashtags":"#a #b","cta":"..."}]} with 5 distinct platform-native posts covering Instagram, LinkedIn, TikTok, X, and Facebook. Use only the facts you are given: never invent prices, numbers, results, customers or reviews.${languageRule(brand.contentLanguage)}`,
             userPrompt: `Repurpose this core idea into 5 distinct platform-native posts:\n\n${sourceContent}`,
           });
           const raw = result.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
@@ -964,7 +827,7 @@ export function registerSaasRoutes(
             tier: 'fast',
             jsonMode: true,
             systemInstruction: `You are a paid social performance marketer for ${overview.brandKit.businessName}. Do NOT invent customer counts, percentages, awards, testimonials, or statistics not explicitly provided in the offer. Return strictly JSON {"variations":[{"angle":"Problem-Agitate-Solve","headline":"...","primaryText":"...","ctaLabel":"...","visualBrief":"..."}]} with 3 angles: Problem-Agitate-Solve, Outcome & Proof, Direct Offer & Action. Keep the names of the angles in English.${languageRule(overview.brandKit.contentLanguage)}`,
-            userPrompt: `Offer: ${offer}\nAudience: ${audience}\nGoal: ${goal}\nBrand voice: ${overview.brandKit.brandVoice}`,
+            userPrompt: `Offer: ${offer}\nAudience: ${audience}\nGoal: ${goal}\nBrand voice: ${describeVoice(overview.brandKit)}`,
           });
           const raw = result.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
           const decoded = JSON.parse(raw);
@@ -1025,11 +888,14 @@ export function registerSaasRoutes(
   app.patch('/api/customer/posts/:id', async (req: AuthReq, res: Response) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
-    const role = await requireWs(req, res, workspaceId, 'content');
+    const role = await requireWs(req, res, workspaceId, ['content', 'design']);
     if (!role) return;
     try {
       const postId = String(req.params.id || '').trim();
       const patch: Record<string, unknown> = {};
+      if (!roleCan(role, 'content') && ['platform', 'caption', 'hashtags', 'scheduledFor', 'status'].some((f) => b[f] !== undefined)) {
+        throw new HttpError(403, `Your role (${ROLE_LABEL[role]}) can change the picture or video of a post, but not its text, date or status.`);
+      }
       if (b.platform !== undefined) patch.platform = assertNonEmptyString(b.platform, 'platform', { maxLen: 40 });
       if (b.caption !== undefined) patch.caption = assertNonEmptyString(b.caption, 'caption', { maxLen: 2500 });
       if (b.hashtags !== undefined) patch.hashtags = optionalString(b.hashtags, 'hashtags', { maxLen: 400 }) ?? '';
@@ -1061,7 +927,7 @@ export function registerSaasRoutes(
       if (patch.videoId !== existing.videoId) await requireVideo(workspaceId, patch.videoId as string | null | undefined);
       const mayApprove = roleCan(role, 'approve');
       if (!mayApprove && (patch.status === 'scheduled' || patch.status === 'published')) {
-        if (patch.status !== existing.status) return res.status(403).json({ error: `Your role (${role}) cannot approve posts. Send it for review instead.` });
+        if (patch.status !== existing.status) return res.status(403).json({ error: `Your role (${ROLE_LABEL[role]}) cannot approve posts. Send it for review instead.` });
         delete patch.status; // the edit form repeats the current status: that is not a new approval
       }
       // Approval covers the exact text, picture, video and channel that was approved. For people who cannot
@@ -1388,6 +1254,11 @@ export function registerSaasRoutes(
         .where(and(eq(saasPlans.slug, planSlug), eq(saasPlans.isActive, true)))
         .limit(1);
       if (!plan) return res.status(404).json({ error: 'Selected plan not found.' });
+      if ((await getPayer(workspaceId)) !== workspaceId) return res.status(409).json({ error: NO_OWN_PLAN });
+      const clientCount = await countClients(workspaceId);
+      if (clientCount > plan.maxClients) {
+        return res.status(409).json({ error: `${plan.name} includes ${plan.maxClients} clients, and you have ${clientCount}. Remove ${clientCount - plan.maxClients} first.` });
+      }
       const seats = await getSeats(workspaceId);
       if (seats.used > plan.maxTeamSeats) {
         return res.status(409).json({ error: `${plan.name} includes ${plan.maxTeamSeats} seats, and your team has ${seats.used}. Remove ${seats.used - plan.maxTeamSeats} first.` });
@@ -1406,6 +1277,7 @@ export function registerSaasRoutes(
     const workspaceId = String(req.body?.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId, 'billing'))) return;
     try {
+      if ((await getPayer(workspaceId)) !== workspaceId) return res.status(409).json({ error: NO_OWN_PLAN });
       return res.json({ url: await createBillingPortalUrl(await ensureWorkspaceSubscription(workspaceId)) });
     } catch (err) {
       return sendError(res, err, 'Could not open billing.');

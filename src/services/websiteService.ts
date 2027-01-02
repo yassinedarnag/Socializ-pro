@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
+import { describeVoice } from '../utils/brandVoice.ts';
 import { activityEvents, businessActions, businessTransactions, clients, customerBrandKits, emailCampaigns, emailMessages, landingPages, pageExperiments, posts, webVisits, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
@@ -199,7 +200,7 @@ export async function draftPage(workspaceId: string, offer: string): Promise<{ c
   const kit = { businessName: brandKit.businessName || workspace.name, primaryOffer: brandKit.primaryOffer, targetAudience: brandKit.targetAudience };
   const template = buildPageTemplate(kit, offer);
   if (quotas.aiCredits.remaining < DRAFT_AI_CREDITS) return { content: template, source: 'template' };
-  const facts = JSON.stringify({ ...kit, industry: brandKit.industry, brandVoice: brandKit.brandVoice, offer });
+  const facts = JSON.stringify({ ...kit, industry: brandKit.industry, brandVoice: describeVoice(brandKit), offer });
   try {
     const ai = await generateSmartCompletionWithFallback({
       workspaceId,

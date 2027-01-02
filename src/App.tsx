@@ -38,6 +38,8 @@ import { DataImportModal } from './components/modules/DataImportModal.tsx';
 import { KnowledgeRagHub } from './components/modules/KnowledgeRagModule.tsx';
 import { CustomerPortal } from './components/customer/CustomerPortal.tsx';
 import { PublicApprovalBoardPage } from './components/customer/PublicApprovalBoardPage.tsx';
+import { IntakePage } from './components/customer/IntakePage.tsx';
+import { ClientPortal } from './components/customer/ClientPortal.tsx';
 import { ResetPasswordPage } from './components/PasswordPages.tsx';
 import { InvitePage } from './components/customer/InvitePage.tsx';
 import { ReturnPage } from './components/customer/ReturnPage.tsx';
@@ -242,12 +244,13 @@ export default function App() {
 
   // Live updates: what someone else, a job or a webhook changed appears without reloading the page.
   useEffect(() => {
-    if (!authUser || !activeWorkspaceId) return;
+    // A client approver has no live updates. The page loads again after every answer.
+    if (!authUser || !activeWorkspaceId || data?.activeRole === 'client') return;
     return listenForChanges(activeWorkspaceId, () => {
       setLiveRefreshTick((t) => t + 1);
       void refreshInBackground(activeWorkspaceId);
     });
-  }, [authUser, activeWorkspaceId, refreshInBackground]);
+  }, [authUser, activeWorkspaceId, data?.activeRole, refreshInBackground]);
 
   const isStaff = Boolean(data) && (localUser?.role || data?.user.role || '').toLowerCase() !== 'customer';
   const loadWaiting = useCallback(() => {
@@ -286,6 +289,15 @@ export default function App() {
     return (
       <ErrorBoundary>
         <PublicApprovalBoardPage token={publicApprovalToken} />
+      </ErrorBoundary>
+    );
+  }
+
+  const intakeToken = new URLSearchParams(window.location.search).get('intake')?.trim() || '';
+  if (intakeToken) {
+    return (
+      <ErrorBoundary>
+        <IntakePage token={intakeToken} />
       </ErrorBoundary>
     );
   }
@@ -365,6 +377,26 @@ export default function App() {
 
   const isCustomerRole = (localUser?.role || data.user.role || '').toLowerCase() === 'customer';
 
+  if (isCustomerRole && data.activeRole === 'client') {
+    return (
+      <ErrorBoundary>
+        <ClientPortal
+          key={data.activeWorkspaceId}
+          workspaceId={data.activeWorkspaceId}
+          workspaces={data.workspaces}
+          brand={data.agencyBrand ?? null}
+          userName={data.user.displayName}
+          darkMode={darkMode}
+          liveRefreshTick={liveRefreshTick}
+          apiCall={apiCall}
+          onSwitchWorkspace={(wsId) => void loadBootstrap(wsId)}
+          onToggleTheme={() => setDarkMode((d) => !d)}
+          onSignOut={() => void logOut()}
+        />
+      </ErrorBoundary>
+    );
+  }
+
   if (isCustomerRole || customerPreviewWsId) {
     return (
       <ErrorBoundary>
@@ -373,6 +405,8 @@ export default function App() {
           workspaceId={customerPreviewWsId || data.activeWorkspaceId}
           workspaces={isCustomerRole ? data.workspaces : []}
           onSwitchWorkspace={(wsId) => void loadBootstrap(wsId)}
+          agencyBrand={isCustomerRole ? (data.agencyBrand ?? null) : null}
+          onBrandChanged={() => void refreshInBackground(data.activeWorkspaceId)}
           user={data.user}
           apiCall={apiCall}
           notify={notify}

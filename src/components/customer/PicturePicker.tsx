@@ -10,10 +10,12 @@ interface PicturePickerProps {
   value: string | null;
   apiCall: ApiCall;
   onChange: (picture: Picture | null) => void;
+  /** Writers choose from the library, designers also add to it. */
+  mayUpload?: boolean;
 }
 
 /** The library to pick from. `stayOpen`: several can be picked, one after the other. */
-export function PictureChoices({ workspaceId, apiCall, onPick, stayOpen = false }: { workspaceId: string; apiCall: ApiCall; onPick: (picture: Picture) => void; stayOpen?: boolean }) {
+export function PictureChoices({ workspaceId, apiCall, onPick, stayOpen = false, mayUpload = true }: { workspaceId: string; apiCall: ApiCall; onPick: (picture: Picture) => void; stayOpen?: boolean; mayUpload?: boolean }) {
   const { data, error, load } = useLibrary(workspaceId, apiCall);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -35,9 +37,9 @@ export function PictureChoices({ workspaceId, apiCall, onPick, stayOpen = false 
   };
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3">
-      <button type="button" disabled={busy} onClick={() => input.current?.click()} className={secondaryBtnCls}>
+      {mayUpload && <button type="button" disabled={busy} onClick={() => input.current?.click()} className={secondaryBtnCls}>
         <Upload className="h-3.5 w-3.5" /> {busy ? 'Saving…' : 'Upload a new one'}
-      </button>
+      </button>}
       <input ref={input} type="file" accept="image/*" aria-label="Upload a picture" className="hidden" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
       {problem && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{problem}</p>}
       {error ? (
@@ -60,7 +62,7 @@ export function PictureChoices({ workspaceId, apiCall, onPick, stayOpen = false 
 }
 
 /** Shows the chosen picture, and lets people choose another from the library or upload one. */
-export function PicturePicker({ workspaceId, label, value, apiCall, onChange }: PicturePickerProps) {
+export function PicturePicker({ workspaceId, label, value, apiCall, onChange, mayUpload }: PicturePickerProps) {
   const [open, setOpen] = useState(false);
   return (
     <div role="group" aria-label={label} className="space-y-2">
@@ -76,7 +78,7 @@ export function PicturePicker({ workspaceId, label, value, apiCall, onChange }: 
           </button>
         )}
       </div>
-      {open && <PictureChoices workspaceId={workspaceId} apiCall={apiCall} onPick={(p) => { onChange(p); setOpen(false); }} />}
+      {open && <PictureChoices mayUpload={mayUpload} workspaceId={workspaceId} apiCall={apiCall} onPick={(p) => { onChange(p); setOpen(false); }} />}
     </div>
   );
 }

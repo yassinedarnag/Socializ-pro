@@ -5,6 +5,7 @@ interface Comment {
   id: string;
   authorName: string;
   body: string;
+  clientVisible: boolean;
   createdAt: string;
 }
 
@@ -24,6 +25,7 @@ export function PostDiscussion({ workspaceId, postId, canComment, canRequestChan
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [error, setError] = useState('');
   const [text, setText] = useState('');
+  const [forClient, setForClient] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -45,7 +47,7 @@ export function PostDiscussion({ workspaceId, postId, canComment, canRequestChan
     }
     setBusy(true);
     try {
-      const res = await apiCall(`/api/customer/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ workspaceId, body: text.trim(), requestChanges }) });
+      const res = await apiCall(`/api/customer/posts/${postId}/comments`, { method: 'POST', body: JSON.stringify({ workspaceId, body: text.trim(), requestChanges, clientVisible: forClient }) });
       setComments((c) => [...(c ?? []), res.comment]);
       setText('');
       if (requestChanges) {
@@ -61,7 +63,7 @@ export function PostDiscussion({ workspaceId, postId, canComment, canRequestChan
 
   return (
     <section aria-label="Comments" className="space-y-2 border-t border-slate-200 dark:border-slate-800 pt-3">
-      <h4 className="text-xs font-semibold">Team comments</h4>
+      <h4 className="text-xs font-semibold">Comments</h4>
       {error ? (
         <p role="alert" className={mutedCls}>
           {error}{' '}
@@ -77,7 +79,7 @@ export function PostDiscussion({ workspaceId, postId, canComment, canRequestChan
         <ul className="max-h-40 overflow-y-auto space-y-2">
           {comments.map((c) => (
             <li key={c.id} className="text-sm">
-              <span className="font-medium">{c.authorName}</span> <span className={mutedCls}>{new Date(c.createdAt).toLocaleString()}</span>
+              <span className="font-medium">{c.authorName}</span>{c.clientVisible && <span className="ms-1.5 rounded bg-slate-200 px-1.5 py-0.5 text-[11px] dark:bg-slate-700">Client sees this</span>} <span className={mutedCls}>{new Date(c.createdAt).toLocaleString()}</span>
               <p className="whitespace-pre-wrap">{c.body}</p>
             </li>
           ))}
@@ -86,6 +88,7 @@ export function PostDiscussion({ workspaceId, postId, canComment, canRequestChan
       {canComment && (
         <div className="space-y-2">
           <textarea aria-label="Write a comment" rows={2} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a comment" className={inputCls} />
+          <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={forClient} onChange={(e) => setForClient(e.target.checked)} className="h-4 w-4" /> The client may read this on the review page</label>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => void send(false)} className={secondaryBtnCls}>
               Comment

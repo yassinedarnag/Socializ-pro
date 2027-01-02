@@ -117,12 +117,13 @@ import { closeAllSseClients } from './src/lib/realtimeBus.ts';
 import { globalErrorHandler } from './src/middleware/errorHandler.ts';
 import { captureRawBody, createRateLimiter, securityHeadersAndTiming } from './src/middleware/security.ts';
 import {
-  registerPublicApprovalBoardRoutes,
   registerPublicLeadCaptureRoutes,
   registerSaasRoutes,
   registerStripeWebhookRoute,
 } from './src/routes/saasRoutes.ts';
 import { isPlatformStaffRole } from './src/config/features.ts';
+import { registerAgencyRoutes, registerPublicAgencyRoutes } from './src/routes/agencyRoutes.ts';
+import { getAgencyBrand } from './src/services/agencyService.ts';
 import { registerGuideRoutes } from './src/routes/guideRoutes.ts';
 import { registerHomeRoutes } from './src/routes/homeRoutes.ts';
 import { registerWhatIfRoutes } from './src/routes/whatIfRoutes.ts';
@@ -143,7 +144,7 @@ import { registerMediaJobRoutes } from './src/routes/mediaJobRoutes.ts';
 import { startEmailSender, stopEmailSender } from './src/services/emailService.ts';
 import { registerPublicPageRoutes, registerWebsiteRoutes } from './src/routes/websiteRoutes.ts';
 import { registerAccountRoutes } from './src/routes/accountRoutes.ts';
-import { listCustomerWorkspaces } from './src/services/teamService.ts';
+import { getWorkspaceRole, listCustomerWorkspaces } from './src/services/teamService.ts';
 import { registerGrowthRoutes } from './src/routes/growthRoutes.ts';
 import type { RouteHelpers } from './src/routes/workspaceGuards.ts';
 import { startHealthMonitor, stopHealthMonitor } from './src/services/businessHealthService.ts';
@@ -328,8 +329,8 @@ async function startServer() {
   // Public rate-limited lead-capture form endpoints (only public Brand Kit fields exposed)
   registerPublicLeadCaptureRoutes(app, applyRateLimit);
 
-  // Public rate-limited client content approval board endpoints
-  registerPublicApprovalBoardRoutes(app, applyRateLimit);
+  // What clients of an agency open without an account: the review page and the intake form
+  registerPublicAgencyRoutes(app, applyRateLimit);
 
   // Customers' public landing pages (/p/...) and their visit counter
   registerPublicPageRoutes(app, applyRateLimit);
@@ -399,6 +400,8 @@ async function startServer() {
       '/api/customer/competitors/:id/compare',
       '/api/customer/pictures/slides',
       '/api/customer/experiments/:id/suggest',
+      '/api/customer/agency/intakes/:id/read',
+      '/api/customer/agency/cross-post',
     ],
     aiRouteLimiter,
   );
@@ -423,8 +426,11 @@ async function startServer() {
         }
         res.json({
           user: { uid, email: dbUser.email, displayName: dbUser.displayName, role: 'customer' },
-          workspaces: mine.map(({ id, name }) => ({ id, name })),
+          workspaces: mine.map(({ id, name, billingWorkspaceId }) => ({ id, name, agencyId: billingWorkspaceId })),
           activeWorkspaceId: active.id,
+          activeRole: await getWorkspaceRole(active.id, uid),
+          // The agency's own name and colors, in the agency and for everyone who works in one of its clients.
+          agencyBrand: await getAgencyBrand(active.id),
         });
         return;
       }
@@ -4008,6 +4014,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerForecastRoutes(app);
   registerHomeRoutes(app);
   registerGuideRoutes(app, customerHelpers);
+  registerAgencyRoutes(app, customerHelpers);
   registerWhatIfRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths

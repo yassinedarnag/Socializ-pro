@@ -13,7 +13,7 @@ export function registerWhatIfRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     base,
-    workspaceRoute('view', async (_req, res, workspaceId) => {
+    workspaceRoute('business', async (_req, res, workspaceId) => {
       const { findings, ...data } = await getWhatIf(workspaceId);
       res.json({ ...data, suggestions: await listUndecided(workspaceId, findings) });
     }),

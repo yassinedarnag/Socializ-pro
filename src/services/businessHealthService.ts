@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
 import { parsePositiveInt } from '../config/env.ts';
 import { db } from '../db/index.ts';
-import { businessActions, healthSnapshots, socialConnections, workspaceSubscriptions } from '../db/schema.ts';
+import { payerColumn } from './saasPlatformService.ts';
+import { businessActions, healthSnapshots, socialConnections, workspaces, workspaceSubscriptions } from '../db/schema.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { computeHealthChecks, findHealthChanges, gotWorse, plural, type HealthCheck } from '../utils/businessHealth.ts';
 import { findOpportunities, measureOutcome } from '../utils/opportunityRadar.ts';
@@ -82,15 +83,15 @@ export async function getRadar(workspaceId: string) {
 export async function saveDailyHealth(now = new Date()): Promise<number> {
   const day = now.toISOString().slice(0, 10);
   const due = await db
-    .select({ sub: workspaceSubscriptions })
-    .from(workspaceSubscriptions)
-    .leftJoin(healthSnapshots, and(eq(healthSnapshots.workspaceId, workspaceSubscriptions.workspaceId), eq(healthSnapshots.day, day)))
+    .select({ workspaceId: workspaces.id, sub: workspaceSubscriptions })
+    .from(workspaces)
+    .innerJoin(workspaceSubscriptions, eq(workspaceSubscriptions.workspaceId, payerColumn))
+    .leftJoin(healthSnapshots, and(eq(healthSnapshots.workspaceId, workspaces.id), eq(healthSnapshots.day, day)))
     .where(and(isNull(healthSnapshots.id), inArray(workspaceSubscriptions.status, ['active', 'trialing'])));
 
   let saved = 0;
-  for (const { sub } of due) {
+  for (const { workspaceId, sub } of due) {
     if (!evaluateEntitlement(sub, now).ok) continue;
-    const { workspaceId } = sub;
     try {
       const { checks } = await runChecks(workspaceId, now);
       const today = { day, checks: checks.map(({ key, status }) => ({ key, status })) };

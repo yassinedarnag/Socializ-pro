@@ -137,7 +137,7 @@ export function registerEmailRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/email',
-    workspaceRoute('view', async (_req, res, workspaceId) => {
+    workspaceRoute('business', async (_req, res, workspaceId) => {
       const [data, findings] = await Promise.all([getEmailOverview(workspaceId), getEmailFindings(workspaceId)]);
       res.json({ ...data, suggestions: await listUndecided(workspaceId, findings) });
     }),
@@ -251,13 +251,13 @@ export function registerEmailRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/email/campaigns/:id/messages',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       res.json({ messages: await listMessages(workspaceId, String(req.params.id)) });
     }),
   );
   app.get(
     '/api/customer/email/messages/:id',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       res.json(await previewMessage(workspaceId, String(req.params.id)));
     }),
   );

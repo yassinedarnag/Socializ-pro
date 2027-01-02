@@ -1,3 +1,4 @@
+import type { BrandProposal, IntakeAnswers, Persona, VoiceProfile } from '../utils/brandVoice.ts';
 import type { EmailContent } from '../utils/emailContent.ts';
 import type { PictureDesign } from '../utils/pictures.ts';
 import type { PageChanges, PageText } from '../utils/competitors.ts';
@@ -77,8 +78,10 @@ export const workspaces = pgTable('workspaces', {
   timezone: text('timezone').notNull().default('Africa/Casablanca'),
   status: text('status').notNull().default('active'),
   approvalBoardToken: text('approval_board_token'), // unguessable key for the public approval link
+  /** Set for a client of an agency: the workspace whose plan, limits and payment it shares. */
+  billingWorkspaceId: text('billing_workspace_id').references((): AnyPgColumn => workspaces.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (t) => [index('workspaces_billing').on(t.billingWorkspaceId)]);
 
 // 3. Departments (18 canonical departments per workspace)
 export const departments = pgTable('departments', {
@@ -1129,6 +1132,7 @@ export const saasPlans = pgTable('saas_plans', {
   maxSocialAccounts: integer('max_social_accounts').notNull().default(3),
   maxTeamSeats: integer('max_team_seats').notNull().default(2),
   maxEmailsPerMonth: integer('max_emails_per_month').notNull().default(1000),
+  maxClients: integer('max_clients').notNull().default(0), // client workspaces that share this plan
   features: jsonb('features').$type<string[]>().notNull().default([]),
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),
@@ -1194,6 +1198,8 @@ export const customerBrandKits = pgTable('customer_brand_kits', {
   targetAudience: text('target_audience').notNull().default(''),
   brandVoice: text('brand_voice').notNull().default('Clear, helpful, and conversion-focused'),
   primaryOffer: text('primary_offer').notNull().default(''),
+  voiceProfile: jsonb('voice_profile').$type<Partial<VoiceProfile>>().notNull().default({}), // how AI writes for this brand, see utils/brandVoice.ts
+  personas: jsonb('personas').$type<Persona[]>().notNull().default([]),
   contentLanguage: text('content_language').notNull().default('en'), // the language AI writes in, see utils/languages.ts
   contentPillars: jsonb('content_pillars').$type<string[]>().notNull().default([]),
   preferredPlatforms: jsonb('preferred_platforms').$type<string[]>().notNull().default(['Instagram', 'LinkedIn', 'TikTok']),
@@ -1381,6 +1387,7 @@ export const postComments = pgTable(
     authorUid: text('author_uid').notNull(),
     authorName: text('author_name').notNull(),
     body: text('body').notNull(),
+    clientVisible: boolean('client_visible').notNull().default(false), // otherwise only the team sees it
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
   (t) => [index('post_comments_post').on(t.postId, t.createdAt)],
@@ -1909,4 +1916,61 @@ export const rateCounters = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.key, t.period] }), index('rate_counters_expires').on(t.expiresAt)],
+);
+
+// Agencies: the brand their clients see instead of ours, and their own web address.
+export const agencyBrands = pgTable(
+  'agency_brands',
+  {
+    workspaceId: text('workspace_id')
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    name: text('name').notNull().default(''),
+    logoId: text('logo_id'),
+    color: text('color').notNull().default('#1c4b80'),
+    domain: text('domain'),
+    domainToken: text('domain_token'), // what the DNS record has to say
+    domainVerifiedAt: timestamp('domain_verified_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('agency_brands_domain').on(t.domain).where(sql`${t.domainVerifiedAt} is not null`)],
+);
+
+// Personal links with which someone outside reviews posts without an account.
+export const reviewLinks = pgTable(
+  'review_links',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull(), // SHA-256: the link itself is shown once
+    canApprove: boolean('can_approve').notNull().default(true),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('review_links_token').on(t.tokenHash), index('review_links_workspace').on(t.workspaceId)],
+);
+
+// New clients of an agency, before their workspace exists: waiting (for the client's form), received, ready (read, to be checked).
+export const clientIntakes = pgTable(
+  'client_intakes',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    name: text('name').notNull(),
+    websiteUrl: text('website_url').notNull().default(''),
+    status: text('status').notNull().default('received'),
+    tokenHash: text('token_hash'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    answers: jsonb('answers').$type<IntakeAnswers>(),
+    proposal: jsonb('proposal').$type<BrandProposal>(),
+    note: text('note').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('client_intakes_token').on(t.tokenHash), index('client_intakes_workspace').on(t.workspaceId)],
 );

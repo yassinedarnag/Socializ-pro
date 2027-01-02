@@ -1,3 +1,4 @@
+import type { CustomerRole } from '../config/customerRoles.ts';
 export type NavModuleId =
   | 'dashboard'
   | 'organization'
@@ -25,6 +26,8 @@ export type AccentColor = 'orange' | 'purple' | 'blue' | 'green' | 'magenta' | '
 
 export interface WorkspaceRecord {
   id: string;
+  /** Customers only: set for a client of an agency. */
+  agencyId?: string | null;
   ownerUid: string;
   name: string;
   slug: string;
@@ -657,6 +660,9 @@ export interface BosBootstrapPayload {
   serverTools: ServerTools;
   workspaces: WorkspaceRecord[];
   activeWorkspaceId: string;
+  /** Customers only: what this person may do here, and the agency they work with. */
+  activeRole?: CustomerRole;
+  agencyBrand?: { name: string; logoId: string | null; color: string; linkBase: string | null } | null;
   departments: DepartmentRecord[];
   positions: PositionRecord[];
   agents: AiAgentRecord[];

@@ -16,6 +16,8 @@ type Subscriber = {
   workspaceId: string;
   uid: string;
   res: Response;
+  /** False for writers and designers: they are told that something changed, but not about customers and sales. */
+  seesBusiness: boolean;
   heartbeat: ReturnType<typeof setInterval>;
 };
 
@@ -28,7 +30,7 @@ function removeSubscriber(id: string): void {
   subscribers.delete(id);
 }
 
-export function registerSseClient(id: string, workspaceId: string, uid: string, res: Response) {
+export function registerSseClient(id: string, workspaceId: string, uid: string, res: Response, seesBusiness = true) {
   removeSubscriber(id);
   const heartbeat = setInterval(() => {
     try {
@@ -39,7 +41,7 @@ export function registerSseClient(id: string, workspaceId: string, uid: string, 
   }, 25000);
   heartbeat.unref?.();
 
-  subscribers.set(id, { id, workspaceId, uid, res, heartbeat });
+  subscribers.set(id, { id, workspaceId, uid, res, seesBusiness, heartbeat });
 
   return () => {
     removeSubscriber(id);
@@ -57,10 +59,11 @@ export function broadcastWorkspaceEvent(event: Omit<WorkspaceRealtimeEvent, 'tim
 
 function deliver(event: WorkspaceRealtimeEvent) {
   const frame = `event: workspace_event\ndata: ${JSON.stringify(event)}\n\n`;
+  const quiet = /^(posts?|media|picture|page|team|billing)_/.test(event.type) ? frame : `event: workspace_event\ndata: ${JSON.stringify({ type: 'workspace_changed', workspaceId: event.workspaceId, timestamp: event.timestamp })}\n\n`;
   for (const [id, sub] of subscribers.entries()) {
     if (sub.workspaceId !== event.workspaceId) continue;
     try {
-      sub.res.write(frame);
+      sub.res.write(sub.seesBusiness ? frame : quiet);
     } catch {
       removeSubscriber(id);
     }

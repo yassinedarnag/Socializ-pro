@@ -98,6 +98,7 @@
   .portal [data-area='sales'], .portal[data-area='sales'] { --g1: #ffc21a; --g2: #1fe08a; --a-deep: #075428; --a-text-dark: #8ce9b8; --a: #2a9d74; --card-1: #96cfc6; --card-2: #6fb0a7; }
   .portal [data-area='results'], .portal[data-area='results'] { --g1: #2f62ff; --g2: #cf5cff; --a-deep: #6a1a94; --a-text-dark: #e3b6ff; --a: #8a5bd0; --card-1: #b3a8d2; --card-2: #8f82b8; }
   .portal [data-area='settings'], .portal[data-area='settings'] { --g1: #5ad0ff; --g2: #2ad9c4; --a-deep: #064d58; --a-text-dark: #93e4ec; --a: #2c8c9c; --card-1: #a9d0d6; --card-2: #82b1ba; }
+  .portal [data-area='agency'], .portal[data-area='agency'] { --g1: #ff7a2f; --g2: #ffd02e; --a-deep: #7a3d04; --a-text-dark: #ffd08a; --a: #c9771a; --card-1: #ecd3a4; --card-2: #d3b27a; }
   .portal [data-area='loss'], .portal[data-area='loss'] { --g1: #ff3b3b; --g2: #ff8a5c; --a-deep: #8f1414; --a-text-dark: #ffb0a8; --a: #dc4b43; --card-1: #ecb5ae; --card-2: #d18d85; }
   .portal,
   .portal [data-area] {

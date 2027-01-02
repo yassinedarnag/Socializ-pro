@@ -33,7 +33,7 @@ import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
 export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
   app.get(
     '/api/customer/intelligence',
-    workspaceRoute('view', async (req, res, workspaceId) => {
+    workspaceRoute('business', async (req, res, workspaceId) => {
       res.json(await getBusinessIntelligence(workspaceId, requirePeriod(String(req.query.period || ''))));
     }),
   );
@@ -175,7 +175,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/health',
-    workspaceRoute('view', async (_req, res, workspaceId) => {
+    workspaceRoute('business', async (_req, res, workspaceId) => {
       res.json(await getBusinessHealth(workspaceId));
     }),
   );
@@ -205,7 +205,7 @@ export function registerGrowthRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/radar',
-    workspaceRoute('view', async (_req, res, workspaceId) => {
+    workspaceRoute('business', async (_req, res, workspaceId) => {
       const radar = await getRadar(workspaceId);
       res.json({ ...radar, opportunities: radar.opportunities.slice(0, 20), total: radar.opportunities.length });
     }),

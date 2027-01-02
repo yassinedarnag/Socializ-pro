@@ -65,7 +65,7 @@ export function registerReviewRoutes(app: Express, helpers: RouteHelpers) {
 
   app.get(
     '/api/customer/reviews',
-    workspaceRoute('view', async (_req, res, workspaceId) => {
+    workspaceRoute('business', async (_req, res, workspaceId) => {
       const data = await getReviews(workspaceId);
       const suggestions = await listUndecided(workspaceId, await getReviewFindings(workspaceId, data));
       res.json({ ...data, reviews: data.reviews.slice(0, 300), people: data.people.slice(0, 500), totalPeople: data.people.length, suggestions });
