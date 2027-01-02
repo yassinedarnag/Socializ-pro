@@ -62,11 +62,13 @@ export async function getBoard(reviewer: Reviewer) {
       .from(posts)
       .leftJoin(brandAssets, eq(brandAssets.id, posts.imageId))
       .where(and(eq(posts.workspaceId, workspaceId), inArray(posts.status, reviewer.statuses)))
-      .orderBy(desc(posts.createdAt))
+      .orderBy(desc(posts.createdAt), posts.id)
       .limit(60),
     db.select({ platform: socialConnections.platform, name: socialConnections.displayName }).from(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), inArray(socialConnections.platform, AUTO_NETWORKS.map(connectionKey)))),
     getAgencyBrand(workspaceId),
   ]);
+  // In the order they go out, so a post keeps its place when it is changed.
+  rows.sort((a, b) => a.post.scheduledFor.localeCompare(b.post.scheduledFor) || a.post.id.localeCompare(b.post.id));
   const ids = rows.map((r) => r.post.id);
   // Only what was meant for the client. What the team writes to each other stays with the team.
   const undo = ids.length === 0 || !reviewer.aiChanges ? [] : await db.selectDistinctOn([postVersions.postId], { postId: postVersions.postId, by: postVersions.byUid, undoneAt: postVersions.undoneAt, after: postVersions.after }).from(postVersions).where(and(inArray(postVersions.postId, ids), eq(postVersions.reason, 'client'))).orderBy(postVersions.postId, desc(postVersions.createdAt));

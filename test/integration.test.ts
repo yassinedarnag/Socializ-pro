@@ -4365,6 +4365,8 @@ test('a form becomes a month of posts, and the client changes them with AI', { s
   let b = (await call('GET', board)).body;
   assert.deepEqual([b.businessName, b.posts.length, b.reviewer.aiChanges, b.reviewer.canApprove], ['Oven House', 29, true, true]);
   const [first, second] = b.posts;
+  const order = b.posts.map((p: any) => p.id);
+  assert.deepEqual(b.posts.map((p: any) => p.scheduledFor), b.posts.map((p: any) => p.scheduledFor).sort(), 'in the order of their days');
   const picture = `img-${crypto.randomBytes(16).toString('hex')}`;
   const foreign = `img-${crypto.randomBytes(16).toString('hex')}`;
   for (const [id, ws, name] of [[picture, client.ws, 'Fresh loaf'], [foreign, boss.ws, 'Secret of the agency']]) await pool.query(`INSERT INTO brand_assets (id, workspace_id, name, type, width, height, bytes, hash, data, small_type, small) VALUES ($1, $2, $3, 'image/png', 1, 1, 1, $1, decode($4, 'base64'), 'image/png', decode($4, 'base64'))`, [id, ws, name, ONE_PIXEL]);
@@ -4387,6 +4389,8 @@ test('a form becomes a month of posts, and the client changes them with AI', { s
   let now = await find(first.id);
   assert.deepEqual([now.caption, now.imageId, now.status, now.canUndo], ['Bread. Hot. Now.', picture, 'pending_review', true], 'the approval was for the old text');
   assert.deepEqual(now.comments.slice(-2).map((c: any) => [c.authorName, c.body]), [['Karim', 'Make this punchier and swap the image'], ['AI', 'Shorter, with the loaf.']]);
+
+  assert.deepEqual(b.posts.map((p: any) => p.id), order, 'a changed post keeps its place');
 
   // ---- rules hold here too ----
   reply = { caption: 'Cheap bread, 50% off today', done: 'Done' };
