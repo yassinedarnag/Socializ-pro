@@ -1,7 +1,7 @@
-import { and, asc, eq, gte, inArray, ne, or } from 'drizzle-orm';
+import { and, asc, count, eq, gt, gte, inArray, ne, or } from 'drizzle-orm';
 import { roleCan, type CustomerRole } from '../config/customerRoles.ts';
 import { db } from '../db/index.ts';
-import { businessActions, clients, posts, socialConnections } from '../db/schema.ts';
+import { businessActions, clients, postIdeas, posts, socialConnections } from '../db/schema.ts';
 import { daysBetween } from '../utils/businessHealth.ts';
 import type { Finding } from '../utils/businessIntelligence.ts';
 import { buildTodayTasks, sectionOfAction } from '../utils/todayTasks.ts';
@@ -13,6 +13,7 @@ import { getEmailFindings } from './emailService.ts';
 import { getTests } from './experimentService.ts';
 import { getForecast } from './forecastService.ts';
 import { getGuide } from './guideService.ts';
+import { countOpen } from './inboxService.ts';
 import { getLoyaltyFindings } from './loyaltyService.ts';
 import { getReviewFindings } from './reviewService.ts';
 import { getSeoFindings } from './seoService.ts';
@@ -39,7 +40,7 @@ const upcomingOf = (today: string, rows: PostRow[]) => rows.filter((p) => p.sche
 
 export async function getHome(workspaceId: string, role: CustomerRole, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
-  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, health, guide, ...lists] = await Promise.all([
+  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, health, guide, inbox, newIdeas, ...lists] = await Promise.all([
     computeBusinessFacts(workspaceId, requirePeriod(today.slice(0, 7), now), now),
     db.select({ name: clients.name, createdAt: clients.createdAt }).from(clients).where(and(eq(clients.workspaceId, workspaceId), eq(clients.pipelineStage, 'new_lead'))),
     db
@@ -55,6 +56,8 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     orNull('radar', getRadar(workspaceId)),
     orNull('health', runChecks(workspaceId, now)),
     orNull('guide', getGuide(workspaceId, now)),
+    orNull('inbox', countOpen(workspaceId)),
+    orNull('ideas', db.select({ n: count() }).from(postIdeas).where(and(eq(postIdeas.workspaceId, workspaceId), eq(postIdeas.status, 'new'), gt(postIdeas.createdAt, new Date(now.getTime() - 7 * 86_400_000))))),
     orNull('website', getWebsiteFindings(workspaceId, now)),
     orNull('email', getEmailFindings(workspaceId, now)),
     orNull('loyalty', getLoyaltyFindings(workspaceId)),
@@ -78,9 +81,9 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
   // Writers and designers see their posts, but no customers and no money.
   if (!roleCan(role, 'business')) {
     return {
-      period: facts.period, hasNumbers: false, metrics: [], trend: { revenue: [], new_customers: [], new_leads: [] }, pipeline: [], health: null, leadSources: [], newLeads: 0, guide: null,
+      period: facts.period, hasNumbers: false, metrics: [], trend: { revenue: [], new_customers: [], new_leads: [] }, pipeline: [], health: null, leadSources: [], newLeads: 0, inbox: null, guide: null,
       week: weekOf(today, postRows),
-      tasks: buildTodayTasks({ role, today, newLeads: [], posts: postRows, linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired', findings: [], behind: [], actions: [] }),
+      tasks: buildTodayTasks({ role, today, newLeads: [], posts: postRows, ideas: newIdeas?.[0].n, linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired', findings: [], behind: [], actions: [] }),
       upcoming: upcomingOf(today, postRows),
       ready: { experiments: false, forecast: false, whatif: false },
     };
@@ -100,6 +103,8 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
       today,
       newLeads: leads.map((l) => ({ name: l.name, days: daysBetween(l.createdAt, now) })),
       posts: postRows,
+      inbox: inbox ?? undefined,
+      ideas: newIdeas?.[0].n,
       linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired',
       findings,
       behind: facts.goals.filter((g) => g.status === 'behind').map((g) => g.metric),
@@ -107,6 +112,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     }),
     upcoming: upcomingOf(today, postRows),
     newLeads: leads.length,
+    inbox,
     guide,
     /** Pages that need a history of records. The menu keeps them apart until they can say something. */
     ready: {

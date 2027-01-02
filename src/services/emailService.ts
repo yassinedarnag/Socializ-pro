@@ -3,7 +3,7 @@ import { and, count, desc, eq, gte, inArray, isNotNull, lt, lte, ne, notInArray,
 import { getPublicAppUrl, parsePositiveInt } from '../config/env.ts';
 import { describeVoice } from '../utils/brandVoice.ts';
 import { db } from '../db/index.ts';
-import { businessTransactions, clients, contactConsents, customerBrandKits, emailCampaigns, emailMessages, emailSettings, landingPages, saasPlans, webVisits, workspaces } from '../db/schema.ts';
+import { businessTransactions, clients, contactConsents, customerBrandKits, emailCampaigns, emailMessages, emailSettings, inboxMessages, landingPages, saasPlans, users, webVisits, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { withLease } from '../lib/sharedLease.ts';
@@ -19,6 +19,7 @@ import {
   pickAudience,
   renderCampaignEmail,
   renderConfirmEmail,
+  renderReplyEmail,
   REVIEW_BUTTON,
   shouldStopSending,
   usesPoints,
@@ -180,7 +181,8 @@ export async function forgetEmailContact(workspaceId: string, rawEmail: string):
       .update(emailMessages)
       .set({ email: sql`${DELETED} || ${emailMessages.id}`, name: '', status: sql`CASE WHEN ${emailMessages.status} = 'queued' THEN 'skipped' ELSE ${emailMessages.status} END` })
       // An alert goes to someone in the team, and says nothing by itself.
-      .where(and(eq(emailMessages.workspaceId, workspaceId), eq(emailMessages.email, email), inArray(emailMessages.kind, ['campaign', 'confirm'])));
+      .where(and(eq(emailMessages.workspaceId, workspaceId), eq(emailMessages.email, email), inArray(emailMessages.kind, ['campaign', 'confirm', 'reply'])));
+    await tx.delete(inboxMessages).where(and(eq(inboxMessages.workspaceId, workspaceId), sql`lower(${inboxMessages.contact}) = ${email}`));
   });
 }
 
@@ -372,6 +374,11 @@ export async function previewMessage(workspaceId: string, messageId: string) {
   if (!m) throw new HttpError(404, 'Email not found.');
   if (isAlertKind(m.kind)) return previewAlert(m, await loadSender(workspaceId));
   if (m.campaignId) return previewEmail(workspaceId, (await findCampaign(workspaceId, m.campaignId)).content, m.name, m.clientId ? ((await getBalances(db, workspaceId, m.clientId)).get(m.clientId) ?? 0) : 0);
+  if (m.kind === 'reply') {
+    const [asked] = await db.select({ message: inboxMessages.body, reply: inboxMessages.reply }).from(inboxMessages).where(eq(inboxMessages.emailId, m.id));
+    if (!asked) throw new HttpError(404, 'Email not found.');
+    return renderReplyEmail({ ...(await loadSender(workspaceId)), ...asked });
+  }
   return renderConfirmEmail({ ...(await loadSender(workspaceId)), confirmUrl: '#' });
 }
 
@@ -524,6 +531,14 @@ async function deliver(m: Message, now: Date): Promise<boolean> {
     email = content;
     unsubscribeUrl = stopUrl;
     replyTo = leadAddress;
+  } else if (m.kind === 'reply') {
+    const [asked] = await db.select({ body: inboxMessages.body, reply: inboxMessages.reply }).from(inboxMessages).where(eq(inboxMessages.emailId, m.id));
+    if (!asked) {
+      await setMessage(m.id, { status: 'skipped' }); // deleted meanwhile
+      return true;
+    }
+    if (!replyTo) [{ replyTo }] = await db.select({ replyTo: users.email }).from(workspaces).innerJoin(users, eq(users.uid, workspaces.ownerUid)).where(eq(workspaces.id, m.workspaceId));
+    email = renderReplyEmail({ ...sender, message: asked.body, reply: asked.reply });
   } else if (m.kind === 'confirm') {
     if (consent?.status !== 'pending' || !consent.confirmToken || now.getTime() - m.createdAt.getTime() > MAX_CAMPAIGN_MS) {
       await setMessage(m.id, { status: 'skipped' });

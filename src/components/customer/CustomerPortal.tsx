@@ -44,12 +44,15 @@ import { CalendarWorkspace } from './CalendarWorkspace.tsx';
 import { LeadsWorkspace } from './LeadsWorkspace.tsx';
 import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
 import { BrandLook } from './BrandLook.tsx';
-import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
+import { AutopilotWorkspace } from './AutopilotWorkspace.tsx';
+import { InboxWorkspace } from './InboxWorkspace.tsx';
+import { CreativeStudioWorkspace, type StudioStart } from './CreativeStudioWorkspace.tsx';
 import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
 import { LogoPlate } from './LogoPlate.tsx';
 import { EMPTY_POST, PostComposer } from './PostComposer.tsx';
 import { LanguagePicker } from '../../i18n/LanguagePicker.tsx';
 import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
+import type { PostQuality } from '../../utils/postQuality.ts';
 import { scheduleText } from '../../utils/postTime.ts';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 import { AgencyBrand } from './AgencyBrand.tsx';
@@ -122,6 +125,7 @@ interface CustomerOverview {
     imageId: string | null;
     videoId: string | null;
     createdAt: string;
+    quality: PostQuality | null;
   }>;
   leads: Array<{
     id: string;
@@ -263,6 +267,11 @@ export function CustomerPortal({
   // Post Studio state
   const [studioMode, setStudioMode] = useState<'quick' | 'repurpose' | 'ads'>('quick');
   const [postDraft, setPostDraft] = useState(EMPTY_POST);
+  const [studioStart, setStudioStart] = useState<StudioStart | null>(null);
+  // Used once: the next visit to the studio begins empty again.
+  useEffect(() => {
+    if (tab !== 'creative') setStudioStart(null);
+  }, [tab]);
 
   // 1-to-5 Repurposer state
   const [repurposeSource, setRepurposeSource] = useState('');
@@ -583,6 +592,7 @@ export function CustomerPortal({
         tab={tab}
         ready={home?.ready ?? {}}
         newLeads={home?.newLeads ?? 0}
+        urgent={home?.inbox?.urgent ?? 0}
         newAnswers={newAnswers}
         hidden={hidden}
         onSelect={(next) => {
@@ -1117,6 +1127,7 @@ export function CustomerPortal({
               {/* TAB 3B: Pictures, graphics and video scripts */}
               {tab === 'creative' && (
                 <CreativeStudioWorkspace
+                  start={studioStart}
                   workspaceId={workspaceId}
                   role={role}
                   liveRefreshTick={liveRefreshTick}
@@ -1209,6 +1220,25 @@ export function CustomerPortal({
 
               {tab === 'reviews' && <ReviewsWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenSection={setTab} />}
 
+              {tab === 'autopilot' && (
+                <AutopilotWorkspace
+                  workspaceId={workspaceId}
+                  role={role}
+                  language={overview.brandKit.contentLanguage}
+                  networks={overview.brandKit.preferredPlatforms}
+                  creditsLeft={overview.quotas.aiCredits.remaining}
+                  liveRefreshTick={liveRefreshTick}
+                  apiCall={apiCall}
+                  notify={notify}
+                  onRefresh={loadOverview}
+                  onOpenSection={setTab}
+                  onOpenStudio={(start) => {
+                    setStudioStart(start);
+                    setTab('creative');
+                  }}
+                />
+              )}
+              {tab === 'inbox' && <InboxWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onCopy={copyCaption} onOpenSection={setTab} />}
               {tab === 'competitors' && <CompetitorsWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}
 
               {tab === 'seo' && <SeoWorkspace workspaceId={workspaceId} role={role} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onOpenSection={setTab} />}

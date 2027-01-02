@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-export type CustomerTab = 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'whatif' | 'health' | 'review' | 'team' | 'billing' | 'help' | 'clients' | 'crosspost' | 'agencybrand';
+export type CustomerTab = 'autopilot' | 'inbox' | 'today' | 'brand' | 'studio' | 'creative' | 'calendar' | 'pages' | 'experiments' | 'email' | 'loyalty' | 'reviews' | 'shop' | 'seo' | 'competitors' | 'leads' | 'journey' | 'roi' | 'forecast' | 'whatif' | 'health' | 'review' | 'team' | 'billing' | 'help' | 'clients' | 'crosspost' | 'agencybrand';
 interface Item {
   id: CustomerTab;
   label: string;
@@ -15,6 +15,7 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; items: readonly Item[] 
     id: 'content',
     label: 'Content',
     items: [
+      { id: 'autopilot', label: 'AI Autopilot' },
       { id: 'studio', label: 'Post & Ad Studio' },
       { id: 'calendar', label: 'Content Calendar' },
       { id: 'creative', label: 'Brand & Creative Studio' },
@@ -27,6 +28,7 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; items: readonly Item[] 
     id: 'customers',
     label: 'Customers',
     items: [
+      { id: 'inbox', label: 'Message Inbox' },
       { id: 'leads', label: 'Leads Inbox' },
       { id: 'email', label: 'Email Marketing' },
       { id: 'reviews', label: 'Reviews' },
@@ -74,7 +76,7 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; items: readonly Item[] 
 ];
 
 /** Pages with customers, sales and results. Writers and designers do not see them. */
-export const BUSINESS_TABS: readonly CustomerTab[] = ['leads', 'email', 'reviews', 'loyalty', 'shop', 'roi', 'review', 'health', 'journey', 'forecast', 'whatif', 'billing'];
+export const BUSINESS_TABS: readonly CustomerTab[] = ['inbox', 'leads', 'email', 'reviews', 'loyalty', 'shop', 'roi', 'review', 'health', 'journey', 'forecast', 'whatif', 'billing'];
 export const AGENCY_TABS: readonly CustomerTab[] = ['clients', 'crosspost', 'agencybrand'];
 
 /** Pages that say little without a history of records. They stay reachable, one click further away. */
@@ -94,7 +96,7 @@ export function Icon3d({ name, className = 'h-7 w-7' }: { name: Icon3dName; clas
   return <span aria-hidden="true" className={`icon3d ${className}`} style={{ backgroundPosition: `${((at % 7) / 6) * 100}% ${(Math.floor(at / 7) / 3) * 100}%` }} />;
 }
 
-const OTHER_ICON = new Map<CustomerTab, Icon3dName>([['help', 'send'], ['clients', 'crown'], ['crosspost', 'send'], ['agencybrand', 'brand']]);
+const OTHER_ICON = new Map<CustomerTab, Icon3dName>([['autopilot', 'approve'], ['inbox', 'bell'], ['help', 'send'], ['clients', 'crown'], ['crosspost', 'send'], ['agencybrand', 'brand']]);
 const iconOf = (tab: CustomerTab): Icon3dName => OTHER_ICON.get(tab) ?? (tab as Icon3dName);
 
 /** The icon of a page on a small raised tile in the color of its area. */
@@ -108,6 +110,8 @@ interface CustomerMenuProps {
   tab: CustomerTab;
   ready: Readiness;
   newLeads: number;
+  /** Messages that should not wait. */
+  urgent: number;
   /** Answers from support that were not read yet. */
   newAnswers: number;
   /** Pages this person cannot open, or that do not belong to this workspace. */
@@ -118,7 +122,7 @@ interface CustomerMenuProps {
 const rowCls = 'w-full flex items-center gap-2.5 rounded-xl text-start text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
 const idleCls = 'text-slate-600 dark:text-slate-300 hover:bg-white/10';
 
-export function CustomerMenu({ tab, ready, newLeads, newAnswers, hidden, onSelect }: CustomerMenuProps) {
+export function CustomerMenu({ tab, ready, newLeads, urgent, newAnswers, hidden, onSelect }: CustomerMenuProps) {
   const [open, setOpen] = useState<string | null>(groupOf(tab));
   const [showLater, setShowLater] = useState<string | null>(null);
   // Buttons on pages also change the page, and the menu follows.
@@ -132,11 +136,13 @@ export function CustomerMenu({ tab, ready, newLeads, newAnswers, hidden, onSelec
       <span className="sr-only"> new {newLeads === 1 ? 'lead' : 'leads'}</span>
     </span>
   );
+  const urgentBadge = urgent > 0 && <span className="ms-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">{urgent}<span className="sr-only"> urgent</span></span>;
   const item = ({ id, label }: Item, nested = true) => (
     <button key={id} data-area={areaOf(id)} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 ps-6 pe-1' : 'py-2 px-2.5'} ${tab === id ? 'seg-on' : idleCls}`}>
       <Icon3d name={iconOf(id)} className={nested ? 'h-5 w-5' : 'h-8 w-8'} />
       <span className="truncate">{label}</span>
       {id === 'leads' && tab !== 'leads' && badge}
+      {id === 'inbox' && urgentBadge}
       {id === 'help' && newAnswers > 0 && <span className="ms-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">{newAnswers}<span className="sr-only"> new {newAnswers === 1 ? 'answer' : 'answers'}</span></span>}
     </button>
   );
@@ -152,8 +158,8 @@ export function CustomerMenu({ tab, ready, newLeads, newAnswers, hidden, onSelec
             <button type="button" aria-expanded={expanded} aria-controls={`menu-${g.id}`} onClick={() => setOpen(expanded ? null : g.id)} className={`${rowCls} px-2.5 py-2 ${idleCls} ${groupOf(tab) === g.id ? '!text-slate-900 dark:!text-white' : ''}`}>
               <Icon3d name={GROUP_ICON[g.id]!} className="h-8 w-8" />
               <span className="truncate">{g.label}</span>
-              {g.id === 'customers' && !expanded && badge}
-              <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${g.id === 'customers' && !expanded && newLeads > 0 ? '' : 'ms-auto'} ${expanded ? 'rotate-180' : ''}`} />
+              {g.id === 'customers' && !expanded && (urgentBadge || badge)}
+              <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${g.id === 'customers' && !expanded && newLeads + urgent > 0 ? '' : 'ms-auto'} ${expanded ? 'rotate-180' : ''}`} />
             </button>
             {expanded && (
               <div id={`menu-${g.id}`} role="group" aria-label={g.label} className="mt-1 space-y-0.5">

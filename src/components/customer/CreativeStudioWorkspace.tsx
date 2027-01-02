@@ -3,7 +3,8 @@ import { Clapperboard, Copy, Film, Image as ImageIcon, PencilRuler, Sparkles } f
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { Section } from '../../utils/businessIntelligence.ts';
 import type { VideoStoryboardScene } from '../../utils/creativeStudioEngine.ts';
-import { FIRST_HEADLINE } from '../../utils/pictures.ts';
+import type { PackScene } from '../../utils/autopilot.ts';
+import { FIRST_HEADLINE, type SlideText } from '../../utils/pictures.ts';
 import { emptyScene, MAX_SCENE_SPEECH, MAX_SCENE_TEXT } from '../../utils/reels.ts';
 import { AiMediaMaker, type AiStart } from './AiMediaMaker.tsx';
 import { GraphicMaker, type GraphicDraft } from './GraphicMaker.tsx';
@@ -13,7 +14,16 @@ import { PictureLibrary } from './PictureLibrary.tsx';
 import { emptyReel, ReelMaker, type ReelDraft } from './ReelMaker.tsx';
 import { SuggestionList } from './SuggestionList.tsx';
 
+/** What AI prepared on another page, to go on with here. */
+export interface StudioStart {
+  slides?: SlideText[];
+  scenes?: PackScene[];
+  picture?: string;
+  name?: string;
+}
+
 interface CreativeStudioWorkspaceProps {
+  start: StudioStart | null;
   workspaceId: string;
   role: CustomerRole;
   liveRefreshTick: number;
@@ -35,15 +45,15 @@ const MODES = [
   { id: 'storyboard', label: 'Video script', icon: Film },
 ] as const;
 
-export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, brandName, look, apiCall, notify, onRefresh, onCopy, onOpenSection, onUseInPost }: CreativeStudioWorkspaceProps) {
-  const [mode, setMode] = useState<(typeof MODES)[number]['id']>('library');
+export function CreativeStudioWorkspace({ start, workspaceId, role, liveRefreshTick, brandName, look, apiCall, notify, onRefresh, onCopy, onOpenSection, onUseInPost }: CreativeStudioWorkspaceProps) {
+  const [mode, setMode] = useState<(typeof MODES)[number]['id']>(start?.slides ? 'graphic' : start?.scenes ? 'video' : start?.picture ? 'ai' : 'library');
   const [busy, setBusy] = useState(false);
   const library = useLibrary(workspaceId, apiCall, liveRefreshTick);
   const mayWork = roleCan(role, 'design');
   // Kept here, so switching to the pictures and back does not lose the work.
   const [draft, setDraft] = useState<GraphicDraft>(() => ({
     look: { size: 'square', color: look.primaryColor, background: look.secondaryColor, showLogo: Boolean(look.logoId) },
-    slides: [{ text: { badge: '', headline: FIRST_HEADLINE, body: '', footer: brandName.slice(0, 40) }, photoId: null }],
+    slides: start?.slides?.map((text) => ({ text, photoId: null })) ?? [{ text: { badge: '', headline: FIRST_HEADLINE, body: '', footer: brandName.slice(0, 40) }, photoId: null }],
   }));
   const openDesign = ({ design }: Picture) => {
     if (!design) return;
@@ -52,12 +62,12 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
     setMode('graphic');
   };
 
-  const [aiStart, setAiStart] = useState<AiStart>({ kind: 'picture', pictureId: null });
+  const [aiStart, setAiStart] = useState<AiStart>({ kind: 'picture', pictureId: null, prompt: start?.picture });
   const openAi = (start: AiStart) => {
     setAiStart(start);
     setMode('ai');
   };
-  const [reel, setReel] = useState<ReelDraft>(emptyReel);
+  const [reel, setReel] = useState<ReelDraft>(() => (start?.scenes ? { ...emptyReel(), name: (start.name ?? '').slice(0, 80), plan: { ...emptyReel().plan, scenes: start.scenes.map((s) => ({ ...emptyScene(), ...s })) } } : emptyReel()));
   /** The script becomes scenes. Hints of the template ("say in your own words…") are not for the voice. */
   const makeReelFromScript = () => {
     if (!storyboard) return;

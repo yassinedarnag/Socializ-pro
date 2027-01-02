@@ -177,6 +177,14 @@ export function renderConfirmEmail(f: { businessName: string; color: string; con
   };
 }
 
+/** An answer to someone who wrote. It asks for nothing and advertises nothing, so there is no unsubscribe link. */
+export function renderReplyEmail(f: { businessName: string; color: string; message: string; reply: string }): { subject: string; html: string; text: string } {
+  const first = f.message.replace(/[\p{Cc}\s]+/gu, ' ').trim();
+  const subject = `Re: ${first.length > 60 ? `${first.slice(0, 60).trimEnd()}…` : first}`;
+  const quote = f.message.slice(0, 1000).split('\n').map((l) => `> ${l}`).join('\n');
+  return { subject, html: layout({ title: subject, color: f.color, preheader: '', paragraphs: [...f.reply.split(/\n{2,}/), f.businessName, quote], button: null, footer: '' }), text: [f.reply, f.businessName, quote].join('\n\n') };
+}
+
 export interface AlertItem {
   isNew: boolean;
   name: string;

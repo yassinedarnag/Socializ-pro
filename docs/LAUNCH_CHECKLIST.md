@@ -96,6 +96,10 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
       domain. There is no button for this yet. To take a workspace's public pages offline:
       `UPDATE workspaces SET status = 'suspended' WHERE id = '...';`
 - [ ] Terms, privacy policy, refund rule and a support address are published (owner dashboard, **Legal pages**).
+- [ ] The news search of the AI Autopilot uses [GDELT](https://www.gdeltproject.org/). Read its terms and check one search with
+      real topics. It receives the topics of your customers, so name it in your privacy policy. `NEWS_SEARCH=off` switches
+      it off; the feeds of customers go on working.
+- [ ] Automatic answers write to people in the name of your customers. Say in your terms who is responsible for them.
 - [ ] Database backups run, and you have restored one.
 - [ ] Look for plans that were changed for free before payments existed:
       `SELECT * FROM workspace_subscriptions WHERE status = 'active' AND stripe_subscription_id IS NULL;`

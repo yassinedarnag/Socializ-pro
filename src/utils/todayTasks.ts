@@ -39,6 +39,8 @@ export const SECTION_PERMISSION: Record<Section, CustomerPermission> = {
   forecast: 'results',
   whatif: 'results',
   health: 'results',
+  inbox: 'leads',
+  autopilot: 'content',
 };
 
 export interface PostState {
@@ -52,6 +54,10 @@ export interface TodayInput {
   newLeads: Array<{ name: string; days: number }>;
   posts: PostState[];
   linkedin: 'live' | 'expired' | 'none';
+  /** Messages without an answer. */
+  inbox?: { open: number; urgent: number };
+  /** Ideas of AI nobody looked at yet. */
+  ideas?: number;
   findings: Finding[];
   /** Goals that are behind this month. Ideas that help them come first. */
   behind: GoalMetric[];
@@ -96,6 +102,11 @@ export function buildTodayTasks(input: TodayInput): TodayTask[] {
     const wait = first.days === 0 ? 'came in today' : `has waited ${plural(first.days, 'day')}`;
     add('now:leads', newLeads.length === 1 ? `Answer ${first.name}` : `Answer ${newLeads.length} new leads`, newLeads.length === 1 ? `This lead ${wait}.` : `${first.name} ${wait}.`, 'leads');
   }
+  if (input.inbox && can('leads')) {
+    const { open, urgent } = input.inbox;
+    if (urgent > 0) now.unshift({ key: 'now:urgent', kind: 'now', title: `Answer ${plural(urgent, 'urgent message')}`, detail: 'Someone has a problem that should not wait.', section: 'inbox' });
+    else if (open > newLeads.length) add('now:inbox', `Answer ${plural(open, 'message')}`, 'An answer is already drafted for each one.', 'inbox');
+  }
   const low = findings.find((f) => f.key === 'reviews:low');
   if (low && can('leads')) add('now:reviews', low.title, low.detail, low.section);
   const failed = count((p) => p.status === 'failed');
@@ -106,6 +117,8 @@ export function buildTodayTasks(input: TodayInput): TodayTask[] {
   if (byHand > 0 && can('approve')) add('now:post', `Post ${plural(byHand, 'approved post')} yourself`, 'Open the calendar on your phone and press “Post it”.', 'calendar');
   const approve = count((p) => waitsForApproval(p, today));
   if (approve > 0 && can('approve')) add('now:approve', `Check and approve ${plural(approve, 'post')}`, 'Planned for the next 7 days, or sent to you for review.', 'calendar');
+
+  if ((input.ideas ?? 0) > 0 && can('content')) add('now:ideas', `Look at ${plural(input.ideas!, 'new idea')} for posts`, 'AI prepared them from your topics and the news.', 'autopilot');
 
   const allowed = (section: Section) => can(SECTION_PERMISSION[section]);
   const chosen = can('results') ? actions.filter((a) => !isCovered(a.findingKey)).map((a): TodayTask => ({ key: a.findingKey, kind: 'chosen', title: a.title, detail: a.detail, section: a.section, actionId: a.id })) : [];

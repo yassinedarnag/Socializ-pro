@@ -1,6 +1,9 @@
 import type { BrandProposal, IntakeAnswers, Persona, VoiceProfile } from '../utils/brandVoice.ts';
 import type { EmailContent } from '../utils/emailContent.ts';
 import type { PictureDesign } from '../utils/pictures.ts';
+import type { Intent } from '../utils/inbox.ts';
+import type { PostQuality } from '../utils/postQuality.ts';
+import type { ContentPack, IdeaSource } from '../utils/autopilot.ts';
 import type { PageChanges, PageText } from '../utils/competitors.ts';
 import type { SiteCheck } from '../utils/seo.ts';
 import type { OrderItem } from '../utils/orderFile.ts';
@@ -379,8 +382,10 @@ export const posts = pgTable('posts', {
   publishError: text('publish_error'),
   imageId: text('image_id').references((): AnyPgColumn => brandAssets.id), // the approval covers this exact picture
   videoId: text('video_id').references((): AnyPgColumn => mediaAssets.id), // instead of a picture; the approval covers it too
+  quality: jsonb('quality').$type<PostQuality>(), // the last check of the text; `key` tells which text it was
+  recycledFrom: text('recycled_from').references((): AnyPgColumn => posts.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (t) => [index('posts_recycled_from').on(t.recycledFrom)]);
 
 // 15. Content Studio Assets & Brands
 export const contentAssets = pgTable('content_assets', {
@@ -1973,4 +1978,130 @@ export const clientIntakes = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('client_intakes_token').on(t.tokenHash), index('client_intakes_workspace').on(t.workspaceId)],
+);
+
+// What AI does by itself for a business. Everything is off until someone turns it on.
+export const autopilotSettings = pgTable(
+  'autopilot_settings',
+  {
+    workspaceId: text('workspace_id')
+      .primaryKey()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    timeZone: text('time_zone').notNull().default('UTC'),
+    keywords: jsonb('keywords').$type<string[]>().notNull().default([]),
+    feeds: jsonb('feeds').$type<string[]>().notNull().default([]),
+    platforms: jsonb('platforms').$type<string[]>().notNull().default([]),
+    dailyIdeas: integer('daily_ideas').notNull().default(0), // 0: no daily run
+    toCalendar: boolean('to_calendar').notNull().default(false),
+    nextRunAt: timestamp('next_run_at', { withTimezone: true }),
+    lastRunAt: timestamp('last_run_at', { withTimezone: true }),
+    lastNote: text('last_note').notNull().default(''),
+    autoCheck: boolean('auto_check').notNull().default(false),
+    passMark: integer('pass_mark').notNull().default(70),
+    rules: jsonb('rules').$type<string[]>().notNull().default([]),
+    requiredText: text('required_text').notNull().default(''),
+    autoRecycle: boolean('auto_recycle').notNull().default(false),
+    nextRecycleAt: timestamp('next_recycle_at', { withTimezone: true }),
+    autoReply: boolean('auto_reply').notNull().default(false),
+    autoReplyNote: text('auto_reply_note').notNull().default(''),
+    inboxTokenHash: text('inbox_token_hash'), // SHA-256: the address itself is shown once
+    replyUrl: text('reply_url').notNull().default(''),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('autopilot_settings_inbox').on(t.inboxTokenHash), index('autopilot_settings_next').on(t.nextRunAt)],
+);
+
+// News and changes at competitors, found for the daily ideas.
+export const trendItems = pgTable(
+  'trend_items',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    source: text('source').notNull(), // news | feed | competitor
+    title: text('title').notNull(),
+    url: text('url').notNull(),
+    publisher: text('publisher').notNull().default(''),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('trend_items_once').on(t.workspaceId, t.url, t.title)],
+);
+
+export const postIdeas = pgTable(
+  'post_ideas',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    title: text('title').notNull(),
+    why: text('why').notNull().default(''),
+    platform: text('platform').notNull(),
+    caption: text('caption').notNull().default(''),
+    hashtags: text('hashtags').notNull().default(''),
+    quality: jsonb('quality').$type<PostQuality>(),
+    sources: jsonb('sources').$type<IdeaSource[]>().notNull().default([]), // empty: from the customer's own topics
+    status: text('status').notNull().default('new'), // new | used | dismissed
+    postId: text('post_id').references(() => posts.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('post_ideas_workspace').on(t.workspaceId, t.status, t.createdAt)],
+);
+
+// Everything made from one idea or one link: texts per network, slides, a video plan and a picture description.
+export const contentPacks = pgTable(
+  'content_packs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    prompt: text('prompt').notNull().default(''),
+    sourceUrl: text('source_url').notNull().default(''),
+    sourceTitle: text('source_title').notNull().default(''),
+    language: text('language').notNull(),
+    platforms: jsonb('platforms').$type<string[]>().notNull(),
+    status: text('status').notNull().default('working'), // working | ready | failed
+    error: text('error').notNull().default(''),
+    result: jsonb('result').$type<ContentPack>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('content_packs_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+// Messages from people: website forms, pasted comments, and tools connected through a secret address.
+export const inboxMessages = pgTable(
+  'inbox_messages',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    clientId: text('client_id').references(() => clients.id, { onDelete: 'cascade' }), // goes when the person's data is deleted
+    source: text('source').notNull(), // form | pasted | tool
+    channel: text('channel').notNull(),
+    externalId: text('external_id'),
+    author: text('author').notNull().default(''),
+    contact: text('contact').notNull().default(''),
+    link: text('link').notNull().default(''),
+    body: text('body').notNull(),
+    intent: text('intent').$type<Intent>(), // empty: not sorted yet
+    urgent: boolean('urgent').notNull().default(false),
+    reason: text('reason').notNull().default(''),
+    sortedBy: text('sorted_by'), // ai | rules | person
+    reply: text('reply').notNull().default(''),
+    replyBy: text('reply_by'), // ai | template | person
+    status: text('status').notNull().default('open'), // open | sending | answered | closed
+    sentVia: text('sent_via'), // email | tool | person
+    emailId: text('email_id'), // the row in email_messages
+    error: text('error').notNull().default(''),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    autoReplied: boolean('auto_replied').notNull().default(false),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('inbox_messages_once').on(t.workspaceId, t.externalId), index('inbox_messages_workspace').on(t.workspaceId, t.status, t.createdAt), index('inbox_messages_email').on(t.emailId)],
 );

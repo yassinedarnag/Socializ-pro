@@ -24,7 +24,7 @@ const lock = (tx: Tx, workspaceId: string) => tx.execute(sql`SELECT pg_advisory_
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Opens one public page the way a visitor would, if the website allows automatic visits. */
-async function visit(address: string) {
+export async function visit(address: string) {
   const { origin, pathname } = new URL(address);
   const robots = await fetchPublic(`${origin}/robots.txt`).catch(() => null);
   if (robots?.status === 200 && !robots.contentType.includes('html') && !isAllowed(parseRobots(robots.body), 'multiverseadvancebot', pathname)) {
@@ -181,7 +181,7 @@ export async function getCompetitors(workspaceId: string) {
   };
 }
 
-async function listChanges(workspaceId: string) {
+export async function listChanges(workspaceId: string) {
   const rows = await db
     .select({ id: competitorSnapshots.id, competitor: competitors.name, url: competitorPages.url, at: competitorSnapshots.createdAt, sinceAt: competitorSnapshots.sinceAt, changes: competitorSnapshots.changes })
     .from(competitorSnapshots)

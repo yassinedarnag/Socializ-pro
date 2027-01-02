@@ -14,6 +14,9 @@ export function asyncHandler(
   };
 }
 
+/** Some addresses end with a secret (webhooks, private links). It does not belong in the log. */
+const loggedPath = (path: string) => path.replace(/[\w-]{32,}/g, '…');
+
 /**
  * Express global error-handling middleware. Never leaks stack traces or raw secrets in production.
  */
@@ -76,7 +79,7 @@ export const globalErrorHandler: ErrorRequestHandler = (
     logger.error('Database error handled globally', {
       requestId,
       method: req.method,
-      path: req.path,
+      path: loggedPath(req.path),
       code: dbClassified.code,
       err,
     });
@@ -91,7 +94,7 @@ export const globalErrorHandler: ErrorRequestHandler = (
   logger.error('Unhandled API error', {
     requestId,
     method: req.method,
-    path: req.path,
+    path: loggedPath(req.path),
     err,
   });
 

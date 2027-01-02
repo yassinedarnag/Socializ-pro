@@ -18,6 +18,7 @@ export interface AiStart {
   kind: AiKind;
   pictureId: string | null;
   pictureName?: string;
+  prompt?: string;
 }
 
 interface Props {
@@ -35,7 +36,7 @@ const IDEAS = ['Put it on a white marble table', 'Make it a warm evening with ca
 export function AiMediaMaker({ workspaceId, liveRefreshTick, start, apiCall, notify, onUseInGraphic, onUseInPost }: Props) {
   const { data, error, open, load } = useMediaJobs(workspaceId, apiCall, liveRefreshTick);
   const [kind, setKind] = useState<AiKind>(start.kind);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(start.prompt ?? '');
   const [style, setStyle] = useState<MediaStyle>('photo');
   const [background, setBackground] = useState<CutoutBackground>('transparent');
   const [shape, setShape] = useState<MediaShape>('square');

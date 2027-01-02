@@ -28,7 +28,7 @@ const toFake = (options, onAnswer) => {
   const { hostname, path } = options;
   // Google sign-in: the Firebase emulator address of the server under test is the fake server.
   if (fake && path?.startsWith('/identitytoolkit.googleapis.com/')) return realRequest(options, onAnswer);
-  if (!hostname?.endsWith('.site.test')) return realRequest('http://blocked-in-tests.invalid').destroy(new Error(`Blocked in tests: ${hostname}`));
+  if (!hostname?.endsWith('.site.test') && hostname !== 'api.gdeltproject.org') return realRequest('http://blocked-in-tests.invalid').destroy(new Error(`Blocked in tests: ${hostname}`));
   const { port } = new URL(fake);
   return realRequest({ ...options, protocol: 'http:', hostname: '127.0.0.1', port, lookup: undefined, path: `/${hostname}${path}` }, onAnswer);
 };

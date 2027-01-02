@@ -132,6 +132,9 @@ import { registerExperimentRoutes } from './src/routes/experimentRoutes.ts';
 import { startExperimentWatch, stopExperimentWatch } from './src/services/experimentService.ts';
 import { registerCreativeRoutes, registerPublicPictureRoutes } from './src/routes/creativeRoutes.ts';
 import { registerCompetitorRoutes } from './src/routes/competitorRoutes.ts';
+import { registerAutopilotRoutes, registerInboxReceiverRoute } from './src/routes/autopilotRoutes.ts';
+import { startAutopilot, stopAutopilot } from './src/services/autopilotService.ts';
+import { startInboxSorter, stopInboxSorter } from './src/services/inboxService.ts';
 import { startCompetitorWatch, stopCompetitorWatch } from './src/services/competitorService.ts';
 import { registerSeoRoutes } from './src/routes/seoRoutes.ts';
 import { registerShopRoutes } from './src/routes/shopRoutes.ts';
@@ -323,6 +326,8 @@ async function startServer() {
   // Payment confirmations from Stripe (verified by signature)
   registerStripeWebhookRoute(app);
 
+  registerInboxReceiverRoute(app, applyRateLimit);
+
   // Public email/username + password authentication routes (Google Sign-In remains optional)
   await registerPublicAuthRoutes(app, applyRateLimit);
 
@@ -402,6 +407,9 @@ async function startServer() {
       '/api/customer/experiments/:id/suggest',
       '/api/customer/agency/intakes/:id/read',
       '/api/customer/agency/cross-post',
+      '/api/customer/autopilot/packs',
+      '/api/customer/autopilot/check/:postId',
+      '/api/customer/autopilot/recycle/:postId',
     ],
     aiRouteLimiter,
   );
@@ -4016,6 +4024,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerGuideRoutes(app, customerHelpers);
   registerAgencyRoutes(app, customerHelpers);
   registerWhatIfRoutes(app, customerHelpers);
+  registerAutopilotRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {
@@ -4050,6 +4059,8 @@ Return ONLY raw JSON with no markdown fences.`,
   startPostPublisher();
   startHealthMonitor();
   startCompetitorWatch();
+  startAutopilot();
+  startInboxSorter();
   startExperimentWatch();
   startEmailSender();
   startMediaWorker();
@@ -4071,6 +4082,8 @@ Return ONLY raw JSON with no markdown fences.`,
     stopBackgroundJobScheduler();
     stopHealthMonitor();
     stopCompetitorWatch();
+    stopAutopilot();
+    stopInboxSorter();
     stopExperimentWatch();
     stopEmailSender();
     const handedOver = Promise.all([stopPostPublisher(), stopMediaWorker(), stopSharedUpdates()]);

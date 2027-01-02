@@ -33,18 +33,20 @@ interface FetchOptions {
   timeoutMs?: number;
   maxBytes?: number;
   resolve?: Resolve;
+  /** Sends this instead of asking for a page. The answer may not forward us elsewhere. */
+  json?: unknown;
 }
 
 /** Follows up to 4 redirects. Throws an HttpError that can be shown to the customer. */
 export async function fetchPublic(address: string, opts: FetchOptions = {}): Promise<PublicResponse> {
-  const { timeoutMs = 8000, maxBytes = 1_500_000, resolve = resolveName } = opts;
+  const { timeoutMs = 8000, maxBytes = 1_500_000, resolve = resolveName, json } = opts;
   const started = Date.now();
   let url = parse(address);
   for (let hop = 0; hop <= 4; hop += 1) {
     const left = timeoutMs - (Date.now() - started);
     if (left <= 0) throw new HttpError(422, 'The website took too long to answer.');
-    const res = await requestOnce(url, left, maxBytes, resolve);
-    if (!res.location) return { url: url.href, status: res.status, contentType: res.contentType, robotsHeader: res.robotsHeader, body: res.body, bytes: res.bytes, ms: Date.now() - started };
+    const res = await requestOnce(url, left, maxBytes, resolve, json === undefined ? undefined : JSON.stringify(json));
+    if (!res.location || json !== undefined) return { url: url.href, status: res.status, contentType: res.contentType, robotsHeader: res.robotsHeader, body: res.body, bytes: res.bytes, ms: Date.now() - started };
     url = parse(res.location, url);
   }
   throw new HttpError(422, 'The website keeps forwarding to another address.');
@@ -62,7 +64,7 @@ function parse(address: string, base?: URL): URL {
   return url;
 }
 
-function requestOnce(url: URL, timeoutMs: number, maxBytes: number, resolve: Resolve) {
+function requestOnce(url: URL, timeoutMs: number, maxBytes: number, resolve: Resolve, payload?: string) {
   return new Promise<{ location: string; status: number; contentType: string; robotsHeader: string; body: string; bytes: Buffer }>((done, fail) => {
     // Checking inside the lookup means that the checked address is the one that gets used.
     const lookup: LookupFunction = (host, options, callback) => {
@@ -82,7 +84,7 @@ function requestOnce(url: URL, timeoutMs: number, maxBytes: number, resolve: Res
     };
     const timer = setTimeout(() => end(new HttpError(422, 'The website took too long to answer.')), timeoutMs);
     const req = (url.protocol === 'https:' ? https : http).request(
-      { hostname: url.hostname.replace(/^\[|\]$/g, ''), path: url.pathname + url.search, method: 'GET', lookup, agent: false, headers: { Host: url.host, 'User-Agent': USER_AGENT, Accept: 'text/html,text/plain,application/xml;q=0.9,*/*;q=0.5', 'Accept-Encoding': 'gzip, br' } },
+      { hostname: url.hostname.replace(/^\[|\]$/g, ''), path: url.pathname + url.search, method: payload === undefined ? 'GET' : 'POST', lookup, agent: false, headers: { Host: url.host, 'User-Agent': USER_AGENT, Accept: 'text/html,text/plain,application/xml;q=0.9,*/*;q=0.5', 'Accept-Encoding': 'gzip, br', ...(payload !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }) } },
       (res) => {
         const status = res.statusCode ?? 0;
         const contentType = String(res.headers['content-type'] ?? '').toLowerCase();
@@ -113,7 +115,7 @@ function requestOnce(url: URL, timeoutMs: number, maxBytes: number, resolve: Res
       },
     );
     req.on('error', end);
-    req.end();
+    req.end(payload);
   });
 }
 

@@ -29,6 +29,8 @@ import { VideoPicker } from './VideoPicker.tsx';
 import { PostShare } from './PostShare.tsx';
 import { joinSchedule, scheduleText, splitSchedule } from '../../utils/postTime.ts';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
+import type { PostQuality } from '../../utils/postQuality.ts';
+import { PostCheck, QualityChip } from './QualityChip.tsx';
 import { PostDiscussion } from './PostDiscussion.tsx';
 import { checkPost } from '../../utils/postPreview.ts';
 import { buildCsv } from '../../utils/importExport.ts';
@@ -49,6 +51,7 @@ export interface CustomerPost {
   imageId: string | null;
   videoId: string | null;
   createdAt: string;
+  quality: PostQuality | null;
 }
 
 interface CalendarWorkspaceProps {
@@ -550,6 +553,7 @@ export function CalendarWorkspace({
                     </td>
                     <td className="py-3 px-4 text-xs">
                       {p.status === 'publishing' && p.videoId ? <span className="whitespace-nowrap">Sending the video…</span> : <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>}
+                      <QualityChip post={p} />
                       {p.publishError && <div className="mt-1 max-w-[14rem] text-rose-600 dark:text-rose-400">{p.publishError}</div>}
                     </td>
                     <td className="py-3 px-4 text-end whitespace-nowrap">
@@ -734,7 +738,8 @@ export function CalendarWorkspace({
               </div>
             </form>
             <PostPreview platform={editPlatform} brand={brand} caption={editCaption} hashtags={editHashtags} imageId={editImageId} videoId={editVideoId} workspaceId={workspaceId} />
-            <div className="min-w-0 lg:col-span-2">
+            <div className="min-w-0 space-y-4 lg:col-span-2">
+              <PostCheck workspaceId={workspaceId} post={posts.find((p) => p.id === editing.id) ?? editing} mayCheck={mayWrite} apiCall={apiCall} notify={notify} onChecked={onRefresh} />
               <PostDiscussion
                 workspaceId={workspaceId}
                 postId={editing.id}

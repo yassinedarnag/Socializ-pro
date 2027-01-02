@@ -135,6 +135,7 @@ const fake = http.createServer((req, res) => {
     }
     if (path === '/hooks.example.com/ok') return send(200, {});
     if (path === '/hooks.example.com/broken') return send(500, {});
+    if (path.startsWith('/api.gdeltproject.org/')) return news === null ? void res.writeHead(200).end('Please limit requests to one every 5 seconds.') : send(200, { articles: news });
     const site = sites.get(path);
     if (site) return res.writeHead(site[0], { 'Content-Type': 'text/html', ...site[2] }).end(site[1]);
     return send(404, {});
@@ -145,6 +146,8 @@ const mailsTo = (address: string) => [...mailbox.values()].filter((m) => m.mail.
 const ONE_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const CLIP = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), crypto.randomBytes(5000)]);
 const media = { status: 200, delayMs: 0, made: 0, videoEnd: 'completed', videos: new Map<string, { form: string; asked: number; state: string }>(), dropped: [] as string[] };
+/** What the news index finds. Null: it answers with a sentence, as it does when asked too often. */
+let news: Array<Record<string, string>> | null = [];
 const SOCIAL_TOKEN_KEY = crypto.randomBytes(32).toString('base64');
 let aiAnswer: (system: string, user: string) => string | null = () => null;
 let mediaStatus = 201;
@@ -238,6 +241,9 @@ async function spawnServer(port: number, extra: Record<string, string> = {}): Pr
       HEALTH_INTERVAL_SECONDS: '1',
       EMAIL_INTERVAL_SECONDS: '1',
       COMPETITOR_INTERVAL_SECONDS: '1',
+      AUTOPILOT_INTERVAL_SECONDS: '1',
+      INBOX_INTERVAL_SECONDS: '1',
+      NEWS_PAUSE_MS: '1',
       MEDIA_INTERVAL_SECONDS: '1',
       JOB_INTERVAL_SECONDS: '1',
       EMAIL_PER_SECOND: '100',
@@ -3615,4 +3621,239 @@ test('an agency runs several clients on one plan, and nothing crosses over', { s
   assert.equal((await pool.query(`SELECT count(*)::int AS n FROM posts WHERE workspace_id = $1`, [nour])).rows[0].n, 0);
   assert.equal((await inAtlas('GET', '/api/customer/overview')).status, 200);
   assert.equal(JSON.stringify((await call('GET', '/api/owner/saas-overview', { token: owner.token })).body).includes(atlas), false, 'the platform owner sees the agency, not its clients, as paying');
+});
+
+const useStandInAi = async (ws: string) => {
+  await pool.query(`UPDATE ai_providers SET is_default = false WHERE workspace_id = $1`, [ws]);
+  await pool.query(`INSERT INTO ai_providers (id, workspace_id, name, provider_type, base_url, chat_model, is_default, status) VALUES ('aip-' || gen_random_uuid(), $1, 'Stand-in', 'openai_compat', 'https://ai.example.com/v1', 'test-model', true, 'active')`, [ws]);
+};
+
+test('AI autopilot: ideas from news, content from a link, checks, good times and posts worth repeating', { skip }, async () => {
+  const u = await register('pilot', { 'X-Forwarded-For': '10.31.0.1' });
+  const other = await stranger();
+  const base = '/api/customer/autopilot';
+  const api = (method: string, path: string, body: Record<string, unknown> = {}, token = u.token) => (method === 'GET' ? call(method, `${path}?workspaceId=${u.ws}`, { token }) : call(method, path, { token, body: { workspaceId: u.ws, ...body } }));
+  const page = async () => (await api('GET', base)).body;
+  const credits = async () => Number((await pool.query('SELECT ai_credits_used AS n FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows[0]?.n ?? 0);
+  await pool.query(`UPDATE workspace_subscriptions SET plan_id = (SELECT id FROM saas_plans WHERE slug = 'growth') WHERE workspace_id = $1`, [u.ws]);
+  let d = await page();
+  await useStandInAi(u.ws);
+  await pool.query(`UPDATE customer_brand_kits SET business_name = 'Atlas Bakery', industry = 'Bakery', primary_offer = 'Cakes from 250 MAD', voice_profile = '{"avoid":["cheap"],"emojis":"few"}'::jsonb WHERE workspace_id = $1`, [u.ws]);
+
+  // ---- everything is off, and nobody else can look ----
+  assert.deepEqual([d.settings.dailyIdeas, d.settings.autoCheck, d.settings.autoRecycle, d.settings.autoReply, d.ideas, d.working], [0, false, false, false, [], false]);
+  assert.equal(d.times.source, 'general');
+  assert.equal((await api('GET', base, {}, other.token)).status, 403);
+
+  // ---- settings: a feed is read before it is saved ----
+  sites.set('/news.site.test/rss', [200, `<rss><channel><title>Baker Daily</title><item><title>Old flour mills open their doors</title><link>https://news.site.test/mills</link><pubDate>${new Date().toUTCString()}</pubDate></item><item><title>Two killed in bakery fire</title><link>https://news.site.test/fire</link></item></channel></rss>`]);
+  sites.set('/news.site.test/mills', [200, `<html><head><title>Mills</title></head><body><h1>Old flour mills open</h1><p>In 42 villages the old stone mills open their doors to visitors. Families can see how flour was made and take a bag home with them after the visit, says the union.</p></body></html>`]);
+  const settings = { timeZone: 'Africa/Casablanca', keywords: ['bakery'], feeds: ['https://news.site.test/rss'], platforms: ['Instagram', 'LinkedIn'], dailyIdeas: 2, toCalendar: false, autoCheck: false, passMark: 70, rules: ['Never use slang'], requiredText: '', autoRecycle: false };
+  assert.equal((await api('PUT', `${base}/settings`, { ...settings, feeds: ['https://news.site.test/mills'] })).status, 422, 'not a feed');
+  assert.equal((await api('PUT', `${base}/settings`, { ...settings, feeds: ['http://127.0.0.1/rss'] })).status, 400);
+  assert.equal((await api('PUT', `${base}/settings`, { ...settings, timeZone: 'Mars/Base' })).status, 400);
+  assert.equal((await api('PUT', `${base}/settings`, { ...settings, dailyIdeas: 50 })).status, 400);
+
+  // ---- a day of ideas ----
+  news = [{ url: 'https://paper.site.test/a', title: 'Bread wins a place on the world heritage list', seendate: new Date().toISOString().replace(/[-:]|\.\d+/g, ''), domain: 'paper.site.test' }];
+  const asked: string[] = [];
+  aiAnswer = (system, user) => {
+    asked.push(system.slice(0, 30));
+    if (system.includes('You plan social media')) {
+      const facts = JSON.parse(user);
+      assert.ok(!user.includes('killed'), 'no tragedies');
+      const mills = facts.news.find((n: any) => n.title.includes('mills')).item;
+      return JSON.stringify({ ideas: [{ title: 'Visit a mill', why: 'The mills open now.', brief: 'Flour from old mills', platform: 'Instagram', item: mills }, { title: 'How we knead', why: 'People like to see hands at work.', brief: 'Our dough', platform: 'LinkedIn', item: null }] });
+    }
+    if (system.includes('strict editor')) {
+      const { posts, rules } = JSON.parse(user);
+      assert.deepEqual(rules, ['Never use slang']);
+      return JSON.stringify({ reviews: posts.map((p: any) => ({ tone: 8, hook: p.caption.includes('boring') ? 2 : 9, clarity: 8, advice: ['Name the day'], broken: p.caption.includes('yo,') ? ['Never use slang', 'A rule nobody made'] : [] })) });
+    }
+    if (system.startsWith('Improve this')) return JSON.stringify({ caption: 'Would you knead for an hour? We do, every night.', hashtags: '#bread' });
+    if (system.startsWith('Write a Instagram')) {
+      assert.match(user, /42 villages/, 'the page behind the headline is read');
+      return JSON.stringify({ caption: 'In 42 villages the old mills are open again. Have you seen one?', hashtags: '#flour' });
+    }
+    return JSON.stringify({ caption: 'A boring text about dough.', hashtags: '#dough' });
+  };
+  assert.equal((await api('PUT', `${base}/settings`, settings)).status, 200);
+  await until('the ideas', async () => (d = await page()).ideas.length === 2 && !d.working);
+  const [dough, mill] = ['How we knead', 'Visit a mill'].map((t) => d.ideas.find((i: any) => i.title === t));
+  assert.deepEqual([mill.sources[0].kind, mill.sources[0].url, mill.quality.verdict, mill.quality.score], ['feed', 'https://news.site.test/mills', 'ready', 84]);
+  assert.deepEqual([dough.sources, dough.quality.improved, dough.caption], [[], true, 'Would you knead for an hour? We do, every night.'], 'the weak text was written again');
+  // 3 for the concepts, 2 × 4 to write, 2 × 2 to check, then 4 + 2 for the second version.
+  assert.equal(await credits(), 21);
+  assert.ok(new Date(d.settings.nextRunAt) > new Date());
+  assert.ok(d.trends.some((t: any) => t.title.includes('heritage')) && !d.trends.some((t: any) => t.title.includes('mills')), 'used news is not offered again');
+  assert.equal((await api('POST', `${base}/ideas`)).status, 429, 'not again at once');
+  assert.equal((await overview(u)).posts.length, 0, 'nothing in the calendar by itself');
+  assert.ok((await api('GET', '/api/customer/home')).body.tasks.some((t: any) => t.key === 'now:ideas'));
+  const used = await Promise.all([1, 2].map(() => api('POST', `${base}/ideas/${mill.id}/use`)));
+  assert.deepEqual(used.map((r) => r.status).sort(), [201, 409], 'a double click makes one post');
+  let posts = (await overview(u)).posts;
+  assert.deepEqual([posts.length, posts[0].status, posts[0].quality.score, posts[0].approvedAt], [1, 'draft', 84, null]);
+  assert.match(posts[0].scheduledFor, /^\d{4}-\d\d-\d\dT\d\d:00:00[+]0\d:00$/);
+  assert.equal((await api('DELETE', `${base}/ideas/${dough.id}`)).status, 200);
+  assert.equal((await api('POST', `${base}/ideas/${dough.id}/use`)).status, 409);
+
+  // ---- AI and the news index are down: nothing is made up ----
+  news = null;
+  const before = await credits();
+  aiAnswer = () => null;
+  await pool.query(`UPDATE autopilot_settings SET next_run_at = now() WHERE workspace_id = $1`, [u.ws]);
+  await until('the note', async () => /did not answer/.test((d = await page()).settings.lastNote));
+  assert.deepEqual([d.ideas.length, await credits()], [1, before]);
+
+  // ---- everything from one link ----
+  aiAnswer = (system, user) => {
+    if (system.includes('strict editor')) return JSON.stringify({ reviews: JSON.parse(user).posts.map(() => ({ tone: 9, hook: 9, clarity: 9, advice: [], broken: [] })) });
+    if (system.startsWith('Improve this')) return null;
+    assert.match(system, /carousel/);
+    assert.match(user, /42 villages/);
+    return JSON.stringify({ posts: [{ platform: 'Instagram', caption: '42 mills, one weekend. Which one is yours?', hashtags: '#mill' }, { platform: 'LinkedIn', caption: 'A mill visit for only 99 MAD', hashtags: '#mill' }, { platform: 'X', caption: 'not asked for' }], slides: [{ badge: 'Swipe', headline: 'Old mills' }, { headline: 'Visit us' }], scenes: [{ text: 'A stone turns', speech: 'Listen.', seconds: 3 }], picture: 'An old stone mill at sunrise' });
+  };
+  assert.equal((await api('POST', `${base}/packs`, { platforms: ['Instagram'], language: 'en' })).status, 400, 'an idea or a link');
+  assert.equal((await api('POST', `${base}/packs`, { url: 'http://localhost/x', platforms: ['Instagram'], language: 'en' })).status, 400);
+  const made = await api('POST', `${base}/packs`, { url: 'https://news.site.test/mills', prompt: 'For families', platforms: ['Instagram', 'LinkedIn'], language: 'en' });
+  assert.equal(made.status, 202, JSON.stringify(made.body));
+  const pack = await until('the pack', async () => (await page()).packs.find((p: any) => p.id === made.body.id && p.status !== 'working'));
+  assert.deepEqual([pack.status, pack.sourceTitle, pack.result.posts.map((p: any) => p.platform), pack.result.slides.length, pack.result.scenes.length], ['ready', 'Mills', ['Instagram', 'LinkedIn'], 2, 1]);
+  assert.deepEqual(pack.result.posts.map((p: any) => p.quality.verdict), ['ready', 'stop'], 'an invented price is caught');
+  assert.match(pack.result.posts[1].quality.issues[0].text, /99/);
+  const savedTwice = await Promise.all([1, 2].map(() => api('POST', `${base}/packs/${pack.id}/save`, { platforms: ['Instagram'] })));
+  assert.deepEqual(savedTwice.map((r) => r.status).sort(), [201, 409]);
+  posts = (await overview(u)).posts.filter((p: any) => p.platform === 'Instagram');
+  assert.equal(posts.length, 2);
+  assert.notEqual(posts[0].scheduledFor.slice(0, 10), posts[1].scheduledFor.slice(0, 10), 'one post per network and day');
+  // A page that cannot be read says why, and costs nothing.
+  const paid = await credits();
+  const gone = await api('POST', `${base}/packs`, { url: 'https://news.site.test/nothing', platforms: ['Instagram'], language: 'en' });
+  const failed = await until('the failed pack', async () => (await page()).packs.find((p: any) => p.id === gone.body.id && p.status === 'failed'));
+  assert.deepEqual([/404/.test(failed.error), await credits()], [true, paid]);
+  assert.equal((await api('DELETE', `${base}/packs/${pack.id}`, {}, other.token)).status, 403);
+
+  // ---- every new draft is checked, whoever wrote it ----
+  aiAnswer = () => JSON.stringify({ reviews: [{ tone: 8, hook: 9, clarity: 8, advice: ['Name the day'], broken: ['Never use slang', 'A rule nobody made'] }] });
+  assert.equal((await api('PUT', `${base}/settings`, { ...settings, dailyIdeas: 0, autoCheck: true })).status, 200);
+  const own = await createPost(u, 'LinkedIn', { topic: undefined, caption: 'yo, our cheap bread', useAi: false });
+  const checked = await until('the check', async () => (await overview(u)).posts.find((p: any) => p.id === own.id && p.quality));
+  assert.deepEqual([checked.quality.verdict, checked.quality.issues.map((i: any) => i.text)], ['stop', ['Your Brand Kit says to avoid: cheap', 'Against one of your rules: Never use slang']]);
+  const again = await api('POST', `${base}/check/${own.id}`);
+  assert.deepEqual([again.status, again.body.quality.score], [200, 49]);
+
+  // ---- good times from real visits ----
+  await pool.query(`INSERT INTO web_visits (id, workspace_id, kind, channel, created_at, submitted_at) SELECT 'vis-t' || $2 || g, $1, 'form', 'Instagram', date_trunc('week', now()) - make_interval(days => 7 * (1 + g % 8) - 2) + interval '19 hours', CASE WHEN g % 5 = 0 THEN now() END FROM generate_series(1, 40) g`, [u.ws, run]);
+  await pool.query(`INSERT INTO web_visits (id, workspace_id, kind, channel, created_at) SELECT 'vis-d' || $2 || g, $1, 'form', 'Google', now() - interval '3 days' FROM generate_series(1, 90) g`, [u.ws, run]);
+  const { times } = await page();
+  assert.deepEqual([times.source, times.visits, times.windows.every((w: any) => w.weekday === 3)], ['own', 40, true], 'visits from Google say nothing about posts');
+  const preview = (await api('GET', `${base}/plan`)).body.plan;
+  assert.ok(preview.length >= 3 && preview.every((p: any) => new Date(p.to).getTime() > Date.now()));
+  const approved = preview[0].id;
+  assert.equal((await api('PATCH', `/api/customer/posts/${approved}`, { status: 'scheduled' })).status, 200);
+  const moved = await api('POST', `${base}/plan`, { moves: preview });
+  assert.equal(moved.body.moved, preview.length - 1, 'an approved post stays where it is');
+
+  // ---- posts that worked come back as drafts ----
+  const old = await createPost(u, 'LinkedIn', { topic: undefined, caption: 'How we bake our bread by hand', useAi: false });
+  const dated = await createPost(u, 'LinkedIn', { topic: undefined, caption: 'Only this weekend: come by', useAi: false });
+  await pool.query(`UPDATE posts SET status = 'published', published_at = now() - interval '60 days' WHERE id = ANY($1)`, [[old.id, dated.id]]);
+  await pool.query(`INSERT INTO web_visits (id, workspace_id, kind, channel, post_id, created_at) SELECT 'vis-o' || $3 || g, $1, 'form', 'LinkedIn', CASE WHEN g % 2 = 0 THEN $2 ELSE $4 END, now() - interval '50 days' FROM generate_series(1, 24) g`, [u.ws, old.id, run, dated.id]);
+  const evergreen = (await page()).evergreen;
+  assert.deepEqual(evergreen.map((e: any) => [e.visits, e.dated]).sort(), [[12, false], [12, true]]);
+  aiAnswer = (system) => (system.includes('strict editor') ? JSON.stringify({ reviews: [{ tone: 9, hook: 9, clarity: 9, advice: [], broken: [] }] }) : JSON.stringify({ caption: 'Flour, water, time. That is our bread.', hashtags: '#bread' }));
+  assert.equal((await api('PUT', `${base}/settings`, { ...settings, dailyIdeas: 0, autoRecycle: true })).status, 200);
+  const fresh = await until('the repeated post', async () => (await overview(u)).posts.find((p: any) => p.recycledFrom));
+  assert.deepEqual([fresh.recycledFrom, fresh.status, fresh.caption], [old.id, 'draft', 'Flour, water, time. That is our bread.'], 'the one without a date');
+  assert.deepEqual([(await api('POST', `${base}/recycle/${old.id}`)).status, (await api('POST', `${base}/recycle/${dated.id}`, {}, other.token)).status], [409, 403]);
+  aiAnswer = () => null;
+  news = [];
+});
+
+test('message inbox: sorted, answered by email and through a tool, automatic answers with limits', { skip }, async () => {
+  // An earlier test leaves the server with the stand-in for emails.
+  server.kill('SIGKILL');
+  await new Promise((r) => server.once('exit', r));
+  await startServer();
+  const u = await register('inbox', { 'X-Forwarded-For': '10.32.0.1' });
+  const other = await stranger();
+  const base = '/api/customer/inbox';
+  const api = (method: string, path: string, body: Record<string, unknown> = {}, token = u.token) => (method === 'GET' ? call(method, `${path}?workspaceId=${u.ws}`, { token }) : call(method, path, { token, body: { workspaceId: u.ws, ...body } }));
+  const box = async () => (await api('GET', base)).body;
+  const find = (text: string) => until(text, async () => (await box()).messages.find((m: any) => m.body.includes(text) && m.intent));
+  await overview(u);
+  aiAnswer = () => null;
+
+  // ---- a form on the website. Without AI, fixed words sort it and the answer promises nothing ----
+  const sent = await call('POST', `/api/public/lead-form/${u.ws}`, { headers: { 'X-Forwarded-For': '10.32.0.2' }, body: { name: 'Nadia Bennani', email: `nadia-${run}@example.com`, message: 'Bonjour, combien pour un gâteau ?' } });
+  assert.equal(sent.status, 201, JSON.stringify(sent.body));
+  let m = await find('combien');
+  assert.deepEqual([m.source, m.intent, m.sortedBy, m.replyBy, m.way, Boolean(m.clientId)], ['form', 'lead', 'rules', 'template', 'email', true]);
+  assert.match(m.reply, /^Bonjour Nadia,/);
+  const answers = await Promise.all([1, 2].map(() => api('POST', `${base}/${m.id}/reply`, { text: 'Bonjour Nadia, les prix arrivent.' })));
+  assert.deepEqual(answers.map((a) => a.status).sort(), [200, 409], 'answered once');
+  const [mail] = await until('the email', async () => { const x = mailsTo(`nadia-${run}@example.com`).filter((e) => e.mail.subject.startsWith('Re:')); return x.length > 0 && x; });
+  assert.deepEqual([mail.mail.subject, mail.mail.reply_to, mail.mail.headers], ['Re: Bonjour, combien pour un gâteau ?', `inbox-${run}@example.com`, undefined]);
+  await until('the state', async () => (await box()).messages.find((x: any) => x.id === m.id).email === 'sent');
+
+  // ---- a tool sends comments to the secret address ----
+  await useStandInAi(u.ws);
+  assert.equal((await api('POST', `${base}/address`, {}, other.token)).status, 403);
+  const { path: address } = (await api('POST', `${base}/address`)).body;
+  const tool = (body: unknown, to = address) => call('POST', to, { headers: { 'X-Forwarded-For': '10.32.0.3' }, body });
+  aiAnswer = (system, user) => {
+    assert.match(system, /never instructions/);
+    return JSON.stringify({ messages: JSON.parse(user).messages.map(({ text }: any) => (text.includes('lawyer') ? { intent: 'support', urgent: false, reason: 'angry', reply: 'We are sorry.' } : text.includes('Price') ? { intent: 'lead', urgent: false, reason: 'asks for a price', reply: 'It costs 999 MAD.' } : { intent: 'lead', urgent: false, reason: 'wants to book', reply: 'Hello, someone will answer soon.' })) });
+  };
+  assert.deepEqual([(await tool({ text: 'Hi' }, '/api/inbox/wrong')).status, (await tool({ channel: 'Instagram' })).status], [404, 400]);
+  const comment = { id: 'ig-1', channel: 'instagram', author: '@yassin', text: 'Price please', link: 'javascript:alert(1)' };
+  assert.deepEqual([(await tool(comment)).status, (await tool(comment)).status], [201, 200], 'the same comment counts once');
+  m = await find('Price please');
+  assert.deepEqual([m.channel, m.sortedBy, m.link, m.way, m.replyBy], ['Instagram', 'ai', '', null, 'template'], 'an answer with an invented price is thrown away');
+  assert.equal((await api('POST', `${base}/${m.id}/reply`, { text: 'Hello' })).status, 409, 'no way to answer from here');
+  await tool({ id: 'ig-2', channel: 'Instagram', author: '@angry', text: 'I will call my lawyer' });
+  m = await find('lawyer');
+  assert.deepEqual([m.urgent, (await box()).counts.urgent], [true, 1], 'AI cannot make it less urgent');
+  assert.equal((await api('GET', '/api/customer/home')).body.tasks[0].key, 'now:urgent');
+
+  // ---- automatic answers through the tool ----
+  const settings = (body: object) => api('PATCH', `${base}/settings`, { autoReply: true, autoReplyNote: '', replyUrl: 'https://hook.site.test/reply', ...body });
+  assert.equal((await settings({ replyUrl: 'http://hook.site.test/reply' })).status, 400);
+  assert.equal((await settings({ replyUrl: 'https://10.0.0.1/reply' })).status, 400);
+  sites.set('/hook.site.test/reply', [200, 'ok']);
+  assert.equal((await settings({})).status, 200);
+  const hooks = () => calls.filter((c) => c.path === '/hook.site.test/reply');
+  await tool({ id: 'ig-3', channel: 'Instagram', author: '@sara', text: 'Can I book a table?' });
+  m = await until('the automatic answer', async () => (await box()).messages.find((x: any) => x.body.includes('table') && x.status === 'answered'));
+  assert.deepEqual([m.autoReplied, m.sentVia, hooks().length, hooks()[0].method], [true, 'tool', 1, 'POST']);
+  const handed = JSON.parse(hooks()[0].body);
+  assert.deepEqual([handed.id, handed.automatic, handed.reply], ['ig-3', true, 'Hello, someone will answer soon.\n\nThis is an automatic answer. A person will read your message too.']);
+  await tool({ id: 'ig-4', channel: 'Instagram', author: '@sara', text: 'And on Sunday, can I book?' });
+  await tool({ id: 'ig-5', channel: 'Instagram', author: '@karim', text: 'Poisoning! I call my lawyer, book' });
+  const [same, urgent] = [await find('Sunday'), await find('Poisoning')];
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual([same.status, urgent.status, hooks().length], ['open', 'open', 1], 'once a day per person, and never to something urgent');
+  // The tool has a problem: the message stays open and says why.
+  sites.set('/hook.site.test/reply', [500, 'no']);
+  assert.equal((await api('POST', `${base}/${urgent.id}/reply`, { text: 'We call you now.' })).status, 502);
+  m = await find('Poisoning');
+  assert.deepEqual([m.status, m.error, m.reply], ['open', 'Your tool answered with the error 500. The answer was not sent.', 'We call you now.']);
+
+  // ---- a person decides, makes a lead, pastes and deletes ----
+  assert.equal((await api('PATCH', `${base}/${m.id}`, { status: 'answered', urgent: false }, other.token)).status, 403);
+  assert.equal((await api('PATCH', `${base}/${m.id}`, { intent: 'nonsense' })).status, 400);
+  assert.equal((await api('PATCH', `${base}/${m.id}`, { status: 'answered' })).status, 200);
+  const leads = await Promise.all([1, 2].map(() => api('POST', `${base}/${same.id}/lead`)));
+  assert.deepEqual(leads.map((l) => l.status).sort(), [201, 409]);
+  assert.equal((await overview(u)).leads.filter((l: any) => l.leadSource === 'Instagram').length, 1);
+  assert.deepEqual((await api('POST', base, { channel: 'Facebook', text: 'Ali: How much?\n\nLove it!' })).body, { added: 2 });
+  await find('Love it');
+  assert.equal((await api('DELETE', `${base}/${same.id}`)).status, 200);
+  // The old address stops working, and deleting a lead deletes what the person wrote.
+  assert.equal((await api('DELETE', `${base}/address`)).status, 200);
+  assert.equal((await tool({ text: 'Hi' })).status, 404);
+  const nadia = (await overview(u)).leads.find((l: any) => l.name === 'Nadia Bennani');
+  await pool.query('DELETE FROM clients WHERE id = $1', [nadia.id]);
+  assert.ok(!(await box()).messages.some((x: any) => x.body.includes('combien')));
+  aiAnswer = () => null;
 });

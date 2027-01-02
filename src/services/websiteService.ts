@@ -16,6 +16,7 @@ import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 import { languageRule } from '../utils/languages.ts';
 import { loadRecords, newId, recordActivity, requirePeriod } from './businessIntelligenceService.ts';
 import { requestConsent } from './emailService.ts';
+import { addFormMessage } from './inboxService.ts';
 import { queueLeadAlerts } from './leadAlertService.ts';
 import { ensureWorkspaceSubscription, getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
@@ -115,6 +116,7 @@ export async function captureFormLead(
     }
     await tx.update(webVisits).set({ submittedAt: new Date(), clientId: lead.id }).where(eq(webVisits.id, visitId));
     await queueLeadAlerts(tx, workspaceId, eventId);
+    await addFormMessage(tx, { workspaceId, clientId: lead.id, author: person.name, contact: email || person.phone, body: person.message });
     return { ...lead, isNew };
   });
   if (!saved) return;
