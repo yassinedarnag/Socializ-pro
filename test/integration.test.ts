@@ -735,16 +735,19 @@ test('the scheduler publishes approved, due LinkedIn posts and nothing else', { 
     await createPost(u, 'LinkedIn', { scheduledFor: future }),
     await createPost(u, 'Instagram', { scheduledFor: past }),
   ];
-  for (const p of [due, later, insta]) {
+  // The customer's own time of day: a minute ago in Asia, where it may already be tomorrow, and in ten minutes.
+  const inZone = (ms: number, hours: number) => `${new Date(ms + hours * 3_600_000).toISOString().slice(0, 19)}${hours < 0 ? '-' : '+'}${String(Math.abs(hours)).padStart(2, '0')}:00`;
+  const [asia, soon] = [await createPost(u, 'LinkedIn', { scheduledFor: inZone(Date.now() - 60_000, 14) }), await createPost(u, 'LinkedIn', { scheduledFor: inZone(Date.now() + 600_000, -9) })];
+  for (const p of [due, later, insta, asia, soon]) {
     assert.equal((await call('PATCH', `/api/customer/posts/${p.id}`, { token: u.token, body: { workspaceId: u.ws, status: 'scheduled' } })).status, 200);
   }
   // A row marked scheduled before approvals were recorded must not go out by itself.
   await pool.query(`UPDATE posts SET status = 'scheduled', approved_at = NULL WHERE id = $1`, [draft.id]);
 
   const status = async (id: string) => (await pool.query(`SELECT status FROM posts WHERE id = $1`, [id])).rows[0].status;
-  for (let i = 0; i < 40 && (await status(due.id)) !== 'published'; i += 1) await new Promise((r) => setTimeout(r, 500));
-  assert.deepEqual(await Promise.all([due, draft, later, insta].map((p) => status(p.id))), ['published', 'scheduled', 'scheduled', 'scheduled']);
-  assert.equal(linkedInPosts().length, sentBefore + 1);
+  for (let i = 0; i < 40 && !(await Promise.all([due, asia].map((p) => status(p.id)))).every((x) => x === 'published'); i += 1) await new Promise((r) => setTimeout(r, 500));
+  assert.deepEqual(await Promise.all([due, draft, later, insta, asia, soon].map((p) => status(p.id))), ['published', 'scheduled', 'scheduled', 'scheduled', 'published', 'scheduled']);
+  assert.equal(linkedInPosts().length, sentBefore + 2);
 
   // A refusal is shown to the customer and can be retried.
   linkedInStatus = 401;
@@ -754,6 +757,50 @@ test('the scheduler publishes approved, due LinkedIn posts and nothing else', { 
   assert.match(failed.body.error, /Reconnect LinkedIn/);
   linkedInStatus = 201;
   assert.equal((await publish()).status, 200);
+});
+
+test('one post for several networks, at a time of day, in the language of the customer', { skip }, async () => {
+  const u = await register('manynetworks', { 'X-Forwarded-For': '203.0.113.76' });
+  const api = (method: string, url: string, body?: object) => call(method, body ? url : `${url}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });
+  const create = (body: object) => api('POST', '/api/customer/posts/quick-create', { caption: 'Opening day', useAi: false, ...body });
+  const used = async () => Number((await pool.query('SELECT coalesce(sum(posts_created), 0) n FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows[0].n);
+
+  const at = '2099-05-10T18:30:00+01:00';
+  const made = await create({ platforms: ['Instagram', 'Facebook', 'LinkedIn', 'Facebook'], scheduledFor: at });
+  assert.equal(made.status, 201);
+  assert.deepEqual(made.body.posts.map((p: any) => [p.platform, p.status, p.scheduledFor]), ['Instagram', 'Facebook', 'LinkedIn'].map((n) => [n, 'draft', at]));
+  assert.equal(await used(), 3, 'each network counts as one post');
+  for (const bad of [{ platforms: [] }, { platforms: ['Myspace'] }, { platforms: 'x', scheduledFor: 'tomorrow' }, { scheduledFor: '2027-02-31' }]) assert.ok([400, 422].includes((await create(bad)).status), JSON.stringify(bad));
+
+  // Each copy is its own: approving or changing one leaves the others alone.
+  const [insta, facebook] = made.body.posts;
+  await api('PATCH', `/api/customer/posts/${insta.id}`, { caption: 'Only here', status: 'scheduled' });
+  const rows = (await pool.query('SELECT id, caption, status FROM posts WHERE workspace_id = $1', [u.ws])).rows;
+  assert.deepEqual(['caption', 'status'].map((k) => rows.find((r) => r.id === facebook.id)[k]), ['Opening day', 'draft']);
+  assert.equal((await api('PATCH', `/api/customer/posts/${facebook.id}`, { scheduledFor: 'soon' })).status, 400);
+
+  // All or nothing when the plan has not enough posts left.
+  await pool.query('UPDATE workspace_usage_monthly SET posts_created = (SELECT max(max_posts_per_month) FROM saas_plans) - 1 WHERE workspace_id = $1', [u.ws]);
+  const before = rows.length;
+  assert.equal((await create({ platforms: ['Instagram', 'X'] })).status, 402);
+  assert.equal(Number((await pool.query('SELECT count(*) n FROM posts WHERE workspace_id = $1', [u.ws])).rows[0].n), before);
+
+  // The language reaches the AI, and without AI no English sentences are mixed in.
+  assert.equal((await api('PUT', '/api/customer/brand-kit', { businessName: 'Café Atlas', contentLanguage: 'klingon' })).status, 400);
+  assert.equal((await api('PUT', '/api/customer/brand-kit', { businessName: 'Café Atlas', contentLanguage: 'darija' })).body.brandKit.contentLanguage, 'darija');
+  assert.equal((await api('PUT', '/api/customer/brand-kit', { businessName: 'Café Atlas' })).body.brandKit.contentLanguage, 'darija', 'kept when it is not sent');
+  const template = (await api('POST', '/api/customer/posts/write', { platform: 'X', topic: 'قهوة جديدة' })).body;
+  assert.deepEqual([template.source, template.caption], ['template', 'قهوة جديدة']);
+  await pool.query(`INSERT INTO ai_providers (id, workspace_id, name, provider_type, base_url, chat_model, is_default, status) VALUES ('aip-' || gen_random_uuid(), $1, 'Stand-in', 'openai_compat', 'https://ai.example.com/v1', 'test-model', true, 'active')`, [u.ws]);
+  let system = '';
+  aiAnswer = (s) => { system = s; return JSON.stringify({ caption: 'مرحبا بيكم', hashtags: '#قهوة' }); };
+  const write = async (language?: string) => (await api('POST', '/api/customer/posts/write', { platform: 'X', topic: 'New coffee', language })).body;
+  assert.deepEqual(await write(), { caption: 'مرحبا بيكم', hashtags: '#قهوة', source: 'ai' });
+  assert.match(system, /Darija\) in Arabic letters/);
+  await write('fr');
+  assert.match(system, /in French/);
+  aiAnswer = () => null;
+  assert.equal((await api('POST', '/api/customer/posts/write', { platform: 'X', topic: 'x', language: 'klingon' })).status, 400);
 });
 
 test('business review: goal, real sales, action and written review', { skip }, async () => {

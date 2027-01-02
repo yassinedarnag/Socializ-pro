@@ -23,7 +23,7 @@ function Text({ platform, text, lead }: { platform: string; text: string; lead?:
   const cut = foldText(platform, text);
   const shown = cut !== null && !open ? cut : text;
   return (
-    <p className="whitespace-pre-wrap break-words text-[13px] leading-[1.4]">
+    <p dir="auto" className="whitespace-pre-wrap break-words text-[13px] leading-[1.4]">
       {lead && <strong>{lead} </strong>}
       {splitPostText(shown).map((p, i) => (p.mark ? <span key={i} className="post-mark">{p.text}</span> : <React.Fragment key={i}>{p.text}</React.Fragment>))}
       {cut !== null && <> <button type="button" onClick={() => setOpen(!open)} className="cursor-pointer font-semibold opacity-60">{open ? 'less' : '… more'}</button></>}

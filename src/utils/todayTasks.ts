@@ -103,7 +103,7 @@ export function buildTodayTasks(input: TodayInput): TodayTask[] {
   const blocked = count((p) => p.platform === 'LinkedIn' && p.status === 'scheduled');
   if (linkedin === 'expired' && blocked > 0 && can('settings')) add('now:linkedin', 'Connect LinkedIn again', `The access has expired, so ${plural(blocked, 'planned post')} cannot go out.`, 'calendar');
   const byHand = count((p) => waitsForPosting(p, today, linkedin));
-  if (byHand > 0 && can('approve')) add('now:post', `Post ${plural(byHand, 'approved post')} yourself`, 'Copy the text to the network, then mark the post as published in the calendar.', 'calendar');
+  if (byHand > 0 && can('approve')) add('now:post', `Post ${plural(byHand, 'approved post')} yourself`, 'Open the calendar on your phone and press “Post it”.', 'calendar');
   const approve = count((p) => waitsForApproval(p, today));
   if (approve > 0 && can('approve')) add('now:approve', `Check and approve ${plural(approve, 'post')}`, 'Planned for the next 7 days, or sent to you for review.', 'calendar');
 

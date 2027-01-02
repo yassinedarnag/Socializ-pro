@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Globe } from 'lucide-react';
 import type { GuideData } from '../../services/guideService.ts';
 import { GUIDE_ORDER, nextGuideStep, type GuideStep } from '../../utils/guidedStart.ts';
+import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
 import type { PageContent } from '../../utils/landingPage.ts';
 import { LeadAlertCard } from './LeadAlertCard.tsx';
 import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
@@ -13,6 +14,7 @@ export interface GuideKit {
   industry: string;
   targetAudience: string;
   brandVoice: string;
+  contentLanguage: string;
   primaryOffer: string;
   contentPillars: string[];
   preferredPlatforms: string[];
@@ -137,9 +139,9 @@ interface StepProps {
 }
 
 function BrandStep({ kit, busy, act, send, heading, problem, skip }: StepProps & { kit: GuideKit }) {
-  const [f, setF] = useState({ name: kit.businessName, offer: kit.primaryOffer, audience: kit.targetAudience, industry: kit.industry, website: kit.websiteUrl });
+  const [f, setF] = useState({ name: kit.businessName, offer: kit.primaryOffer, audience: kit.targetAudience, industry: kit.industry, website: kit.websiteUrl, language: kit.contentLanguage });
   const [note, setNote] = useState('');
-  const set = (key: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [key]: e.target.value });
+  const set = (key: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [key]: e.target.value });
 
   const readWebsite = () =>
     act(async () => {
@@ -155,7 +157,7 @@ function BrandStep({ kit, busy, act, send, heading, problem, skip }: StepProps &
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     void act(() =>
-      send('PUT', '/api/customer/brand-kit', { ...kit, businessName: f.name.trim(), primaryOffer: f.offer.trim(), targetAudience: f.audience.trim(), industry: f.industry.trim(), websiteUrl: f.website.trim() }),
+      send('PUT', '/api/customer/brand-kit', { ...kit, businessName: f.name.trim(), primaryOffer: f.offer.trim(), targetAudience: f.audience.trim(), industry: f.industry.trim(), websiteUrl: f.website.trim(), contentLanguage: f.language }),
     );
   };
 
@@ -182,6 +184,12 @@ function BrandStep({ kit, busy, act, send, heading, problem, skip }: StepProps &
       <div>
         <label htmlFor="gs-audience" className={labelCls}>Who is it for?</label>
         <input id="gs-audience" value={f.audience} onChange={set('audience')} maxLength={400} placeholder="Cafes and families in our town" className={inputCls} />
+      </div>
+      <div>
+        <label htmlFor="gs-language" className={labelCls}>In which language do you post?</label>
+        <select id="gs-language" value={f.language} onChange={set('language')} className={inputCls}>
+          {CONTENT_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+        </select>
       </div>
       {problem}
       <div className="flex flex-wrap gap-2">

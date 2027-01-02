@@ -74,6 +74,9 @@ function slugify(value: string, fallback: string): string {
  * Deterministic conversion-readiness scorer (0-100) for social posts and ad copy.
  * Gives instant, actionable feedback without requiring an external LLM call.
  */
+/** The writing check knows only English words. In another language its score and tips would be wrong, so they are not shown. */
+export const canCheckWriting = (text: string) => /\b(the|and|you|your|our|with|is|are|we|for|this|from|us|it|get)\b/i.test(text) && !/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(text);
+
 export function scoreConversionCopy(caption: string, platform = 'Instagram'): CopyScoreReport {
   const text = caption.trim();
   if (!text) {

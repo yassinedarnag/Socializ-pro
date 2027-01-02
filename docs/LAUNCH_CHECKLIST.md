@@ -70,6 +70,8 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] What If: after the first started plans, check that "Real" fills in from the first full month.
 - [ ] Forecast: two months after launch, open "Were earlier forecasts right?" for a few businesses. About 8 of 10 should be inside the range.
 - [ ] Page tests: check `TRUST_PROXY_HOPS`, start a test, and open the page from a few phones and computers. Both versions must appear.
+- [ ] Sharing: on an iPhone and an Android phone, share one post with a picture and one with a video to Instagram.
+- [ ] Languages: let someone who speaks it read five AI posts in Darija, Arabic and French.
 - [ ] Own videos: upload one from an iPhone and one from an Android phone, and check that they are upright and the colors look right.
 - [ ] Pictures: publish one post with a picture and one with a video to a real LinkedIn account, and check that database backups still have enough room.
 - [ ] Competitors: watch two real competitors for two weeks, and compare the reported changes with their pages.
@@ -110,4 +112,4 @@ publish again in week 2 without a reminder.
 - Videos from own pictures work at once. AI pictures and clips need your own model server; until then customers read "not available yet".
 - Team invitations are links the customer sends. The app sends marketing emails only.
 - The password reset email needs Resend.
-- Posts publish at 09:00 UTC on their date.
+- LinkedIn posts go out at the time the customer chose. Posts with only a day go out at 09:00 UTC.

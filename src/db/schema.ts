@@ -1194,6 +1194,7 @@ export const customerBrandKits = pgTable('customer_brand_kits', {
   targetAudience: text('target_audience').notNull().default(''),
   brandVoice: text('brand_voice').notNull().default('Clear, helpful, and conversion-focused'),
   primaryOffer: text('primary_offer').notNull().default(''),
+  contentLanguage: text('content_language').notNull().default('en'), // the language AI writes in, see utils/languages.ts
   contentPillars: jsonb('content_pillars').$type<string[]>().notNull().default([]),
   preferredPlatforms: jsonb('preferred_platforms').$type<string[]>().notNull().default(['Instagram', 'LinkedIn', 'TikTok']),
   primaryColor: text('primary_color').notNull().default('#f97316'),

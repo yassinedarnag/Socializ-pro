@@ -1,3 +1,4 @@
+import { scheduleText } from '../../utils/postTime.ts';
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
 import { pictureUrl } from '../../utils/pictures.ts';
@@ -152,7 +153,7 @@ export function PublicApprovalBoardPage({ token }: { token: string }) {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="text-xs text-slate-400">
-                      <span className="font-semibold text-slate-200">{post.platform}</span> · {post.scheduledFor || 'Unscheduled'} ·{' '}
+                      <span className="font-semibold text-slate-200">{post.platform}</span> · {scheduleText(post.scheduledFor) || 'Unscheduled'} ·{' '}
                       <span className="capitalize">{post.status}</span>
                     </div>
                     <input

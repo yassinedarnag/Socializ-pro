@@ -39,7 +39,7 @@ import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
 import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
 import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
-import { scoreConversionCopy, type AdVariation, type RepurposedDraft, type UtmBuildResult } from '../../utils/marketingGrowthKit.ts';
+import { canCheckWriting, scoreConversionCopy, type AdVariation, type RepurposedDraft, type UtmBuildResult } from '../../utils/marketingGrowthKit.ts';
 import { CalendarWorkspace } from './CalendarWorkspace.tsx';
 import { LeadsWorkspace } from './LeadsWorkspace.tsx';
 import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
@@ -48,6 +48,8 @@ import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
 import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
 import { LogoPlate } from './LogoPlate.tsx';
 import { EMPTY_POST, PostComposer } from './PostComposer.tsx';
+import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
+import { scheduleText } from '../../utils/postTime.ts';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 import { TeamWorkspace } from './TeamWorkspace.tsx';
 
@@ -85,6 +87,7 @@ interface CustomerOverview {
     industry: string;
     targetAudience: string;
     brandVoice: string;
+    contentLanguage: string;
     primaryOffer: string;
     contentPillars: string[];
     preferredPlatforms: string[];
@@ -228,6 +231,7 @@ export function CustomerPortal({
   const [bkIndustry, setBkIndustry] = useState('');
   const [bkAudience, setBkAudience] = useState('');
   const [bkVoice, setBkVoice] = useState('');
+  const [bkLanguage, setBkLanguage] = useState('en');
   const [bkOffer, setBkOffer] = useState('');
   const [bkPillars, setBkPillars] = useState('');
   const [bkPlatforms, setBkPlatforms] = useState('Instagram, LinkedIn, TikTok');
@@ -253,6 +257,7 @@ export function CustomerPortal({
     setBkIndustry(kit.industry || '');
     setBkAudience(kit.targetAudience || '');
     setBkVoice(kit.brandVoice || '');
+    setBkLanguage(kit.contentLanguage || 'en');
     setBkOffer(kit.primaryOffer || '');
     setBkPillars((kit.contentPillars || []).join(', '));
     setBkPlatforms((kit.preferredPlatforms || []).join(', '));
@@ -340,6 +345,7 @@ export function CustomerPortal({
           industry: bkIndustry.trim(),
           targetAudience: bkAudience.trim(),
           brandVoice: bkVoice.trim(),
+          contentLanguage: bkLanguage,
           primaryOffer: bkOffer.trim(),
           contentPillars: bkPillars.split(',').map((x) => x.trim()).filter(Boolean),
           preferredPlatforms: bkPlatforms.split(',').map((x) => x.trim()).filter(Boolean),
@@ -809,6 +815,12 @@ export function CustomerPortal({
                         <input value={bkVoice} onChange={(e) => setBkVoice(e.target.value)} className={inputCls} />
                       </div>
                       <div>
+                        <label htmlFor="bk-language" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Language AI writes in</label>
+                        <select id="bk-language" value={bkLanguage} onChange={(e) => setBkLanguage(e.target.value)} className={inputCls}>
+                          {CONTENT_LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+                        </select>
+                      </div>
+                      <div>
                         <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Weekly post goal</label>
                         <input type="number" min={1} max={35} value={bkWeeklyGoal} onChange={(e) => setBkWeeklyGoal(Number(e.target.value) || 5)} className={inputCls} />
                       </div>
@@ -885,6 +897,7 @@ export function CustomerPortal({
                     <PostComposer
                       workspaceId={workspaceId}
                       brand={previewBrand}
+                      language={overview.brandKit.contentLanguage}
                       draft={postDraft}
                       setDraft={setPostDraft}
                       creditsLeft={overview.quotas.aiCredits.remaining}
@@ -930,7 +943,7 @@ export function CustomerPortal({
                               <div className="flex items-center justify-between gap-2 text-xs">
                                 <span className="font-semibold">{d.platform} · <span className="font-normal text-slate-500">{d.format}</span></span>
                                 <div className="flex items-center gap-3">
-                                  <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">Writing check {d.score.score}/100</span>
+                                  {canCheckWriting(d.caption) && <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">Writing check {d.score.score}/100</span>}
                                   <button
                                     type="button"
                                     onClick={() => void copyCaption(`${d.caption}\n\n${d.hashtags}`)}
@@ -997,7 +1010,7 @@ export function CustomerPortal({
                               <div className="space-y-2">
                                 <div className="flex items-center justify-between text-xs">
                                   <span className="font-semibold text-orange-600 dark:text-orange-400">{ad.angle}</span>
-                                  <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">Writing check {ad.score.score}/100</span>
+                                  {canCheckWriting(ad.primaryText) && <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400">Writing check {ad.score.score}/100</span>}
                                 </div>
                                 <h3 className="font-display text-base font-bold leading-snug">{ad.headline}</h3>
                                 <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{ad.primaryText}</p>
@@ -1042,7 +1055,7 @@ export function CustomerPortal({
                           return (
                             <div key={p.id} className="py-3.5 space-y-1.5">
                               <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-                                <span>{p.platform} · {p.scheduledFor || 'Unscheduled'} · {p.status} · <span className="font-mono tabular-nums">Writing check {s.score}/100</span></span>
+                                <span>{p.platform} · {scheduleText(p.scheduledFor) || 'Unscheduled'} · {p.status}{canCheckWriting(p.caption) && <> · <span className="font-mono tabular-nums">Writing check {s.score}/100</span></>}</span>
                                 <button
                                   type="button"
                                   onClick={() => void copyCaption(`${p.caption}\n\n${p.hashtags}`)}

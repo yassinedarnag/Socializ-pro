@@ -22,8 +22,12 @@ Estimates and projections are called estimates.
 | Landing pages and page tests | Works | No own domain. No tests of emails or posts |
 | Posts, ads, calendar, approval link, comments | Works | Without AI, simple texts from the customer's own words |
 | AI texts everywhere | Works, outside service not tested | Needs Gemini or another AI server. Credits are used only when the AI gave a usable text |
-| Publishing to LinkedIn | Works, outside service not tested | Text, a picture or a video. Personal profile only. Posts go out at 09:00 UTC on their day. A video takes a few minutes |
-| Publishing to Instagram, TikTok, X, Facebook, YouTube | Not available | Copy the post and share it by hand |
+| Publishing to LinkedIn | Works, outside service not tested | Text, a picture or a video. Personal profile only. Posts go out at the chosen time, or at 09:00 UTC when only a day is set. A video takes a few minutes |
+| One post for several networks at once | Works | Each network gets its own copy and counts as one post of the plan |
+| Sharing to Instagram, TikTok, X, Facebook, YouTube from the phone | Works, real phone not tested | Opens the share window of the phone with the picture or video; the text is copied. The person finishes the post there and presses "I posted it". On a computer: save and copy |
+| Publishing to these networks without a person | Not available | Needs an approved app at each network |
+| AI writes in 11 languages and kinds of writing, with Moroccan Darija | Works, outside service not tested | The quality of Darija depends on the AI model: let someone who speaks it check. Buttons and menus are English only |
+| The app on the home screen of a phone | Works, real phone not tested | Needs https and internet |
 | Email campaigns, review requests and points by email | Works, outside service not tested | Needs Resend and your own domain |
 | SMS and WhatsApp | Not available | |
 | Reviews through your own form, loyalty points | Works | Google and Facebook reviews are typed in by hand |

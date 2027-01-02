@@ -10,10 +10,12 @@ import {
   Edit3,
   Film,
   List,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
 import {
+  formatLocalDateKey,
   buildMonthCalendarGrid,
   computePostStatusSummary,
 } from '../../utils/customerWorkspaceEngine.ts';
@@ -22,11 +24,13 @@ import { pictureUrl } from '../../utils/pictures.ts';
 import { PageLinkPicker } from './PageLinkPicker.tsx';
 import { PicturePicker } from './PicturePicker.tsx';
 import { VideoPicker } from './VideoPicker.tsx';
+import { PostShare } from './PostShare.tsx';
+import { joinSchedule, scheduleText, splitSchedule } from '../../utils/postTime.ts';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 import { PostDiscussion } from './PostDiscussion.tsx';
 import { checkPost } from '../../utils/postPreview.ts';
 import { buildCsv } from '../../utils/importExport.ts';
-import { scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
+import { canCheckWriting, scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
 
 export interface CustomerPost {
   id: string;
@@ -90,6 +94,12 @@ export function CalendarWorkspace({
   const [editImageId, setEditImageId] = useState<string | null>(null);
   const [editVideoId, setEditVideoId] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState('draft');
+  const [editTime, setEditTime] = useState('');
+  const [sharing, setSharing] = useState<CustomerPost | null>(null);
+  /** Approved, and on a network this app cannot post to by itself. */
+  const byHand = (p: CustomerPost) => Boolean(p.approvedAt) && p.status === 'scheduled' && !(p.platform === 'LinkedIn' && canPublishToLinkedIn);
+  const todayKey = formatLocalDateKey(now.getFullYear(), now.getMonth(), now.getDate());
+  const due = posts.filter((p) => byHand(p) && p.scheduledFor && p.scheduledFor.slice(0, 10) <= todayKey).sort((a, b) => b.scheduledFor.localeCompare(a.scheduledFor));
 
   // Live updates normally bring the news. This is the safety net while a video is on its way.
   const sending = posts.some((p) => p.status === 'publishing');
@@ -151,7 +161,8 @@ export function CalendarWorkspace({
     setEditCaption(p.caption);
     setEditHashtags(p.hashtags || '');
     setEditPlatform(p.platform);
-    setEditDate((p.scheduledFor || '').slice(0, 10));
+    setEditDate(splitSchedule(p.scheduledFor || '').day);
+    setEditTime(splitSchedule(p.scheduledFor || '').time);
     setEditStatus(p.status);
     setEditImageId(p.imageId);
     setEditVideoId(p.videoId);
@@ -160,6 +171,8 @@ export function CalendarWorkspace({
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || !editCaption.trim()) return;
+    const old = splitSchedule(editing.scheduledFor || '');
+    const scheduleChanged = old.day !== editDate || (editDate !== '' && old.time !== editTime);
     setBusy(true);
     try {
       await apiCall(`/api/customer/posts/${editing.id}`, {
@@ -169,7 +182,8 @@ export function CalendarWorkspace({
           platform: editPlatform,
           caption: editCaption.trim(),
           hashtags: editHashtags.trim(),
-          scheduledFor: editDate,
+          // Only when changed: someone in another time zone must not move the post by saving a text.
+          ...(scheduleChanged ? { scheduledFor: joinSchedule(editDate, editTime) } : {}),
           imageId: editImageId,
           videoId: editVideoId,
           // "failed" and "publishing" are set by the publisher and cannot be sent back.
@@ -278,7 +292,7 @@ export function CalendarWorkspace({
         ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
         : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
 
-  const liveScore = editing ? scoreConversionCopy(editCaption, editPlatform) : null;
+  const liveScore = editing && canCheckWriting(editCaption) ? scoreConversionCopy(editCaption, editPlatform) : null;
 
   return (
     <div className="space-y-5">
@@ -286,7 +300,7 @@ export function CalendarWorkspace({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Content Calendar</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {summary.total} total · {summary.draft} drafts · {summary.scheduled} scheduled · {summary.published} published. Approved LinkedIn posts publish automatically. Copy the others to share them yourself.
+            {summary.total} total · {summary.draft} drafts · {summary.scheduled} scheduled · {summary.published} published. Approved LinkedIn posts go out by themselves. For the others, press “Post it” on your phone.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -302,6 +316,26 @@ export function CalendarWorkspace({
           </button>
         </div>
       </div>
+
+      {due.length > 0 && (
+        <section aria-label="Ready to post" className="panel space-y-3 p-4">
+          <h2 className="font-display text-base font-semibold">Ready to post ({due.length})</h2>
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {due.slice(0, 5).map((p) => (
+              <li key={p.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                {p.imageId && <img src={pictureUrl(p.imageId, true)} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-lg object-cover" />}
+                {p.videoId && <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-slate-900 text-slate-100"><Film className="h-4 w-4" /></span>}
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{p.platform} · {scheduleText(p.scheduledFor)}</p>
+                  <p dir="auto" className="truncate text-sm">{p.caption}</p>
+                </div>
+                <button type="button" onClick={() => setSharing(p)} className={`${btnPrimaryCls} min-h-10`}><Share2 className="h-3.5 w-3.5" /> Post it</button>
+              </li>
+            ))}
+          </ul>
+          {due.length > 5 && <p className="text-xs text-slate-500 dark:text-slate-400">The newest five. You find the older ones in the list below.</p>}
+        </section>
+      )}
 
       {/* Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -420,7 +454,7 @@ export function CalendarWorkspace({
                           onClick={() => openEditor(post as CustomerPost)}
                           className={`w-full text-left rounded-md border px-1.5 py-1 text-[10px] leading-tight truncate cursor-pointer hover:opacity-85 ${statusTone(post.status)}`}
                         >
-                          <span className="font-semibold">{post.platform.slice(0, 2)}:</span> {post.caption}
+                          <span className="font-semibold">{splitSchedule(post.scheduledFor ?? '').time} {post.platform.slice(0, 2)}:</span> {post.caption}
                         </button>
                       ))}
                       {cell.posts.length > 3 && (
@@ -475,7 +509,7 @@ export function CalendarWorkspace({
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {filteredPosts.map((p) => (
                   <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="py-3 px-4 font-mono text-xs tabular-nums whitespace-nowrap">{p.scheduledFor || '—'}</td>
+                    <td className="py-3 px-4 font-mono text-xs tabular-nums whitespace-nowrap">{scheduleText(p.scheduledFor || '') || '—'}</td>
                     <td className="py-3 px-4 whitespace-nowrap">{p.platform}</td>
                     <td className="py-3 px-4 max-w-md">
                       <div className="flex items-start gap-2">
@@ -523,6 +557,7 @@ export function CalendarWorkspace({
                             Approve
                           </button>
                         )}
+                        {byHand(p) && <button type="button" onClick={() => setSharing(p)} className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer">Post it</button>}
                         <button type="button" onClick={() => openEditor(p)} aria-label="Edit post" className="p-1 text-slate-500 hover:text-orange-500 cursor-pointer">
                           <Edit3 className="h-3.5 w-3.5" />
                         </button>
@@ -544,6 +579,22 @@ export function CalendarWorkspace({
         </div>
       )}
 
+      {sharing && (
+        <PostShare
+          key={sharing.id}
+          workspaceId={workspaceId}
+          post={sharing}
+          mayFinish={mayApprove}
+          apiCall={apiCall}
+          onClose={() => setSharing(null)}
+          onPosted={() => {
+            setSharing(null);
+            notify('Marked as published.', 'success');
+            void onRefresh();
+          }}
+        />
+      )}
+
       {/* INLINE EDIT & PREVIEW MODAL */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
@@ -557,7 +608,7 @@ export function CalendarWorkspace({
             <div className="grid grid-cols-1 items-start gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <form onSubmit={handleSaveEdit} className="min-w-0 space-y-4">
               <fieldset disabled={!mayWrite} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-slate-500 mb-1">Channel</label>
                   <select value={editPlatform} onChange={(e) => setEditPlatform(e.target.value)} className={inputCls}>
@@ -569,8 +620,12 @@ export function CalendarWorkspace({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Schedule date</label>
-                  <input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className={inputCls} />
+                  <label htmlFor="edit-day" className="block text-xs text-slate-500 mb-1">Day</label>
+                  <input id="edit-day" type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} className={inputCls} />
+                </div>
+                <div>
+                  <label htmlFor="edit-time" className="block text-xs text-slate-500 mb-1">Time</label>
+                  <input id="edit-time" type="time" disabled={!editDate} value={editTime} onChange={(e) => setEditTime(e.target.value)} className={`${inputCls} disabled:opacity-50`} />
                 </div>
                 <div>
                   <label className="block text-xs text-slate-500 mb-1">Status</label>
@@ -593,7 +648,7 @@ export function CalendarWorkspace({
                     </span>
                   )}
                 </div>
-                <textarea rows={5} required value={editCaption} onChange={(e) => setEditCaption(e.target.value)} className={inputCls} />
+                <textarea rows={5} dir="auto" required value={editCaption} onChange={(e) => setEditCaption(e.target.value)} className={inputCls} />
                 {checkPost(editPlatform, { caption: editCaption, hashtags: editHashtags, imageId: editImageId, videoId: editVideoId }).map((c) => (
                   <p key={c.text} className={`mt-1.5 text-xs ${c.level === 'problem' ? 'font-semibold text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400'}`}>{c.text}</p>
                 ))}
@@ -605,7 +660,7 @@ export function CalendarWorkspace({
 
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Hashtags</label>
-                <input value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} className={inputCls} placeholder="#growth #marketing" />
+                <input dir="auto" value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} className={inputCls} placeholder="#growth #marketing" />
               </div>
 
               {mayWrite && <PicturePicker workspaceId={workspaceId} label="Picture" value={editImageId} apiCall={apiCall} onChange={(p) => { setEditImageId(p?.id ?? null); if (p) setEditVideoId(null); }} />}

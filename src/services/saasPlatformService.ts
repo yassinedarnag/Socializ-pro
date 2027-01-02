@@ -30,6 +30,7 @@ import {
   type BrandKitDraftInput,
 } from '../utils/saasGrowthEngine.ts';
 import { readPage } from '../utils/seo.ts';
+import { languageRule } from '../utils/languages.ts';
 
 function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 10)}`;
@@ -512,7 +513,7 @@ export async function generateCustomerGrowthPlan(workspaceId: string, days = 7, 
       workspaceId,
       tier: 'fast',
       jsonMode: true,
-      systemInstruction: 'You are a conversion-focused social media strategist. Return JSON {"posts":[{"dayOffset":1,"platform":"Instagram","format":"short_video","pillar":"...","hook":"...","caption":"...","callToAction":"...","hashtags":["#a","#b"]}]} with specific, non-generic copy. Use only the facts you are given: never invent prices, numbers, results, offers, customers or reviews.',
+      systemInstruction: 'You are a conversion-focused social media strategist. Return JSON {"posts":[{"dayOffset":1,"platform":"Instagram","format":"short_video","pillar":"...","hook":"...","caption":"...","callToAction":"...","hashtags":["#a","#b"]}]} with specific, non-generic copy. Use only the facts you are given: never invent prices, numbers, results, offers, customers or reviews.' + languageRule(overview.brandKit.contentLanguage),
       userPrompt: `Create a ${safeDays}-day social growth plan.\nBrand: ${kit.businessName}\nIndustry: ${kit.industry}\nAudience: ${kit.targetAudience || 'not given'}\nVoice: ${kit.brandVoice}\nOffer: ${kit.primaryOffer || 'not given'}\nPillars: ${kit.contentPillars.join(', ')}\nPlatforms: ${kit.preferredPlatforms.join(', ')}`,
     });
     const parsed = JSON.parse(aiOut.text) as { posts?: Array<Record<string, unknown>> };

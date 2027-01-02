@@ -397,7 +397,7 @@ export function buildRuleSummary(period: ReportingPeriod, metrics: Metric[], goa
  * Digits are compared by value, so "$1,200" matches 1200.
  */
 export function usesOnlyKnownNumbers(text: string, facts: string): boolean {
-  const numbers = (s: string) => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => Number(n.replace(/,/g, '')));
+  const numbers = (s: string) => (s.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15)).match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => Number(n.replace(/,/g, '')));
   const known = new Set(numbers(facts));
   return numbers(text).every((n) => known.has(n));
 }

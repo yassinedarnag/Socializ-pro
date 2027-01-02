@@ -69,7 +69,7 @@ export function LinkedInConnection({ workspaceId, linkedin, apiCall, notify, onR
   };
 
   const text = linkedin.connected
-    ? `Connected as ${linkedin.displayName}. Approved posts publish around 09:00 UTC on their date. Reconnect by ${(linkedin.expiresAt ?? '').slice(0, 10)}.`
+    ? `Connected as ${linkedin.displayName}. Approved posts go out at the time you choose (09:00 UTC for posts with only a day). Reconnect by ${(linkedin.expiresAt ?? '').slice(0, 10)}.`
     : linkedin.displayName
       ? 'Access has expired. Reconnect to keep publishing.'
       : linkedin.available

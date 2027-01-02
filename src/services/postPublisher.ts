@@ -141,7 +141,8 @@ export async function publishDuePosts(now = new Date()): Promise<number> {
         gte(socialConnections.expiresAt, now),
         // ISO dates sort as text; isDueForAutoPublish applies the exact time below.
         gte(posts.scheduledFor, new Date(now.getTime() - 3 * 86_400_000).toISOString().slice(0, 10)),
-        lte(posts.scheduledFor, new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10)),
+        // Two days ahead, because a day in Asia or the Pacific begins earlier.
+        lte(posts.scheduledFor, new Date(now.getTime() + 2 * 86_400_000).toISOString().slice(0, 10)),
       ),
     )
     .orderBy(asc(posts.scheduledFor));

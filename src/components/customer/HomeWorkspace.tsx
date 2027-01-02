@@ -1,3 +1,4 @@
+import { splitSchedule } from '../../utils/postTime.ts';
 import React, { useState } from 'react';
 import { ArrowRight, Check, RefreshCw } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
@@ -214,7 +215,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
             <ul className="divide-y divide-slate-200 dark:divide-slate-800">
               {home.upcoming.map((p) => (
                 <li key={p.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <p className={mutedCls}>{dayName(p.scheduledFor)} · {p.platform} · {POST_STATUS[p.status] ?? p.status}</p>
+                  <p className={mutedCls}>{dayName(p.scheduledFor)}{splitSchedule(p.scheduledFor).time && `, ${splitSchedule(p.scheduledFor).time}`} · {p.platform} · {POST_STATUS[p.status] ?? p.status}</p>
                   <p className="mt-0.5 text-sm line-clamp-1">{p.caption}</p>
                 </li>
               ))}

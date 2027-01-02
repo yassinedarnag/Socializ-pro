@@ -43,6 +43,8 @@ import { requirePicture } from '../services/creativeService.ts';
 import { loadBoardVideo, requireVideo } from '../services/videoService.ts';
 import { sendFile } from './mediaJobRoutes.ts';
 import { NETWORKS, rulesOf } from '../utils/postPreview.ts';
+import { isContentLanguage, languageRule } from '../utils/languages.ts';
+import { isSchedule } from '../utils/postTime.ts';
 import { computeMarketingRoi } from '../utils/saasGrowthEngine.ts';
 import {
   buildDefaultAdVariations,
@@ -567,6 +569,7 @@ export function registerSaasRoutes(
         ? assertStringArray(b.preferredPlatforms, 'preferredPlatforms', { maxItems: 6, maxItemLen: 40 })
         : existing.preferredPlatforms;
       const primaryColor = /^#[0-9a-fA-F]{6}$/.test(String(b.primaryColor || '')) ? String(b.primaryColor) : existing.primaryColor;
+      if (b.contentLanguage !== undefined && !isContentLanguage(b.contentLanguage)) throw new HttpError(400, 'Choose a language from the list.');
       const weeklyPostGoal =
         b.weeklyPostGoal !== undefined
           ? assertFiniteNumber(b.weeklyPostGoal, 'weeklyPostGoal', { min: 1, max: 35, integer: true })
@@ -585,6 +588,7 @@ export function registerSaasRoutes(
           preferredPlatforms,
           primaryColor,
           weeklyPostGoal,
+          ...(isContentLanguage(b.contentLanguage) && { contentLanguage: b.contentLanguage }),
           onboardingCompleted: true,
           updatedAt: new Date(),
         })
@@ -626,8 +630,14 @@ export function registerSaasRoutes(
     }
   });
 
+  function readSchedule(raw: unknown): string {
+    const value = (optionalString(raw, 'scheduledFor', { maxLen: 40 }) ?? '').trim();
+    if (!isSchedule(value)) throw new HttpError(400, 'Choose a day from the calendar, and a time if you like.');
+    return value;
+  }
+
   /** Writes the text of one post with AI, or from a free template when AI or the credits are not there. */
-  async function writePost(overview: Awaited<ReturnType<typeof getCustomerPortalOverview>>, workspaceId: string, platform: string, format: string, topic: string) {
+  async function writePost(overview: Awaited<ReturnType<typeof getCustomerPortalOverview>>, workspaceId: string, platform: string, format: string, topic: string, language: string = overview.brandKit.contentLanguage) {
     const kit = overview.brandKit;
     try {
       if (overview.quotas.aiCredits.remaining < 4) throw new Error('AI credits used up');
@@ -635,7 +645,7 @@ export function registerSaasRoutes(
         workspaceId,
         tier: 'fast',
         jsonMode: true,
-        systemInstruction: `Write a ${platform} ${format} that makes readers want to get in touch. At most ${Math.min(2000, rulesOf(platform).max - 20)} characters, hashtags included. Use only the facts you are given: never invent prices, numbers, reviews, dates or results. Return JSON {"caption":"...","hashtags":"#tag1 #tag2 #tag3"}.`,
+        systemInstruction: `Write a ${platform} ${format} that makes readers want to get in touch. At most ${Math.min(2000, rulesOf(platform).max - 20)} characters, hashtags included. Use only the facts you are given: never invent prices, numbers, reviews, dates or results. Return JSON {"caption":"...","hashtags":"#tag1 #tag2 #tag3"}.${languageRule(language)}`,
         userPrompt: `Brand: ${kit.businessName}\nVoice: ${kit.brandVoice}\nAudience: ${kit.targetAudience}\nOffer: ${kit.primaryOffer}\nTopic / Goal: ${topic}`,
       });
       const parsed = JSON.parse(aiOut.text) as { caption?: unknown; hashtags?: unknown };
@@ -643,9 +653,10 @@ export function registerSaasRoutes(
       await recordWorkspaceUsageDelta(workspaceId, { aiCreditsUsed: 4, aiCostUsd: aiOut.estimatedCostUsd });
       return { caption: parsed.caption.trim().slice(0, 2200), hashtags: typeof parsed.hashtags === 'string' ? parsed.hashtags.trim().slice(0, 300) : '', generatedBy: aiOut.model || 'ai_router' };
     } catch {
-      const tag = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const tag = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
       return {
-        caption: `${topic}\n\nBuilt for ${kit.targetAudience || 'our community'} by ${kit.businessName || 'our team'}. Send us a message to learn more about ${kit.primaryOffer || 'our offer'}.`,
+        // The template is English. In another language only the customer's own words are used.
+        caption: language !== 'en' ? topic : `${topic}\n\nBuilt for ${kit.targetAudience || 'our community'} by ${kit.businessName || 'our team'}. Send us a message to learn more about ${kit.primaryOffer || 'our offer'}.`,
         hashtags: `#${tag(kit.industry || 'growth')} #${tag(platform)}`,
         generatedBy: 'smart_template',
       };
@@ -661,7 +672,9 @@ export function registerSaasRoutes(
       const platform = assertEnumValue(b.platform, 'platform', [...NETWORKS], 'Instagram');
       const format = assertEnumValue(b.format, 'format', ['post', 'carousel', 'short_video', 'ad_copy', 'thread', 'story'], 'post');
       const topic = assertNonEmptyString(b.topic, 'topic', { maxLen: 500 });
-      const { caption, hashtags, generatedBy } = await writePost(await getCustomerPortalOverview(workspaceId), workspaceId, platform, format, topic);
+      if (b.language !== undefined && !isContentLanguage(b.language)) throw new HttpError(400, 'Choose a language from the list.');
+      const language = isContentLanguage(b.language) ? b.language : undefined;
+      const { caption, hashtags, generatedBy } = await writePost(await getCustomerPortalOverview(workspaceId), workspaceId, platform, format, topic, language);
       return res.json({ caption, hashtags, source: generatedBy === 'smart_template' ? 'template' : 'ai' });
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
@@ -681,7 +694,14 @@ export function registerSaasRoutes(
         });
       }
 
-      const platform = assertNonEmptyString(b.platform || 'Instagram', 'platform', { maxLen: 40 });
+      // One post for several networks: each gets its own copy, which can be changed, approved and published by itself.
+      const platforms = Array.isArray(b.platforms)
+        ? [...new Set(assertStringArray(b.platforms, 'platforms', { maxItems: NETWORKS.length, maxItemLen: 40 }))].map((name) => assertEnumValue(name, 'platforms', [...NETWORKS]))
+        : [assertNonEmptyString(b.platform || 'Instagram', 'platform', { maxLen: 40 })];
+      if (platforms.length === 0) throw new HttpError(400, 'Choose at least one network.');
+      if (platforms.length > overview.quotas.posts.remaining) throw new HttpError(402, `You have ${overview.quotas.posts.remaining} posts left this month, and this needs ${platforms.length}.`);
+      const [platform] = platforms;
+      const scheduledFor = readSchedule(b.scheduledFor);
       const topic = optionalString(b.topic, 'topic', { maxLen: 500 }) ?? '';
       const format = assertEnumValue(b.format, 'format', ['post', 'carousel', 'short_video', 'ad_copy', 'thread', 'story'], 'post');
       const useAi = b.useAi !== false && Boolean(topic);
@@ -703,32 +723,31 @@ export function registerSaasRoutes(
         return res.status(400).json({ error: 'Provide either a caption or a topic to generate copy.' });
       }
 
-      const id = `pst-${crypto.randomUUID().slice(0, 10)}`;
-      const [created] = await db
+      const created = await db
         .insert(posts)
-        .values({
-          id,
+        .values(platforms.map((name) => ({
+          id: `pst-${crypto.randomUUID().slice(0, 10)}`,
           workspaceId,
-          platform,
+          platform: name,
           handle: `@${(overview.brandKit.businessName || overview.workspace.name).toLowerCase().replace(/[^a-z0-9]/g, '') || 'brand'}`,
           caption,
           hashtags,
           imageId,
           videoId,
           status: 'draft', // always needs an explicit approval, even with a date
-          scheduledFor: optionalString(b.scheduledFor, 'scheduledFor', { maxLen: 40 }) ?? '',
+          scheduledFor,
           publishMode: 'manual_draft',
-        })
+        })))
         .returning();
 
-      await recordWorkspaceUsageDelta(workspaceId, { postsCreated: 1 });
+      await recordWorkspaceUsageDelta(workspaceId, { postsCreated: created.length });
       broadcastWorkspaceEvent({
         type: 'post_created',
         workspaceId,
-        entityId: created.id,
-        summary: `Created ${platform} post draft.`,
+        entityId: created[0].id,
+        summary: `Created ${platforms.join(', ')} post draft${created.length > 1 ? 's' : ''}.`,
       });
-      return res.status(201).json({ post: created, generatedBy });
+      return res.status(201).json({ post: created[0], posts: created, generatedBy });
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
       return res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to create post.' });
@@ -846,7 +865,7 @@ export function registerSaasRoutes(
             workspaceId,
             tier: 'fast',
             jsonMode: true,
-            systemInstruction: `You are a direct-response social media strategist for ${brand.businessName}. Audience: ${brand.targetAudience || 'buyers'}. Voice: ${brand.brandVoice}. Offer: ${brand.primaryOffer || 'not given'}. Return strictly JSON {"drafts":[{"platform":"Instagram","format":"Carousel","caption":"...","hashtags":"#a #b","cta":"..."}]} with 5 distinct platform-native posts covering Instagram, LinkedIn, TikTok, X, and Facebook. Use only the facts you are given: never invent prices, numbers, results, customers or reviews.`,
+            systemInstruction: `You are a direct-response social media strategist for ${brand.businessName}. Audience: ${brand.targetAudience || 'buyers'}. Voice: ${brand.brandVoice}. Offer: ${brand.primaryOffer || 'not given'}. Return strictly JSON {"drafts":[{"platform":"Instagram","format":"Carousel","caption":"...","hashtags":"#a #b","cta":"..."}]} with 5 distinct platform-native posts covering Instagram, LinkedIn, TikTok, X, and Facebook. Use only the facts you are given: never invent prices, numbers, results, customers or reviews.${languageRule(brand.contentLanguage)}`,
             userPrompt: `Repurpose this core idea into 5 distinct platform-native posts:\n\n${sourceContent}`,
           });
           const raw = result.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
@@ -944,7 +963,7 @@ export function registerSaasRoutes(
             workspaceId,
             tier: 'fast',
             jsonMode: true,
-            systemInstruction: `You are a paid social performance marketer for ${overview.brandKit.businessName}. Do NOT invent customer counts, percentages, awards, testimonials, or statistics not explicitly provided in the offer. Return strictly JSON {"variations":[{"angle":"Problem-Agitate-Solve","headline":"...","primaryText":"...","ctaLabel":"...","visualBrief":"..."}]} with 3 angles: Problem-Agitate-Solve, Outcome & Proof, Direct Offer & Action.`,
+            systemInstruction: `You are a paid social performance marketer for ${overview.brandKit.businessName}. Do NOT invent customer counts, percentages, awards, testimonials, or statistics not explicitly provided in the offer. Return strictly JSON {"variations":[{"angle":"Problem-Agitate-Solve","headline":"...","primaryText":"...","ctaLabel":"...","visualBrief":"..."}]} with 3 angles: Problem-Agitate-Solve, Outcome & Proof, Direct Offer & Action. Keep the names of the angles in English.${languageRule(overview.brandKit.contentLanguage)}`,
             userPrompt: `Offer: ${offer}\nAudience: ${audience}\nGoal: ${goal}\nBrand voice: ${overview.brandKit.brandVoice}`,
           });
           const raw = result.text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
@@ -1014,7 +1033,7 @@ export function registerSaasRoutes(
       if (b.platform !== undefined) patch.platform = assertNonEmptyString(b.platform, 'platform', { maxLen: 40 });
       if (b.caption !== undefined) patch.caption = assertNonEmptyString(b.caption, 'caption', { maxLen: 2500 });
       if (b.hashtags !== undefined) patch.hashtags = optionalString(b.hashtags, 'hashtags', { maxLen: 400 }) ?? '';
-      if (b.scheduledFor !== undefined) patch.scheduledFor = optionalString(b.scheduledFor, 'scheduledFor', { maxLen: 40 }) ?? '';
+      if (b.scheduledFor !== undefined) patch.scheduledFor = readSchedule(b.scheduledFor);
       if (b.status !== undefined) {
         patch.status = assertEnumValue(b.status, 'status', ['draft', 'pending_review', 'scheduled', 'published']);
       }
