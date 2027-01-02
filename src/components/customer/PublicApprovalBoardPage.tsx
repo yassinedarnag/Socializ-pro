@@ -17,6 +17,7 @@ export function PublicApprovalBoardPage({ token }: { token: string }) {
   const base = `/api/public/approval-board/${encodeURIComponent(token)}`;
   const load = useCallback(() => fetch(base).then(answerOf), [base]);
   const send = useCallback((body: object) => fetch(`${base}/approve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(answerOf), [base]);
+  const write = useCallback((path: string, body: object = {}) => fetch(`${base}/posts/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(answerOf), [base]);
   useTitle(board ? (board.agency?.name ?? board.businessName) : 'Posts to review');
   return (
     <div data-area="content" className="portal min-h-screen p-4 text-slate-900 sm:p-8 dark:text-slate-100">
@@ -31,7 +32,7 @@ export function PublicApprovalBoardPage({ token }: { token: string }) {
           </div>
           <LanguagePicker />
         </header>
-        <ReviewBoard load={load} send={send} video={(id) => fetch(`${base}/posts/${encodeURIComponent(id)}/video`)} onLoaded={setBoard} />
+        <ReviewBoard load={load} send={send} revise={(id, body) => write(`${encodeURIComponent(id)}/revise`, body)} undo={(id) => write(`${encodeURIComponent(id)}/undo`)} video={(id) => fetch(`${base}/posts/${encodeURIComponent(id)}/video`)} onLoaded={setBoard} />
         {board && (
           <footer className={`flex flex-wrap items-center justify-between gap-3 ${mutedCls}`}>
             {board.agency ? <span className="inline-flex items-center gap-2"><AgencyMark brand={board.agency} className="h-7 w-7" /> Prepared by {board.agency.name}</span> : <span />}

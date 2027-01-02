@@ -32,7 +32,7 @@ export interface PageChanges {
 
 const NUMBER = String.raw`(?:\d{1,3}(?:[ .,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?!\d)`;
 const CODES = 'USD|EUR|GBP|MAD|CHF|CAD|AUD';
-const MONEY = new RegExp(String.raw`(?<![\d.,])(?:(?:[$€£]|\b(?:${CODES}))\s?${NUMBER}|${NUMBER}\s?(?:[$€£]|(?:${CODES}|DHS?|euros?|dollars?)\b))`, 'giu');
+const MONEY = new RegExp(String.raw`(?<![\d.,])(?:(?:[$€£]|\b(?:${CODES}))\s?${NUMBER}|${NUMBER}\s?(?:[$€£]|درهم|د\.م|(?:${CODES}|DHS?|euros?|dollars?)\b))`, 'giu');
 const OFFER =
   /\d\s?%\s?(off|discount|de r[ée]duction|de remise|rabatt|de descuento|di sconto)|(^|\s)[-–−]\s?\d{1,2}\s?%|\b(free (trial|shipping|delivery|consultation|month|gift|sample)|special offer|limited offer|(summer|winter|spring|autumn|flash|clearance) sale|on sale|discount|black friday|soldes|remise|offre sp[ée]ciale|promotion|rabatt|angebot|descuento|oferta|sconto|essai gratuit|livraison gratuite)\b/iu;
 

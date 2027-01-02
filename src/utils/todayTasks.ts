@@ -60,6 +60,8 @@ export interface TodayInput {
   inbox?: { open: number; urgent: number };
   /** Ideas of AI nobody looked at yet. */
   ideas?: number;
+  /** Approved posts with a price that the own website no longer shows. */
+  oldPrices?: number;
   findings: Finding[];
   /** Goals that are behind this month. Ideas that help them come first. */
   behind: GoalMetric[];
@@ -117,6 +119,7 @@ export function buildTodayTasks(input: TodayInput): TodayTask[] {
     const blocked = count((p) => p.platform === network && p.status === 'scheduled');
     if (links[network] === 'expired' && blocked > 0 && can('settings')) add(`now:${connectionKey(network)}`, `Connect ${network} again`, `The access has expired, so ${plural(blocked, 'planned post')} cannot go out.`, 'calendar');
   }
+  if ((input.oldPrices ?? 0) > 0 && can('content')) add('now:prices', `Correct the price in ${plural(input.oldPrices!, 'approved post')}`, 'Your website shows another price now.', 'brand');
   // Due before the account was connected, or while the app was off for long. It may be out already, so a person decides.
   const missed = count((p) => p.status === 'scheduled' && goesOutAlone(links, p.platform) && dayOf(p) !== null && dayOf(p)! < today);
   if (missed > 0 && can('approve')) add('now:missed', `Look at ${plural(missed, 'post')} whose day has passed`, 'Press “Publish now”, or mark it as published if it is already out.', 'calendar');

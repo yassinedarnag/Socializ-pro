@@ -42,7 +42,7 @@ export async function startWork(workspaceId: string): Promise<Work> {
       emojis: voice.emojis,
       requiredText: settings.requiredText,
       passMark: settings.passMark,
-      facts: [kit.businessName, kit.industry, kit.targetAudience, kit.primaryOffer, kit.contentPillars.join('\n'), kit.brandVoice, voice.dos.join('\n'), voice.words.join('\n'), settings.requiredText].join('\n'),
+      facts: [kit.businessName, kit.industry, kit.targetAudience, kit.primaryOffer, kit.websiteFacts.join('\n'), kit.contentPillars.join('\n'), kit.brandVoice, voice.dos.join('\n'), voice.words.join('\n'), settings.requiredText].join('\n'),
     },
   };
 }

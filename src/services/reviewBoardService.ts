@@ -2,11 +2,12 @@ import crypto from 'node:crypto';
 import { AUTO_NETWORKS, connectionKey } from '../utils/socialAccounts.ts';
 import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { auditLogs, brandAssets, customerBrandKits, postComments, posts, reviewLinks, socialConnections, workspaces } from '../db/schema.ts';
+import { auditLogs, brandAssets, customerBrandKits, postComments, postVersions, posts, reviewLinks, socialConnections, workspaces } from '../db/schema.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
 import { getAgencyBrand, hashToken, newToken } from './agencyService.ts';
 import { recordActivity } from './businessIntelligenceService.ts';
+import { sameVersion } from '../utils/postVersions.ts';
 
 /** The page where a client looks at posts and answers: with a personal link, the link of the workspace, or a login. */
 export interface Reviewer {
@@ -15,6 +16,8 @@ export interface Reviewer {
   uid: string;
   name: string;
   canApprove: boolean;
+  /** May let AI change a post. */
+  aiChanges: boolean;
   /** What they get to see. Drafts only through the older link for the whole workspace. */
   statuses: string[];
   /** Until when the link works. */
@@ -34,15 +37,15 @@ export async function findReviewer(token: string): Promise<Reviewer> {
       .where(and(eq(reviewLinks.tokenHash, hashToken(token)), gt(reviewLinks.expiresAt, new Date()), eq(workspaces.status, 'active'))),
     db.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.approvalBoardToken, token), eq(workspaces.status, 'active'))),
   ]);
-  if (link) return { workspaceId: link.link.workspaceId, uid: `link:${link.link.id}`, name: link.link.name, canApprove: link.link.canApprove, statuses: SENT, until: link.link.expiresAt };
-  if (ws) return { workspaceId: ws.id, uid: 'link:shared', name: 'Client', canApprove: true, statuses: ['draft', ...SENT], until: null };
+  if (link) return { workspaceId: link.link.workspaceId, uid: `link:${link.link.id}`, name: link.link.name, canApprove: link.link.canApprove, aiChanges: link.link.aiChanges, statuses: SENT, until: link.link.expiresAt };
+  if (ws) return { workspaceId: ws.id, uid: 'link:shared', name: 'Client', canApprove: true, aiChanges: false, statuses: ['draft', ...SENT], until: null };
   throw gone();
 }
 
-export const loginReviewer = (workspaceId: string, user: { uid: string; name: string }): Reviewer => ({ workspaceId, ...user, canApprove: true, statuses: SENT, until: null });
+export const loginReviewer = (workspaceId: string, user: { uid: string; name: string }): Reviewer => ({ workspaceId, ...user, canApprove: true, aiChanges: true, statuses: SENT, until: null });
 
 /** Changes with everything an approval covers, so nobody approves something other than what they saw. */
-const stampOf = (p: Pick<typeof posts.$inferSelect, 'platform' | 'caption' | 'hashtags' | 'imageId' | 'videoId' | 'scheduledFor'>) =>
+export const stampOf = (p: Pick<typeof posts.$inferSelect, 'platform' | 'caption' | 'hashtags' | 'imageId' | 'videoId' | 'scheduledFor'>) =>
   crypto.createHash('sha256').update(JSON.stringify([p.platform, p.caption, p.hashtags, p.imageId, p.videoId, p.scheduledFor])).digest('hex').slice(0, 20);
 
 export async function getBoard(reviewer: Reviewer) {
@@ -66,6 +69,7 @@ export async function getBoard(reviewer: Reviewer) {
   ]);
   const ids = rows.map((r) => r.post.id);
   // Only what was meant for the client. What the team writes to each other stays with the team.
+  const undo = ids.length === 0 || !reviewer.aiChanges ? [] : await db.selectDistinctOn([postVersions.postId], { postId: postVersions.postId, by: postVersions.byUid, undoneAt: postVersions.undoneAt, after: postVersions.after }).from(postVersions).where(and(inArray(postVersions.postId, ids), eq(postVersions.reason, 'client'))).orderBy(postVersions.postId, desc(postVersions.createdAt));
   const comments = ids.length === 0 ? [] : await db.select({ id: postComments.id, postId: postComments.postId, authorName: postComments.authorName, body: postComments.body, createdAt: postComments.createdAt }).from(postComments).where(and(inArray(postComments.postId, ids), eq(postComments.clientVisible, true))).orderBy(asc(postComments.createdAt));
   return {
     businessName: ws.businessName || ws.name,
@@ -73,7 +77,7 @@ export async function getBoard(reviewer: Reviewer) {
     logoId: ws.logoId,
     accountNames: Object.fromEntries(accounts.map((a) => [a.platform, a.name])),
     agency: agency && { name: agency.name, logoId: agency.logoId, color: agency.color },
-    reviewer: { name: reviewer.uid === 'link:shared' ? null : reviewer.name, canApprove: reviewer.canApprove, until: reviewer.until },
+    reviewer: { name: reviewer.uid === 'link:shared' ? null : reviewer.name, canApprove: reviewer.canApprove, aiChanges: reviewer.aiChanges, until: reviewer.until },
     posts: rows.map(({ post: p, imageAlt }) => ({
       id: p.id,
       platform: p.platform,
@@ -86,6 +90,8 @@ export async function getBoard(reviewer: Reviewer) {
       imageAlt,
       hasVideo: p.videoId !== null,
       stamp: stampOf(p),
+      // Their own last change by AI, as long as nobody changed the post since.
+      canUndo: undo.some((u) => u.postId === p.id && u.by === reviewer.uid && !u.undoneAt && sameVersion(u.after, p)),
       comments: comments.filter((c) => c.postId === p.id).map(({ postId: _p, ...c }) => c),
     })),
   };
@@ -129,18 +135,18 @@ export async function decide(reviewer: Reviewer, { action, posts: asked, comment
 
 export async function listReviewLinks(workspaceId: string) {
   return db
-    .select({ id: reviewLinks.id, name: reviewLinks.name, canApprove: reviewLinks.canApprove, expiresAt: reviewLinks.expiresAt, lastOpenedAt: reviewLinks.lastOpenedAt })
+    .select({ id: reviewLinks.id, name: reviewLinks.name, canApprove: reviewLinks.canApprove, aiChanges: reviewLinks.aiChanges, expiresAt: reviewLinks.expiresAt, lastOpenedAt: reviewLinks.lastOpenedAt })
     .from(reviewLinks)
     .where(eq(reviewLinks.workspaceId, workspaceId))
     .orderBy(asc(reviewLinks.createdAt));
 }
 
 const MAX_LINKS = 30;
-export async function addReviewLink(workspaceId: string, input: { name: string; canApprove: boolean; days: number }) {
+export async function addReviewLink(workspaceId: string, input: { name: string; canApprove: boolean; aiChanges: boolean; days: number }) {
   if ((await listReviewLinks(workspaceId)).length >= MAX_LINKS) throw new HttpError(409, `At most ${MAX_LINKS} links. Remove one first.`);
   const token = newToken();
   const id = `rvl-${crypto.randomUUID().slice(0, 12)}`;
-  await db.insert(reviewLinks).values({ id, workspaceId, name: input.name, canApprove: input.canApprove, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + input.days * 86_400_000) });
+  await db.insert(reviewLinks).values({ id, workspaceId, name: input.name, canApprove: input.canApprove, aiChanges: input.aiChanges, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + input.days * 86_400_000) });
   return { id, token };
 }
 

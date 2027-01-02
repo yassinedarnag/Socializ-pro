@@ -17,6 +17,7 @@ import {
   getAgencyBrand,
   getBrandSettings,
   getClientLimit,
+  newToken,
   readIntake,
   removeIntake,
   requireAgency,
@@ -26,6 +27,8 @@ import {
   verifyDomain,
 } from '../services/agencyService.ts';
 import { addReviewLink, decide, findReviewer, getBoard, listReviewLinks, loginReviewer, removeReviewLink, REVIEW_TOKEN_RE, type Decision, type Reviewer } from '../services/reviewBoardService.ts';
+import { listStarts, retryCalendar, startCalendar, startState, withoutStarted } from '../services/calendarStartService.ts';
+import { reviseByAi, undoByClient } from '../services/copilotService.ts';
 import { ensureWorkspaceSubscription } from '../services/saasPlatformService.ts';
 import { loadBoardVideo } from '../services/videoService.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
@@ -38,6 +41,12 @@ import { sendError, workspaceRoute, type RouteHelpers } from './workspaceGuards.
 
 type Limit = (bucket: string, maxRequests: number) => any;
 const PLATFORMS = ['Instagram', 'LinkedIn', 'TikTok', 'X', 'Facebook', 'YouTube'];
+
+/** Said before the work starts, and not after the website was read. */
+async function requireClientRoom(workspaceId: string) {
+  const { remaining, limit } = await getClientLimit(workspaceId);
+  if (remaining <= 0) throw new HttpError(402, `Your plan includes ${limit} clients. Choose a bigger plan to add more.`);
+}
 
 /** An empty website is fine. Anything else has to be a public address. */
 function readWebsite(raw: unknown): string {
@@ -81,12 +90,18 @@ export function registerPublicAgencyRoutes(app: Express, limit: Limit) {
   app.get(`${board}/posts/:id/video`, limit('public_approval_read', 60), open(async (req, res) => sendFile(res, await videoFor(await findReviewer(tokenOf(req)), String(req.params.id)))));
   app.post(`${board}/approve`, limit('public_approval_write', 20), open(async (req, res) => answer(res, await findReviewer(tokenOf(req)), req.body)));
 
+  // The client says what should change, and AI does it at once.
+  app.post(`${board}/posts/:id/revise`, limit('public_ai_change', 12), open(async (req, res) => revise(req, res, await findReviewer(tokenOf(req)))));
+  app.post(`${board}/posts/:id/undo`, limit('public_approval_write', 20), open(async (req, res) => undo(req, res, await findReviewer(tokenOf(req)))));
+
   const intake = '/api/public/intake/:token';
   app.get(intake, limit('public_intake_read', 60), open(async (req, res) => {
     const form = await findIntakeForm(tokenOf(req));
     const brand = await getAgencyBrand(form.agencyId);
-    res.json({ name: form.name, agency: brand && { name: brand.name, logoId: brand.logoId, color: brand.color } });
+    res.json({ name: form.name, calendar: form.autoStart === 'client', agency: brand && { name: brand.name, logoId: brand.logoId, color: brand.color } });
   }));
+  // After the form is sent: is the calendar ready? The same link opens it then.
+  app.get(`${intake}/progress`, limit('public_intake_read', 60), open(async (req, res) => res.json({ state: await startState(tokenOf(req)) })));
   app.post(intake, limit('public_intake_write', 10), open(async (req, res) => {
     const b = req.body ?? {};
     const sent = await sendIntakeForm(tokenOf(req), {
@@ -99,9 +114,12 @@ export function registerPublicAgencyRoutes(app: Express, limit: Limit) {
         avoid: optionalString(b.avoid, 'avoid', { maxLen: 300 }) ?? '',
       },
     });
-    res.status(201).json({ ok: true });
+    const paid = evaluateEntitlement(await ensureWorkspaceSubscription(sent.agencyId)).ok;
+    const auto = paid && sent.autoStart !== '';
+    if (auto) await startCalendar({ workspaceId: sent.agencyId, intakeId: sent.id, name: sent.name, token: tokenOf(req), toClient: sent.autoStart === 'client' });
+    res.status(201).json({ ok: true, calendar: auto && sent.autoStart === 'client' });
     // The client does not wait for this. If it fails, the agency can start it again.
-    if (evaluateEntitlement(await ensureWorkspaceSubscription(sent.agencyId)).ok) void readIntake(sent.agencyId, sent.id).catch((err) => console.error('Reading a new client failed', err));
+    if (paid && !auto) void readIntake(sent.agencyId, sent.id).catch((err) => console.error('Reading a new client failed', err));
   }));
 
   app.get('/api/public/brand', limit('public_brand', 120), open(async (req, res) => {
@@ -116,6 +134,15 @@ export function registerPublicAgencyRoutes(app: Express, limit: Limit) {
 }
 
 const videoFor = async (reviewer: Reviewer, postId: string) => loadBoardVideo(reviewer.workspaceId, postId, reviewer.statuses);
+async function revise(req: Request, res: Response, reviewer: Reviewer) {
+  const wish = assertNonEmptyString(req.body?.wish, 'Your wish', { maxLen: 500 });
+  if (!evaluateEntitlement(await ensureWorkspaceSubscription(reviewer.workspaceId)).ok) throw new HttpError(503, 'AI is not available right now. Press “Send to the team”, and a person looks at it.');
+  res.json(await reviseByAi(reviewer, String(req.params.id), String(req.body?.stamp ?? ''), wish));
+}
+async function undo(req: Request, res: Response, reviewer: Reviewer) {
+  await undoByClient(reviewer, String(req.params.id));
+  res.json({ ok: true });
+}
 async function answer(res: Response, reviewer: Reviewer, body: unknown) {
   const decision = readDecision(body);
   const result = await decide(reviewer, decision);
@@ -131,6 +158,9 @@ export function registerAgencyRoutes(app: Express, helpers: RouteHelpers) {
   app.get('/api/customer/review-board', workspaceRoute('review', async (req, res, workspaceId) => res.json(await getBoard(me(req, workspaceId)))));
   app.get('/api/customer/review-board/posts/:id/video', workspaceRoute('review', async (req, res, workspaceId) => void sendFile(res, await videoFor(me(req, workspaceId), String(req.params.id)))));
   app.post('/api/customer/review-board', workspaceRoute('review', async (req, res, workspaceId) => answer(res, me(req, workspaceId), req.body)));
+
+  app.post('/api/customer/review-board/posts/:id/revise', workspaceRoute('review', async (req, res, workspaceId) => revise(req, res, me(req, workspaceId))));
+  app.post('/api/customer/review-board/posts/:id/undo', workspaceRoute('review', async (req, res, workspaceId) => undo(req, res, me(req, workspaceId))));
 
   // Drafts stay with the team until someone sends them. Then the client sees them on the review page.
   app.post('/api/customer/posts/send-to-client', workspaceRoute('content', async (req, res, workspaceId) => {
@@ -151,7 +181,7 @@ export function registerAgencyRoutes(app: Express, helpers: RouteHelpers) {
     const days = Number(req.body.days);
     if (![7, 30, 90].includes(days)) throw new HttpError(400, 'Choose how long the link works.');
     const canApprove = req.body.canApprove !== false;
-    const link = await addReviewLink(workspaceId, { name, canApprove, days });
+    const link = await addReviewLink(workspaceId, { name, canApprove, aiChanges: req.body.aiChanges === true, days });
     await helpers.writeAudit(workspaceId, req, 'customer.review_link_created', 'review_link', link.id, `Made a review link for ${name}, for ${days} days.`);
     res.status(201).json(link);
   }));
@@ -171,7 +201,10 @@ export function registerAgencyRoutes(app: Express, helpers: RouteHelpers) {
   const base = '/api/customer/agency';
   const changed = (workspaceId: string) => broadcastWorkspaceEvent({ type: 'clients_updated', workspaceId, summary: 'Your clients changed.' });
 
-  app.get(base, agency(async (_req, res, workspaceId) => res.json({ ...(await getAgency(workspaceId)), brand: await getBrandSettings(workspaceId) })));
+  app.get(base, agency(async (_req, res, workspaceId) => {
+    const data = await getAgency(workspaceId);
+    res.json({ ...data, intakes: await withoutStarted(workspaceId, data.intakes), starts: (await listStarts(workspaceId)).filter((s) => s.clientId !== workspaceId), brand: await getBrandSettings(workspaceId) });
+  }));
   app.delete(`${base}/clients/:id`, agency(async (req, res, workspaceId, role) => {
     if (role !== 'owner') throw new HttpError(403, 'Only the owner can delete a client.');
     const id = String(req.params.id);
@@ -195,7 +228,28 @@ export function registerAgencyRoutes(app: Express, helpers: RouteHelpers) {
     if (checked.length === 0) throw new HttpError(400, 'These websites cannot be opened from the internet.');
     res.status(201).json({ intakes: await addIntakes(workspaceId, checked), problems });
   }, { paid: true }));
-  app.post(`${base}/intake-link`, agency(async (req, res, workspaceId) => res.status(201).json(await addIntakeLink(workspaceId, assertNonEmptyString(req.body.name, 'name', { maxLen: 80 }))), { paid: true }));
+  app.post(`${base}/intake-link`, agency(async (req, res, workspaceId) => {
+    const autoStart = req.body.autoStart === 'team' || req.body.autoStart === 'client' ? req.body.autoStart : '';
+    if (autoStart) await requireClientRoom(workspaceId);
+    res.status(201).json(await addIntakeLink(workspaceId, assertNonEmptyString(req.body.name, 'name', { maxLen: 80 }), autoStart));
+  }, { paid: true }));
+  // From a web address to a month of posts, without a check in between.
+  app.post(`${base}/start`, agency(async (req, res, workspaceId) => {
+    const name = assertNonEmptyString(req.body.name, 'name', { maxLen: 80 });
+    const websiteUrl = readWebsite(req.body.websiteUrl);
+    if (!websiteUrl) throw new HttpError(400, 'Add the website, so that AI knows something about this client.');
+    await requireClientRoom(workspaceId);
+    const [intake] = await addIntakes(workspaceId, [{ name, websiteUrl }]);
+    const toClient = req.body.toClient === true;
+    const token = toClient ? newToken() : undefined;
+    const id = await startCalendar({ workspaceId, intakeId: intake.id, name, token, toClient });
+    await helpers.writeAudit(workspaceId, req, 'customer.client_started', 'workspace', workspaceId, `Asked AI for a workspace and 30 days of posts for ${name}.`);
+    res.status(202).json({ id, token });
+  }, { paid: true }));
+  app.post(`${base}/starts/:id/retry`, agency(async (req, res, workspaceId) => {
+    await retryCalendar(workspaceId, String(req.params.id));
+    res.status(202).json({ ok: true });
+  }, { paid: true }));
   app.post(`${base}/intakes/:id/read`, agency(async (req, res, workspaceId) => res.json(await readIntake(workspaceId, String(req.params.id))), { paid: true }));
   app.post(`${base}/intakes/:id/accept`, agency(async (req, res, workspaceId) => {
     const client = await acceptIntake(workspaceId, String(req.params.id), req.body.proposal);

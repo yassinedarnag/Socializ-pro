@@ -540,7 +540,7 @@ export async function generateCustomerGrowthPlan(workspaceId: string, days = 7, 
       tier: 'fast',
       jsonMode: true,
       systemInstruction: 'You are a conversion-focused social media strategist. Return JSON {"posts":[{"dayOffset":1,"platform":"Instagram","format":"short_video","pillar":"...","hook":"...","caption":"...","callToAction":"...","hashtags":["#a","#b"]}]} with specific, non-generic copy. Use only the facts you are given: never invent prices, numbers, results, offers, customers or reviews.' + languageRule(overview.brandKit.contentLanguage),
-      userPrompt: `Create a ${safeDays}-day social growth plan.\nBrand: ${kit.businessName}\nIndustry: ${kit.industry}\nAudience: ${kit.targetAudience || 'not given'}\nVoice: ${kit.brandVoice}\nOffer: ${kit.primaryOffer || 'not given'}\nPillars: ${kit.contentPillars.join(', ')}\nPlatforms: ${kit.preferredPlatforms.join(', ')}`,
+      userPrompt: `Create a ${safeDays}-day social growth plan.\nBrand: ${kit.businessName}\nIndustry: ${kit.industry}\nAudience: ${kit.targetAudience || 'not given'}\nVoice: ${kit.brandVoice}\nOffer: ${kit.primaryOffer || 'not given'}${overview.brandKit.websiteFacts.length > 0 ? `\nPrices and offers on the website today: ${overview.brandKit.websiteFacts.join(' | ')}` : ''}\nPillars: ${kit.contentPillars.join(', ')}\nPlatforms: ${kit.preferredPlatforms.join(', ')}`,
     });
     const parsed = JSON.parse(aiOut.text) as { posts?: Array<Record<string, unknown>> };
     const written = (Array.isArray(parsed.posts) ? parsed.posts : []).filter((p) => String(p?.caption || p?.hook || '').trim());

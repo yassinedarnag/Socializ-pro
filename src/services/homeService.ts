@@ -7,6 +7,7 @@ import type { Finding } from '../utils/businessIntelligence.ts';
 import { buildTodayTasks, sectionOfAction } from '../utils/todayTasks.ts';
 import { getRadar, runChecks } from './businessHealthService.ts';
 import { computeBusinessFacts, requirePeriod } from './businessIntelligenceService.ts';
+import { findOldPrices } from './brandWatchService.ts';
 import { getCompetitorFindings } from './competitorService.ts';
 import { getCreativeFindings } from './creativeService.ts';
 import { getEmailFindings } from './emailService.ts';
@@ -41,7 +42,7 @@ const upcomingOf = (today: string, rows: PostRow[]) => rows.filter((p) => p.sche
 
 export async function getHome(workspaceId: string, role: CustomerRole, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
-  const [facts, leads, postRows, connections, actions, tests, forecast, whatIf, radar, health, guide, inbox, newIdeas, ...lists] = await Promise.all([
+  const [facts, leads, postRows, connections, actions, tests, forecast, whatIf, radar, health, guide, inbox, newIdeas, prices, ...lists] = await Promise.all([
     computeBusinessFacts(workspaceId, requirePeriod(today.slice(0, 7), now), now),
     db.select({ name: clients.name, createdAt: clients.createdAt }).from(clients).where(and(eq(clients.workspaceId, workspaceId), eq(clients.pipelineStage, 'new_lead'))),
     db
@@ -59,6 +60,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     orNull('guide', getGuide(workspaceId, now)),
     orNull('inbox', countOpen(workspaceId)),
     orNull('ideas', db.select({ n: count() }).from(postIdeas).where(and(eq(postIdeas.workspaceId, workspaceId), eq(postIdeas.status, 'new'), gt(postIdeas.createdAt, new Date(now.getTime() - 7 * 86_400_000))))),
+    orNull('prices', findOldPrices(workspaceId)),
     orNull('website', getWebsiteFindings(workspaceId, now)),
     orNull('email', getEmailFindings(workspaceId, now)),
     orNull('loyalty', getLoyaltyFindings(workspaceId)),
@@ -85,7 +87,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     return {
       period: facts.period, hasNumbers: false, metrics: [], trend: { revenue: [], new_customers: [], new_leads: [] }, pipeline: [], health: null, leadSources: [], newLeads: 0, inbox: null, guide: null,
       week: weekOf(today, postRows),
-      tasks: buildTodayTasks({ role, today, newLeads: [], posts: postRows, ideas: newIdeas?.[0].n, links, findings: [], behind: [], actions: [] }),
+      tasks: buildTodayTasks({ role, today, newLeads: [], posts: postRows, ideas: newIdeas?.[0].n, oldPrices: prices?.filter((p) => p.status === 'scheduled').length, links, findings: [], behind: [], actions: [] }),
       upcoming: upcomingOf(today, postRows),
       ready: { experiments: false, forecast: false, whatif: false },
     };
@@ -106,7 +108,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
       newLeads: leads.map((l) => ({ name: l.name, days: daysBetween(l.createdAt, now) })),
       posts: postRows,
       inbox: inbox ?? undefined,
-      ideas: newIdeas?.[0].n,
+      ideas: newIdeas?.[0].n, oldPrices: prices?.filter((p) => p.status === 'scheduled').length,
       links,
       findings,
       behind: facts.goals.filter((g) => g.status === 'behind').map((g) => g.metric),

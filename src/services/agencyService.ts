@@ -157,19 +157,19 @@ export async function addIntakes(agencyId: string, lines: ClientLine[]) {
 }
 
 /** A form for one new client. The link works for 30 days, until the client has sent it. */
-export async function addIntakeLink(agencyId: string, name: string) {
+export async function addIntakeLink(agencyId: string, name: string, autoStart: '' | 'team' | 'client' = '') {
   const token = newToken();
   const id = newId('int');
   await db.transaction(async (tx) => {
     await requireRoom(tx, agencyId, 1);
-    await tx.insert(clientIntakes).values({ id, workspaceId: agencyId, name, status: 'waiting', tokenHash: hashToken(token), expiresAt: new Date(Date.now() + INTAKE_DAYS * 86_400_000) });
+    await tx.insert(clientIntakes).values({ id, workspaceId: agencyId, name, autoStart, status: 'waiting', tokenHash: hashToken(token), expiresAt: new Date(Date.now() + INTAKE_DAYS * 86_400_000) });
   });
   return { id, token };
 }
 
 export async function findIntakeForm(token: string) {
   const [row] = await db
-    .select({ id: clientIntakes.id, name: clientIntakes.name, agencyId: clientIntakes.workspaceId })
+    .select({ id: clientIntakes.id, name: clientIntakes.name, agencyId: clientIntakes.workspaceId, autoStart: clientIntakes.autoStart })
     .from(clientIntakes)
     .innerJoin(workspaces, eq(workspaces.id, clientIntakes.workspaceId))
     .where(and(eq(clientIntakes.tokenHash, hashToken(token)), eq(clientIntakes.status, 'waiting'), gt(clientIntakes.expiresAt, new Date()), eq(workspaces.status, 'active')));
@@ -187,7 +187,7 @@ export async function sendIntakeForm(token: string, input: { name: string; websi
     .returning();
   if (!saved) throw new HttpError(404, 'This form was already sent, or the link has expired. Ask for a new one.');
   broadcastWorkspaceEvent({ type: 'clients_updated', workspaceId: form.agencyId, entityId: saved.id, summary: `${saved.name} sent the form for new clients.` });
-  return { id: saved.id, agencyId: form.agencyId };
+  return { id: saved.id, agencyId: form.agencyId, name: saved.name, autoStart: saved.autoStart };
 }
 
 export async function readIntake(agencyId: string, id: string) {
@@ -211,7 +211,7 @@ export async function readIntake(agencyId: string, id: string) {
   const [saved] = await db.update(clientIntakes).set({ proposal, note, status: 'ready' }).where(mineIntake(agencyId, id)).returning({ id: clientIntakes.id });
   if (!saved) throw new HttpError(404, 'This new client was not found.');
   broadcastWorkspaceEvent({ type: 'clients_updated', workspaceId: agencyId, entityId: id, summary: `The proposal for ${intake.name} is ready.` });
-  return { proposal, note, byAi: scan?.byAi ?? false };
+  return { proposal, note, byAi: scan?.byAi ?? false, contactName: a?.contactName ?? '' };
 }
 
 /** Makes the workspace from the proposal as the agency checked and changed it. */

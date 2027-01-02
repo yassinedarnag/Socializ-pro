@@ -46,6 +46,7 @@ import { canCheckWriting, scoreConversionCopy, type AdVariation, type Repurposed
 import { CalendarWorkspace } from './CalendarWorkspace.tsx';
 import { LeadsWorkspace } from './LeadsWorkspace.tsx';
 import { RoiAnalyticsWorkspace } from './RoiAnalyticsWorkspace.tsx';
+import { BrandWatch } from './BrandWatch.tsx';
 import { BrandLook } from './BrandLook.tsx';
 import { AutopilotWorkspace } from './AutopilotWorkspace.tsx';
 import { InboxWorkspace } from './InboxWorkspace.tsx';
@@ -826,6 +827,8 @@ export function CustomerPortal({
                       </button>
                     </div>
                   </div>
+
+                  <BrandWatch {...{ workspaceId, liveRefreshTick, apiCall, notify }} mayManage={roleCan(role, 'settings')} mayWrite={roleCan(role, 'content')} onChanged={loadOverview} />
 
                   <BrandLook
                     workspaceId={workspaceId}

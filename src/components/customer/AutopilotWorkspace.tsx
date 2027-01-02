@@ -12,6 +12,8 @@ import type { PostQuality } from '../../utils/postQuality.ts';
 import { scheduleText } from '../../utils/postTime.ts';
 import type { StudioStart } from './CreativeStudioWorkspace.tsx';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import { LearningPanel } from './LearningPanel.tsx';
+import { MonthPlan } from './MonthPlan.tsx';
 import { QualityDetails } from './QualityChip.tsx';
 
 interface Settings {
@@ -84,6 +86,8 @@ interface AutopilotWorkspaceProps {
 const PARTS = [
   { id: 'ideas', label: 'Ideas for today' },
   { id: 'pack', label: 'One idea, everything' },
+  { id: 'month', label: '30 days at once' },
+  { id: 'works', label: 'What works' },
   { id: 'times', label: 'Times & repeats' },
   { id: 'settings', label: 'Settings' },
 ] as const;
@@ -175,6 +179,8 @@ export function AutopilotWorkspace({ workspaceId, role, language, networks, cred
       </div>
       {part === 'ideas' && <Ideas {...shared} onSettings={() => setPart('settings')} onCalendar={() => onOpenSection('calendar')} />}
       {part === 'pack' && <Packs {...shared} language={language} creditsLeft={creditsLeft} onCalendar={() => onOpenSection('calendar')} onOpenStudio={roleCan(role, 'design') ? onOpenStudio : null} />}
+      {part === 'month' && <MonthPlan {...{ workspaceId, liveRefreshTick, mayWrite, creditsLeft, apiCall, notify, onRefresh }} onCalendar={() => onOpenSection('calendar')} />}
+      {part === 'works' && <LearningPanel {...{ workspaceId, liveRefreshTick, mayWrite, apiCall, notify, onRefresh }} mayManage={roleCan(role, 'settings')} showNumbers={roleCan(role, 'business')} />}
       {part === 'times' && <Times {...shared} showNumbers={roleCan(role, 'business')} />}
       {part === 'settings' && <SettingsForm key={workspaceId} {...shared} maySave={roleCan(role, 'settings')} />}
     </div>

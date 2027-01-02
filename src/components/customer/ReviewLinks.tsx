@@ -6,6 +6,7 @@ interface LinkRow {
   id: string;
   name: string;
   canApprove: boolean;
+  aiChanges: boolean;
   expiresAt: string;
   lastOpenedAt: string | null;
 }
@@ -25,6 +26,7 @@ export function ReviewLinks({ workspaceId, linkBase, apiCall, notify, onCopy }: 
   const [name, setName] = useState('');
   const [days, setDays] = useState('30');
   const [canApprove, setCanApprove] = useState(true);
+  const [aiChanges, setAiChanges] = useState(false);
   const [made, setMade] = useState<{ name: string; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => setLinks((await apiCall(`/api/customer/review-links?workspaceId=${encodeURIComponent(workspaceId)}`)).links), [apiCall, workspaceId]);
@@ -46,7 +48,7 @@ export function ReviewLinks({ workspaceId, linkBase, apiCall, notify, onCopy }: 
   const add = (e: React.FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const r = await apiCall('/api/customer/review-links', { method: 'POST', body: JSON.stringify({ workspaceId, name: name.trim(), days: Number(days), canApprove }) });
+      const r = await apiCall('/api/customer/review-links', { method: 'POST', body: JSON.stringify({ workspaceId, name: name.trim(), days: Number(days), canApprove, aiChanges }) });
       setMade({ name: name.trim(), url: `${linkBase}/?approveBoard=${encodeURIComponent(r.token)}` });
       setName('');
     });
@@ -78,7 +80,7 @@ export function ReviewLinks({ workspaceId, linkBase, apiCall, notify, onCopy }: 
               <li key={l.id} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{l.name}</p>
-                  <p className={mutedCls}>{over ? 'Expired' : `Works until ${new Date(l.expiresAt).toLocaleDateString()}`} · {l.canApprove ? 'May approve' : 'May only comment'} · {l.lastOpenedAt ? `Opened ${new Date(l.lastOpenedAt).toLocaleString()}` : 'Not opened yet'}</p>
+                  <p className={mutedCls}>{over ? 'Expired' : `Works until ${new Date(l.expiresAt).toLocaleDateString()}`} · {l.canApprove ? 'May approve' : 'May only comment'} · {l.aiChanges ? 'May change with AI' : 'Without AI'} · {l.lastOpenedAt ? `Opened ${new Date(l.lastOpenedAt).toLocaleString()}` : 'Not opened yet'}</p>
                 </div>
                 <button type="button" disabled={busy} aria-label={`Stop the link of ${l.name}`} onClick={() => { if (window.confirm(`Stop the link of ${l.name}? It no longer opens.`)) void run(() => apiCall(`/api/customer/review-links/${l.id}?workspaceId=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' })); }} className="cursor-pointer p-2 text-slate-500 hover:text-rose-500"><Trash2 className="h-4 w-4" /></button>
               </li>
@@ -96,6 +98,7 @@ export function ReviewLinks({ workspaceId, linkBase, apiCall, notify, onCopy }: 
           </select>
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={canApprove} onChange={(e) => setCanApprove(e.target.checked)} className="h-4 w-4" /> May approve. Without this, they can only comment and ask for changes.</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={aiChanges} onChange={(e) => setAiChanges(e.target.checked)} className="h-4 w-4" /> May change texts and pictures with AI. It uses your AI credits: 4 for each change, 5 changes a day for each post.</label>
         <button type="submit" disabled={busy || !name.trim()} className={primaryBtnCls}><Link2 className="h-3.5 w-3.5" /> Create link</button>
       </form>
     </section>

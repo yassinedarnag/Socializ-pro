@@ -80,6 +80,11 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] Languages: let someone who speaks it read five AI posts in Darija, Arabic and French.
 - [ ] Own videos: upload one from an iPhone and one from an Android phone, and check that they are upright and the colors look right.
 - [ ] Pictures: publish one post with a picture and one with a video to a real LinkedIn account, and check that database backups still have enough room.
+- [ ] Brand brain: let it read the price page of a real business, change a price there, press "Look now", and check the posts.
+- [ ] Form to calendar: send the form to yourself, and time it with your real AI. It should take less than five minutes.
+      Read all 30 posts: are they true, different from each other, and in the right language?
+- [ ] AI on the review page: ask for "shorter", "another picture" and something silly, on a phone.
+- [ ] Learning: after a few weeks with links in the posts, compare "What works" with what you see in the networks.
 - [ ] Competitors: watch two real competitors for two weeks, and compare the reported changes with their pages.
 - [ ] Online shop: export orders from your real shop as CSV, import them, compare one month with the shop's own report, then undo.
 - [ ] Reviews: copy a review link, send a review from a phone, answer it, and show it on a landing page.

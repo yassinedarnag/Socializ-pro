@@ -27,6 +27,7 @@ export function ClientPortal({ workspaceId, workspaces, brand, userName, darkMod
   const query = `?workspaceId=${encodeURIComponent(workspaceId)}`;
   const load = useCallback(() => apiCall(`${url}${query}`), [apiCall, query]);
   const send = useCallback((body: object) => apiCall(url, { method: 'POST', body: JSON.stringify({ workspaceId, ...body }) }), [apiCall, workspaceId]);
+  const write = (path: string, body: object = {}) => apiCall(`${url}/posts/${path}`, { method: 'POST', body: JSON.stringify({ workspaceId, ...body }) });
   useTitle(brand?.name ?? board?.businessName);
   return (
     <div data-area="content" className="portal min-h-screen p-4 text-slate-900 sm:p-8 dark:text-slate-100">
@@ -51,7 +52,7 @@ export function ClientPortal({ workspaceId, workspaces, brand, userName, darkMod
           <h1 className="font-display text-2xl font-bold">Posts for {board?.businessName ?? 'your business'}</h1>
           <p className="mt-1 text-sm">Hello {userName}. Look at each post, then approve it or ask for changes.</p>
         </div>
-        <ReviewBoard load={load} send={send} video={(id) => authFetch(`${url}/posts/${encodeURIComponent(id)}/video${query}`)} onLoaded={setBoard} refresh={liveRefreshTick} />
+        <ReviewBoard load={load} send={send} revise={(id, body) => write(`${encodeURIComponent(id)}/revise`, body)} undo={(id) => write(`${encodeURIComponent(id)}/undo`)} video={(id) => authFetch(`${url}/posts/${encodeURIComponent(id)}/video${query}`)} onLoaded={setBoard} refresh={liveRefreshTick} />
         <p className={mutedCls}>Approved posts go out on their day, by themselves where an account is connected. The others are posted by your agency.</p>
       </div>
     </div>

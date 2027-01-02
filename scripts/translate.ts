@@ -15,7 +15,7 @@ const LOOKED_UP = new Set(['label', 'title', 'detail', 'text', 'note', 'hint', '
 /** Words that are also data: names of networks, formats that are sent to the server, and the like. They stay English in the code. */
 const KEEP = new Set(['MULTIVERSE ADVANCE', 'MULTIVERSE', 'ADVANCE', 'Multiverse', 'Instagram', 'LinkedIn', 'Facebook', 'TikTok', 'YouTube', 'X', 'WhatsApp', 'Google', 'Google Ads', 'usd', 'count', 'percent']);
 /** Addresses, file names, fonts and files: not for reading. */
-const NOT_WORDS = /workspaceId=|\/[?#]|^Bearer |\{0\}-|\.(csv|md)$|\/publish$|\d+px|^www\.|^clients\.|\/video|^\{0\}\/approve$| font-normal$|@company|^yourhandle$|,Order date,|^\{(name|points|business)\}$|^\{0\}x ROAS$|^\$\{0\} CPA$|^Platform Owner$|^\{0\} Brand$/;
+const NOT_WORDS = /workspaceId=|\/[?#]|^Bearer |\{0\}-|\.(csv|md)$|\/publish$|\d+px|^www\.|^clients\.|\/video|^\{0\}\/(approve|revise|undo|progress|(posts|pages)\/.*)$| font-normal$|@company|^yourhandle$|,Order date,|^\{(name|points|business)\}$|^\{0\}x ROAS$|^\$\{0\} CPA$|^Platform Owner$|^\{0\} Brand$/;
 
 const isSentence = (s: string) => /^[A-Z][a-z]+[.…]$/.test(s) || /^[“A-Z0-9][^<>{}=;]*[a-z]/.test(s) && /\s/.test(s.trim()) && !/^[A-Z][a-z]+ [A-Z][a-z]+ Script/.test(s);
 const hasWords = (s: string) => /[A-Za-z]{2}/.test(s);

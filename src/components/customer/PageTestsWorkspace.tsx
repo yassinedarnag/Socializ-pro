@@ -53,7 +53,7 @@ function CountTable({ counts }: { counts: { a: Counts; b: Counts } }) {
   return (
     <table className="w-full text-sm text-start">
       <thead className={mutedCls}>
-        <tr><th className="py-1 font-medium">Actual counts</th><th className="font-medium text-end">Visits</th><th className="font-medium text-end">Requests</th><th className="font-medium text-end">Share</th></tr>
+        <tr><th className="py-1 font-medium">Actual counts</th><th className="font-medium text-end">Visits</th><th className="font-medium text-end">Requests</th><th className="font-medium text-end">Percent</th></tr>
       </thead>
       <tbody className="tabular-nums">
         {([['Version A (your page)', counts.a], ['Version B', counts.b]] as const).map(([label, c]) => (

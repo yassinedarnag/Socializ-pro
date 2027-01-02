@@ -131,6 +131,7 @@ import { registerForecastRoutes } from './src/routes/forecastRoutes.ts';
 import { registerExperimentRoutes } from './src/routes/experimentRoutes.ts';
 import { startExperimentWatch, stopExperimentWatch } from './src/services/experimentService.ts';
 import { registerCreativeRoutes, registerPublicPictureRoutes } from './src/routes/creativeRoutes.ts';
+import { registerBrainRoutes } from './src/routes/brainRoutes.ts';
 import { registerCompetitorRoutes } from './src/routes/competitorRoutes.ts';
 import { registerAutopilotRoutes, registerInboxReceiverRoute } from './src/routes/autopilotRoutes.ts';
 import { registerMetaPublicRoutes, registerMetaRoutes } from './src/routes/metaRoutes.ts';
@@ -412,6 +413,12 @@ async function startServer() {
       '/api/customer/autopilot/packs',
       '/api/customer/autopilot/check/:postId',
       '/api/customer/autopilot/recycle/:postId',
+      '/api/customer/learning/run',
+      '/api/customer/month',
+      '/api/customer/agency/start',
+      '/api/customer/brand-watch/pages',
+      '/api/customer/brand-watch/check',
+      '/api/customer/review-board/posts/:id/revise',
     ],
     aiRouteLimiter,
   );
@@ -4027,6 +4034,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerAgencyRoutes(app, customerHelpers);
   registerWhatIfRoutes(app, customerHelpers);
   registerAutopilotRoutes(app, customerHelpers);
+  registerBrainRoutes(app, customerHelpers);
   registerMetaRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths

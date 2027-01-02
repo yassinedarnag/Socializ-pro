@@ -38,7 +38,7 @@ When someone asks Facebook to delete their data, the connection and everything t
 | Company | When | What |
 | --- | --- | --- |
 | Your host and database provider | Always | Everything above |
-| Google Gemini | When a customer uses AI | Brand details and texts. For a follow-up draft also the **lead's name, source, stage and notes**; for an answer to a review, the **review**. Requests ask Google not to store them (`store: false`). Check Google's own terms |
+| Google Gemini | When a customer uses AI | Brand details and texts. For a follow-up draft also the **lead's name, source, stage and notes**; for an answer to a review, the **review**. On the review page also what the **client writes** as a wish for a post. Prices and offers from the customer's own website go along with each text. Requests ask Google not to store them (`store: false`). Check Google's own terms |
 | Your servers for pictures, video and voice | When a customer makes or changes an AI picture or clip, removes a background, or uses a voice | The text they typed or want to hear, and the picture that is used. If you rent this service, name the company |
 | Google sign-in (Firebase) | "Continue with Google" | The Google account |
 | Google Fonts | Every visit to the app | The visitor's IP address, because the letters are loaded from Google |

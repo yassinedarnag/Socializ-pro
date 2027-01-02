@@ -3,6 +3,7 @@ import type { EmailContent } from '../utils/emailContent.ts';
 import type { PictureDesign } from '../utils/pictures.ts';
 import type { Intent } from '../utils/inbox.ts';
 import type { PostQuality } from '../utils/postQuality.ts';
+import type { Version as PostContent } from '../utils/postVersions.ts';
 import type { ContentPack, IdeaSource } from '../utils/autopilot.ts';
 import type { PageChanges, PageText } from '../utils/competitors.ts';
 import type { SiteCheck } from '../utils/seo.ts';
@@ -1211,6 +1212,7 @@ export const customerBrandKits = pgTable('customer_brand_kits', {
   primaryColor: text('primary_color').notNull().default('#f97316'),
   secondaryColor: text('secondary_color').notNull().default('#0f172a'),
   logoId: text('logo_id').references((): AnyPgColumn => brandAssets.id),
+  websiteFacts: jsonb('website_facts').$type<string[]>().notNull().default([]), // prices and offers as the own website shows them today
   weeklyPostGoal: integer('weekly_post_goal').notNull().default(5),
   onboardingCompleted: boolean('onboarding_completed').notNull().default(false),
   guideClosedAt: timestamp('guide_closed_at'), // the guided start was finished or skipped
@@ -1955,6 +1957,7 @@ export const reviewLinks = pgTable(
     name: text('name').notNull(),
     tokenHash: text('token_hash').notNull(), // SHA-256: the link itself is shown once
     canApprove: boolean('can_approve').notNull().default(true),
+    aiChanges: boolean('ai_changes').notNull().default(false), // may let AI change posts, on the credits of the business
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -1978,6 +1981,7 @@ export const clientIntakes = pgTable(
     answers: jsonb('answers').$type<IntakeAnswers>(),
     proposal: jsonb('proposal').$type<BrandProposal>(),
     note: text('note').notNull().default(''),
+    autoStart: text('auto_start').notNull().default(''), // empty: a person checks first | team | client: who sees the month of posts that is made at once
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('client_intakes_token').on(t.tokenHash), index('client_intakes_workspace').on(t.workspaceId)],
@@ -2005,6 +2009,9 @@ export const autopilotSettings = pgTable(
     requiredText: text('required_text').notNull().default(''),
     autoRecycle: boolean('auto_recycle').notNull().default(false),
     nextRecycleAt: timestamp('next_recycle_at', { withTimezone: true }),
+    autoLearn: boolean('auto_learn').notNull().default(false),
+    nextLearnAt: timestamp('next_learn_at', { withTimezone: true }),
+    learnNote: text('learn_note').notNull().default(''),
     autoReply: boolean('auto_reply').notNull().default(false),
     autoReplyNote: text('auto_reply_note').notNull().default(''),
     inboxTokenHash: text('inbox_token_hash'), // SHA-256: the address itself is shown once
@@ -2012,6 +2019,84 @@ export const autopilotSettings = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('autopilot_settings_inbox').on(t.inboxTokenHash), index('autopilot_settings_next').on(t.nextRunAt)],
+);
+
+// Pages of the business itself, read every day, so that AI knows today's prices. Each business only its own.
+export const brandPages = pgTable(
+  'brand_pages',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    url: text('url').notNull(),
+    text: jsonb('text').$type<PageText>().notNull(),
+    ideas: jsonb('ideas').$type<string[]>().notNull().default([]),
+    lastError: text('last_error').notNull().default(''),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).defaultNow().notNull(),
+    nextCheckAt: timestamp('next_check_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex('brand_pages_url').on(t.workspaceId, t.url), index('brand_pages_due').on(t.nextCheckAt)],
+);
+export const brandUpdates = pgTable(
+  'brand_updates',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    url: text('url').notNull(),
+    changes: jsonb('changes').$type<PageChanges>().notNull(),
+    offerBefore: text('offer_before'), // set when a price in the main offer was changed too
+    offerAfter: text('offer_after'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('brand_updates_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+// What AI changed in a post that already existed, to be able to take it back.
+export const postVersions = pgTable(
+  'post_versions',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    postId: text('post_id')
+      .references(() => posts.id, { onDelete: 'cascade' })
+      .notNull(),
+    reason: text('reason').notNull(), // learning | client
+    byUid: text('by_uid').notNull().default(''),
+    note: text('note').notNull().default(''),
+    before: jsonb('before').$type<PostContent>().notNull(),
+    after: jsonb('after').$type<PostContent>().notNull(),
+    undoneAt: timestamp('undone_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('post_versions_post').on(t.postId, t.createdAt), index('post_versions_workspace').on(t.workspaceId, t.createdAt)],
+);
+
+// From a form or a web address to a month of posts. Kept to show how long it took.
+export const calendarStarts = pgTable(
+  'calendar_starts',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(), // who started it
+    clientId: text('client_id').references(() => workspaces.id, { onDelete: 'cascade' }), // whose calendar it is
+    intakeId: text('intake_id'),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash'), // the link of the form becomes the link to the review page
+    toClient: boolean('to_client').notNull().default(false),
+    status: text('status').notNull().default('working'), // working | ready | failed
+    note: text('note').notNull().default(''),
+    saved: integer('saved').notNull().default(0),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [index('calendar_starts_workspace').on(t.workspaceId, t.startedAt), index('calendar_starts_token').on(t.tokenHash)],
 );
 
 // News and changes at competitors, found for the daily ideas.

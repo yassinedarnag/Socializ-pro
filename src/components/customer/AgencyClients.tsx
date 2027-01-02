@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowRight, Building2, Copy, Globe, Link2, ListPlus, RefreshCw, Trash2, X } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import { parsePersonas, parseVoice, type BrandProposal, type IntakeAnswers } from '../../utils/brandVoice.ts';
+import type { CalendarStart } from '../../services/calendarStartService.ts';
 import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
 import { useDialog } from '../useDialog.ts';
 import { AgencyMark } from './AgencyMark.tsx';
@@ -34,6 +35,7 @@ export interface AgencyData {
   limits: { plan: string; used: number; limit: number; remaining: number };
   clients: Client[];
   intakes: Intake[];
+  starts: CalendarStart[];
 }
 type ApiCall = (url: string, init?: RequestInit) => Promise<any>;
 type Notify = (msg: string, tone?: 'success' | 'error' | 'info') => void;
@@ -74,7 +76,10 @@ export function AgencyClients({ workspaceId, role, linkBase, liveRefreshTick, ap
   const [site, setSite] = useState('');
   const [lines, setLines] = useState('');
   const [busy, setBusy] = useState('');
-  const [formLink, setFormLink] = useState<{ name: string; url: string } | null>(null);
+  const [formLink, setFormLink] = useState<{ name: string; url: string; kind: 'form' | 'calendar' } | null>(null);
+  /** Make 30 days of posts at once, without a check in between. And who sees them first. */
+  const [auto, setAuto] = useState(false);
+  const [toClient, setToClient] = useState(false);
   const [checking, setChecking] = useState<Intake | null>(null);
   const [deleting, setDeleting] = useState<Client | null>(null);
   const post = (path: string, body: object = {}) => apiCall(`/api/customer/agency${path}`, { method: 'POST', body: JSON.stringify({ workspaceId, ...body }) });
@@ -90,6 +95,12 @@ export function AgencyClients({ workspaceId, role, linkBase, liveRefreshTick, ap
       setBusy('');
     }
   };
+  const working = data?.starts.some((s) => s.status === 'working');
+  useEffect(() => {
+    if (!working) return;
+    const timer = window.setInterval(() => void load(), 3000);
+    return () => window.clearInterval(timer);
+  }, [working, load]);
   /** One after the other: each reads a website and asks AI once. */
   const read = async (intakes: Array<{ id: string; name: string }>) => {
     const failed: string[] = [];
@@ -107,9 +118,16 @@ export function AgencyClients({ workspaceId, role, linkBase, liveRefreshTick, ap
     e.preventDefault();
     void run('Reading…', async () => {
       if (way === 'form') {
-        const r = await post('/intake-link', { name: name.trim() });
-        setFormLink({ name: name.trim(), url: `${linkBase}/?intake=${encodeURIComponent(r.token)}` });
+        const r = await post('/intake-link', { name: name.trim(), autoStart: auto ? (toClient ? 'client' : 'team') : '' });
+        setFormLink({ name: name.trim(), url: `${linkBase}/?intake=${encodeURIComponent(r.token)}`, kind: 'form' });
         setName('');
+        return;
+      }
+      if (way === 'website' && auto) {
+        const r = await post('/start', { name: name.trim(), websiteUrl: site.trim(), toClient });
+        setFormLink(r.token ? { name: name.trim(), url: `${linkBase}/?approveBoard=${encodeURIComponent(r.token)}`, kind: 'calendar' } : null);
+        setName('');
+        setSite('');
         return;
       }
       const clean = (s: string) => s.replace(/[,;\t\n]/g, ' ').trim();
@@ -159,11 +177,18 @@ export function AgencyClients({ workspaceId, role, linkBase, liveRefreshTick, ap
               {way === 'website' && <input aria-label="Website" inputMode="url" maxLength={300} value={site} onChange={(e) => setSite(e.target.value)} placeholder="www.example.com" className={inputCls} />}
             </div>
           )}
-          <button type="submit" disabled={busy !== ''} className={`${primaryBtnCls} min-h-10`}>{busy || (way === 'form' ? 'Create the form link' : 'Read and prepare')}</button>
+          {way !== 'list' && (
+            <div className="space-y-2">
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" /> <span>Add the client and write 30 days of posts at once, without my check. Uses up to 125 AI credits and 30 posts of your plan.</span></label>
+              {auto && <label className="ms-6 flex items-start gap-2 text-sm"><input type="checkbox" checked={toClient} onChange={(e) => setToClient(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" /> <span>Show them to the client at once. They can approve them and change them with AI.</span></label>}
+            </div>
+          )}
+          <button type="submit" disabled={busy !== ''} className={`${primaryBtnCls} min-h-10`}>{busy || (way === 'website' && auto ? 'Create the calendar' : way === 'form' ? 'Create the form link' : 'Read and prepare')}</button>
         </form>
         {formLink && (
           <div role="status" className="space-y-2 rounded-xl border border-orange-500/60 p-3">
-            <p className="text-sm font-semibold">Send this form to {formLink.name}</p>
+            <p className="text-sm font-semibold">{formLink.kind === 'form' ? `Send this form to ${formLink.name}` : `The calendar of ${formLink.name}`}</p>
+            {formLink.kind === 'calendar' && <p className={mutedCls}>This link opens as soon as the calendar is ready. It is shown only now.</p>}
             <p className="break-all font-mono text-xs">{formLink.url}</p>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => void onCopy(formLink.url)} className={primaryBtnCls}><Copy className="h-3.5 w-3.5" /> Copy link</button>
@@ -173,6 +198,24 @@ export function AgencyClients({ workspaceId, role, linkBase, liveRefreshTick, ap
           </div>
         )}
       </section>
+
+      {data.starts.length > 0 && (
+        <section aria-label="Calendars" className={`${cardCls} space-y-3`}>
+          <h2 className="font-display text-base font-semibold">30-day calendars</h2>
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {data.starts.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="truncate text-sm font-medium">{s.name}</p>
+                  {s.status === 'working' ? <p role="status" className={mutedCls}>AI is reading the website and writing the posts…</p> : s.status === 'failed' ? <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">{s.note}</p> : <p className={mutedCls}><span>{s.saved} posts, ready in {s.seconds} seconds.</span> <span>{s.toClient ? 'The client can look at them.' : 'They wait as drafts for you.'}</span> {s.note.split('\n').map((n) => <span key={n}>{n} </span>)}</p>}
+                </div>
+                {s.status === 'failed' && <button type="button" disabled={busy !== ''} onClick={() => void run('…', () => post(`/starts/${s.id}/retry`))} className={secondaryBtnCls}><RefreshCw className="h-3.5 w-3.5" /> Try again</button>}
+                {s.status === 'ready' && s.clientId && <button type="button" onClick={() => onOpenClient(s.clientId!)} className={secondaryBtnCls}>Open <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" /></button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {data.intakes.length > 0 && (
         <section className={`${cardCls} space-y-3`}>

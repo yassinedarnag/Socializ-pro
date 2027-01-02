@@ -43,6 +43,10 @@ Estimates and projections are called estimates.
 | Reviews through your own form, loyalty points | Works | Google and Facebook reviews are typed in by hand |
 | Shop orders | Works with a CSV file | No direct Shopify or WooCommerce connection |
 | Search engines: page settings, sitemap, website check | Works | No Google Search Console data, so no positions |
+| Brand brain: up to 5 pages of the own website, read every day. New prices go into the main offer and into new posts, plans and answers to messages | Works | Needs prices as text on the page: pages built only by JavaScript, pictures and PDFs cannot be read. Each business only its own; a test checks that nothing crosses over. Old prices in posts are found, and corrected with one click where the new price is beyond doubt |
+| Learning from results: compares own posts by visits through their links, and rewrites the drafts of the next 7 days, by hand or weekly | Works | Needs 6 posts and 20 visits. Counts visits to landing pages here; saves and likes are not read from the networks. Only drafts are changed, and the old text can be brought back. A difference is an observation, not proof |
+| Form or web address to 30 days of posts, shown to the client behind the same link | Works, real AI not tested | Took seconds with a stand-in for AI. The time with a real model depends on that model. Needs 30 posts and up to 125 AI credits. Drafts with a made-up number or an avoided word stay with the team |
+| Client changes a post with AI on the review page | Works, real AI not tested | Changes the text, and swaps the picture for another one from the client's own library; it makes no new pictures. 5 changes a day for each post. Every change has to be approved again and can be taken back |
 | Competitors: public web pages, read weekly | Works | No social networks, ads or traffic of others |
 | Campaigns and ROI | Works with numbers typed in | No connection to Meta, Google or TikTok Ads |
 | Forecast and What If | Works | Simple statistics from own records, shown as a range. Needs 6 full months |
