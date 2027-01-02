@@ -138,12 +138,13 @@ async function checkPage(page: Page): Promise<'changed' | 'same' | 'failed'> {
 
 export async function checkCompetitor(workspaceId: string, id: string) {
   const { name } = await findCompetitor(workspaceId, id);
-  // Claimed by moving the next visit, so a double click opens the pages once.
+  // Claimed by moving the next visit, so a double click opens the pages once. A minute of tolerance
+  // both ways: the clicks can arrive in the other order, and the clocks of two servers differ a little.
   const now = Date.now();
   const pages = await db.transaction(async (tx) => {
     await lock(tx, workspaceId);
     const rows = await tx.select().from(competitorPages).where(eq(competitorPages.competitorId, id));
-    if (rows.some((p) => now - p.checkedAt.getTime() < WAIT_MS || (p.nextCheckAt.getTime() - now > DAY - WAIT_MS && p.nextCheckAt.getTime() - now <= DAY))) throw new HttpError(429, 'We just looked at these pages. Please wait a minute.');
+    if (rows.some((p) => now - p.checkedAt.getTime() < WAIT_MS || (p.nextCheckAt.getTime() - now > DAY - WAIT_MS && p.nextCheckAt.getTime() - now < DAY + WAIT_MS))) throw new HttpError(429, 'We just looked at these pages. Please wait a minute.');
     await tx.update(competitorPages).set({ nextCheckAt: new Date(now + DAY) }).where(eq(competitorPages.competitorId, id));
     return rows;
   });

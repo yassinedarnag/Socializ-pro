@@ -30,4 +30,5 @@ SQL_DB_NAME=app_test npm run test:integration   # an extra, empty database with 
 - [What works and what does not](docs/FEATURE_STATUS.md)
 - [Go live, step by step](docs/GO_LIVE.md) and the [launch checklist](docs/LAUNCH_CHECKLIST.md)
 - [Architecture](docs/ARCHITECTURE_AND_SELF_HOSTING.md) and the [plan of the customer platform](docs/GROWTH_PLATFORM_PLAN.md)
+- [AI pictures and videos, and running on several servers](docs/SCALING.md)
 - [Facts for your lawyer](docs/LEGAL_FACTS.md)

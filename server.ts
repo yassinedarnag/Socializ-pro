@@ -110,7 +110,8 @@ import { isInvoiceOverdue } from './src/utils/bosMetrics.ts';
 import { WORKFLOW_TRIGGERS } from './src/utils/intelligenceEngine.ts';
 import { checkDatabaseHealth, classifyDbError, closeDatabasePool } from './src/db/helpers.ts';
 import { stopBackgroundJobScheduler } from './src/lib/agentPlatform.ts';
-import { broadcastWorkspaceEvent } from './src/lib/realtimeBus.ts';
+import { broadcastWorkspaceEvent, isSharingUpdates, startSharedUpdates, stopSharedUpdates } from './src/lib/realtimeBus.ts';
+import { createSharedRateStore } from './src/lib/sharedRateLimit.ts';
 import { logger } from './src/lib/logger.ts';
 import { closeAllSseClients } from './src/lib/realtimeBus.ts';
 import { globalErrorHandler } from './src/middleware/errorHandler.ts';
@@ -137,6 +138,8 @@ import { registerPublicReviewRoutes, registerReviewRoutes } from './src/routes/r
 import { registerLoyaltyRoutes, registerPublicLoyaltyRoutes } from './src/routes/loyaltyRoutes.ts';
 import { registerLeadAlertRoutes } from './src/routes/leadAlertRoutes.ts';
 import { registerEmailRoutes, registerPublicEmailRoutes } from './src/routes/emailRoutes.ts';
+import { startMediaWorker, stopMediaWorker } from './src/services/mediaJobService.ts';
+import { registerMediaJobRoutes } from './src/routes/mediaJobRoutes.ts';
 import { startEmailSender, stopEmailSender } from './src/services/emailService.ts';
 import { registerPublicPageRoutes, registerWebsiteRoutes } from './src/routes/websiteRoutes.ts';
 import { registerAccountRoutes } from './src/routes/accountRoutes.ts';
@@ -282,8 +285,8 @@ async function startServer() {
   // Iframe-safe HTTP security headers, request correlation ID, and server timing
   app.use(securityHeadersAndTiming());
 
-  // Bounded in-memory sliding-window rate limiter (per authenticated uid or client IP)
-  const rateLimiter = createRateLimiter({ windowMs: config.rateLimitWindowMs });
+  // Counts per signed-in person or address, for all servers together
+  const rateLimiter = createRateLimiter({ windowMs: config.rateLimitWindowMs, shared: createSharedRateStore() });
   const applyRateLimit = rateLimiter.middleware;
 
   // Public health check (no auth required, zero secrets exposed)
@@ -295,6 +298,7 @@ async function startServer() {
       database: dbHealth.ok ? 'reachable' : 'unreachable',
       pgVectorEnabled: dbHealth.pgVectorEnabled,
       dbLatencyMs: dbHealth.latencyMs,
+      liveUpdates: isSharingUpdates() ? 'all servers' : 'this server only',
       aiConfigured: config.capabilities.gemini || config.capabilities.ollama || config.capabilities.openai_compat,
       timestamp: new Date().toISOString(),
     });
@@ -3999,6 +4003,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerSeoRoutes(app, customerHelpers);
   registerCompetitorRoutes(app, customerHelpers);
   registerCreativeRoutes(app, customerHelpers);
+  registerMediaJobRoutes(app, customerHelpers);
   registerExperimentRoutes(app, customerHelpers);
   registerForecastRoutes(app);
   registerHomeRoutes(app);
@@ -4040,6 +4045,8 @@ Return ONLY raw JSON with no markdown fences.`,
   startCompetitorWatch();
   startExperimentWatch();
   startEmailSender();
+  startMediaWorker();
+  startSharedUpdates();
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     logger.info('MULTIVERSE ADVANCE BOS server started', { port: PORT, nodeEnv: config.nodeEnv });
@@ -4057,6 +4064,7 @@ Return ONLY raw JSON with no markdown fences.`,
     stopCompetitorWatch();
     stopExperimentWatch();
     stopEmailSender();
+    const handedOver = Promise.all([stopMediaWorker(), stopSharedUpdates()]);
     rateLimiter.stopCleanup();
     const closedSse = closeAllSseClients(signal);
     logger.info('Closed active SSE subscribers', { closedSse });
@@ -4069,6 +4077,7 @@ Return ONLY raw JSON with no markdown fences.`,
 
     httpServer.close(async () => {
       try {
+        await handedOver;
         await closeDatabasePool();
         logger.info('Database pool closed cleanly');
       } catch (err) {

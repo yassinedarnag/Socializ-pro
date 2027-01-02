@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Copy, Film, Image as ImageIcon, PencilRuler } from 'lucide-react';
+import { Copy, Film, Image as ImageIcon, PencilRuler, Sparkles } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { Section } from '../../utils/businessIntelligence.ts';
 import type { VideoStoryboardScene } from '../../utils/creativeStudioEngine.ts';
 import { FIRST_HEADLINE } from '../../utils/pictures.ts';
+import { AiMediaMaker } from './AiMediaMaker.tsx';
 import { GraphicMaker, type GraphicDraft } from './GraphicMaker.tsx';
 import { cardCls, inputCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 import { useLibrary, type ApiCall, type Picture } from './pictureFiles.ts';
@@ -25,6 +26,7 @@ interface CreativeStudioWorkspaceProps {
 
 const MODES = [
   { id: 'library', label: 'Pictures', icon: ImageIcon },
+  { id: 'ai', label: 'Make with AI', icon: Sparkles },
   { id: 'graphic', label: 'Make a graphic', icon: PencilRuler },
   { id: 'storyboard', label: 'Video script', icon: Film },
 ] as const;
@@ -43,6 +45,11 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
     if (!design) return;
     const { text, photoId, ...rest } = design;
     setDraft({ look: rest, slides: [{ text, photoId }] });
+    setMode('graphic');
+  };
+
+  const addTextTo = (photoId: string) => {
+    setDraft((d) => ({ ...d, slides: [{ text: { badge: '', headline: FIRST_HEADLINE, body: '', footer: brandName.slice(0, 40) }, photoId }] }));
     setMode('graphic');
   };
 
@@ -103,6 +110,7 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
           <SuggestionList workspaceId={workspaceId} suggestions={library.data?.suggestions ?? []} canDecide={roleCan(role, 'results')} apiCall={apiCall} notify={notify} onChanged={library.load} onOpenSection={onOpenSection} />
         </>
       )}
+      {mode === 'ai' && <AiMediaMaker workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} />}
       {mode === 'graphic' && <GraphicMaker workspaceId={workspaceId} brandName={brandName} logoId={look.logoId} draft={draft} setDraft={setDraft} apiCall={apiCall} notify={notify} onRefresh={library.load} />}
 
       {/* MODE 2: Reel / Short-Video Storyboard */}

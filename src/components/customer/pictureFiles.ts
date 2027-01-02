@@ -13,6 +13,8 @@ export interface Picture {
   height: number;
   bytes: number;
   design: PictureDesign | null;
+  /** Set when AI made it. */
+  aiModel: string | null;
   usedIn: string[];
 }
 export interface Library {

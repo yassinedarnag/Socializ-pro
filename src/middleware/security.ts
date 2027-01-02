@@ -72,10 +72,14 @@ export interface RateLimiterController {
   getTrackedBucketCount: () => number;
 }
 
+/** Counts for all servers together. Null: not available right now. */
+export type SharedRateStore = (key: string, max: number, windowMs: number) => Promise<{ allowed: boolean; remaining: number; retryAfterMs: number } | null>;
+
 /**
- * Creates a bounded in-memory sliding-window rate limiter keyed by authenticated UID or client IP.
+ * Sliding-window rate limiter keyed by authenticated UID or client IP. Each server counts in memory;
+ * with `shared`, the count of all servers together decides as well.
  */
-export function createRateLimiter(options: { windowMs?: number; maxKeys?: number } = {}): RateLimiterController {
+export function createRateLimiter(options: { windowMs?: number; maxKeys?: number; shared?: SharedRateStore } = {}): RateLimiterController {
   const windowMs = Math.max(1000, options.windowMs ?? 60_000);
   const maxKeys = Math.max(100, options.maxKeys ?? 10_000);
   const rateBuckets = new Map<string, number[]>();
@@ -101,16 +105,15 @@ export function createRateLimiter(options: { windowMs?: number; maxKeys?: number
       const hits = (rateBuckets.get(key) || []).filter((t) => t > windowStart);
       res.setHeader('RateLimit-Limit', String(maxPerWindow));
       res.setHeader('RateLimit-Remaining', String(Math.max(0, maxPerWindow - hits.length - 1)));
-      if (hits.length >= maxPerWindow) {
-        const retryAfterSec = Math.max(1, Math.ceil((hits[0] + windowMs - now) / 1000));
-        res.setHeader('Retry-After', String(retryAfterSec));
+      const refuse = (waitMs: number) => {
+        res.setHeader('Retry-After', String(Math.max(1, Math.ceil(waitMs / 1000))));
         res.status(429).json({
           error: 'Rate limit exceeded. Please wait briefly before retrying.',
           code: 'RATE_LIMITED',
           requestId: (req as RequestWithMeta).requestId,
         });
-        return;
-      }
+      };
+      if (hits.length >= maxPerWindow) return refuse(hits[0] + windowMs - now);
 
       if (!rateBuckets.has(key) && rateBuckets.size >= maxKeys) {
         const oldestKey = rateBuckets.keys().next().value;
@@ -119,7 +122,12 @@ export function createRateLimiter(options: { windowMs?: number; maxKeys?: number
 
       hits.push(now);
       rateBuckets.set(key, hits);
-      next();
+      if (!options.shared) return next();
+      options.shared(key, maxPerWindow, windowMs).then((answer) => {
+        if (answer) res.setHeader('RateLimit-Remaining', String(answer.remaining));
+        if (answer && !answer.allowed) refuse(answer.retryAfterMs);
+        else next();
+      }, next);
     };
   };
 

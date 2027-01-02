@@ -1763,6 +1763,7 @@ export const brandAssets = pgTable(
     smallType: text('small_type').notNull(),
     small: bytea('small'), // for lists
     design: jsonb('design').$type<PictureDesign>(), // set when made in the studio, to open it again
+    aiModel: text('ai_model'), // set when a picture model made it; empty text = the server did not say which
     deletedAt: timestamp('deleted_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
@@ -1856,4 +1857,51 @@ export const leadAlerts = pgTable(
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (t) => [primaryKey({ columns: [t.workspaceId, t.uid] }), uniqueIndex('lead_alerts_token').on(t.token)],
+);
+
+// 90. Pictures and videos that customers ask AI to make. Any server may do the next step of a job.
+export const mediaJobs = pgTable(
+  'media_jobs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .references(() => workspaces.id, { onDelete: 'cascade' })
+      .notNull(),
+    kind: text('kind').notNull(), // picture | video
+    prompt: text('prompt').notNull(), // as the customer wrote it
+    style: text('style').notNull(),
+    shape: text('shape').notNull(), // square | portrait | landscape
+    seconds: integer('seconds'), // videos only
+    startPictureId: text('start_picture_id'), // a video can start from a picture of the library
+    status: text('status').notNull().default('queued'), // queued | running | done | failed
+    credits: integer('credits').notNull(), // charged only when it is done
+    attempts: integer('attempts').notNull().default(0),
+    nextAt: timestamp('next_at', { withTimezone: true }).defaultNow().notNull(), // when a server may take the next step
+    remoteId: text('remote_id'), // the number of a video at the model server
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    resultId: text('result_id'), // brand_assets or media_assets
+    error: text('error'), // for the customer
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index('media_jobs_workspace').on(t.workspaceId, t.createdAt), index('media_jobs_next').on(t.status, t.nextAt)],
+);
+
+// 91. For several servers on one database: who is doing something that only one may do at a time.
+export const sharedLeases = pgTable('shared_leases', {
+  name: text('name').primaryKey(),
+  holder: text('holder').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
+
+// 92. Requests per minute, counted for all servers together. Keys are fingerprints, rows live for minutes.
+export const rateCounters = pgTable(
+  'rate_counters',
+  {
+    key: text('key').notNull(),
+    period: bigint('period', { mode: 'number' }).notNull(),
+    hits: integer('hits').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.period] }), index('rate_counters_expires').on(t.expiresAt)],
 );

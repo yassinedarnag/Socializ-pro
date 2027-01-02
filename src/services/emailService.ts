@@ -5,6 +5,7 @@ import { db } from '../db/index.ts';
 import { businessTransactions, clients, contactConsents, customerBrandKits, emailCampaigns, emailMessages, emailSettings, landingPages, saasPlans, webVisits, workspaces } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
+import { withLease } from '../lib/sharedLease.ts';
 import { HttpError } from '../middleware/security.ts';
 import { campaignKey } from '../utils/attribution.ts';
 import { plural } from '../utils/businessHealth.ts';
@@ -657,7 +658,7 @@ export function startEmailSender(): void {
     if (running) return;
     running = true;
     try {
-      await processEmailQueue();
+      await withLease('email_queue', 60, processEmailQueue); // one server at a time, so together they keep to EMAIL_PER_SECOND
     } catch (err) {
       console.error('Email queue tick failed', err);
     } finally {

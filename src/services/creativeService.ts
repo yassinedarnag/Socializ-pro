@@ -27,6 +27,7 @@ const listed = {
   height: brandAssets.height,
   bytes: brandAssets.bytes,
   design: brandAssets.design,
+  aiModel: brandAssets.aiModel,
   createdAt: brandAssets.createdAt,
 };
 
@@ -100,10 +101,11 @@ export async function getPictures(workspaceId: string) {
   };
 }
 
-export async function addPicture(workspaceId: string, input: { name: string; alt: string; data: Buffer; small: Buffer; design: PictureDesign | null }) {
+export async function addPicture(workspaceId: string, input: { name: string; alt: string; data: Buffer; small: Buffer; design: PictureDesign | null; aiModel?: string }) {
   const file = readPicture(input.data);
   const small = readPicture(input.small, MAX_SMALL_BYTES);
-  const data = Buffer.from(file.bytes);
+  // Our own file from the picture model stays as it is: it carries the mark "made with AI".
+  const data = input.aiModel === undefined ? Buffer.from(file.bytes) : input.data;
   const hash = crypto.createHash('sha256').update(data).digest('hex');
   return db.transaction(async (tx) => {
     await lock(tx, workspaceId);
@@ -128,9 +130,10 @@ export async function addPicture(workspaceId: string, input: { name: string; alt
         smallType: small.type,
         small: Buffer.from(small.bytes),
         design: input.design,
+        aiModel: input.aiModel,
       })
       .returning(listed);
-    await recordActivity(tx, { workspaceId, type: 'picture.added', entityType: 'picture', entityId: picture.id, properties: { made: input.design ? 'studio' : 'upload' } });
+    await recordActivity(tx, { workspaceId, type: 'picture.added', entityType: 'picture', entityId: picture.id, properties: { made: input.aiModel !== undefined ? 'ai' : input.design ? 'studio' : 'upload' } });
     return { picture, isNew: true };
   });
 }

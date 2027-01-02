@@ -144,7 +144,13 @@ Stripe's test card `4242 4242 4242 4242`. The plan changes within a few seconds.
 **Check:** sign out, use "Forgot password?" with your own account and choose a new password. Then turn on new-lead emails in Leads Inbox, confirm, and send your own form from a phone. The email arrives, and
 not in spam.
 
-## 9. Before you let customers in
+## 9. AI pictures and videos (not required)
+
+Needs a machine with a graphics card. [SCALING.md](SCALING.md) has the steps. It also explains running several copies of the app.
+
+**Check:** press **Test AI and payments now** in the list: both servers name their model. Make one picture as a customer.
+
+## 10. Before you let customers in
 
 - [ ] Go through section 5 and 6 of [LAUNCH_CHECKLIST.md](LAUNCH_CHECKLIST.md).
 - [ ] Give [LEGAL_FACTS.md](LEGAL_FACTS.md) to your lawyer. Publish the terms and privacy policy in your dashboard under

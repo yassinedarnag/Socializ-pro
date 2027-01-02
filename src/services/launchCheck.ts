@@ -1,3 +1,5 @@
+import { askModel, isMediaReady } from '../lib/mediaServer.ts';
+import { MEDIA_KINDS } from '../utils/mediaPrompts.ts';
 import { getPublicAppUrl } from '../config/env.ts';
 import { isPrivateOrUnsafeHost } from '../utils/ragEngine.ts';
 import { getSharedGeminiClient } from '../lib/agentPlatform.ts';
@@ -36,6 +38,9 @@ export function launchItems(env: NodeJS.ProcessEnv, visitor: { ip: string; forwa
 
   add('ai', 'AI writing', has('GEMINI_API_KEY') ? 'ready' : 'missing', has('GEMINI_API_KEY') ? 'A Gemini key is set.' : 'Set GEMINI_API_KEY. Until then customers get simple templates.');
 
+  const media = [isMediaReady('picture', env) && 'pictures', isMediaReady('video', env) && 'videos'].filter(Boolean);
+  add('media', 'AI pictures and videos', media.length === 2 ? 'ready' : 'look', media.length === 2 ? 'Both servers are set.' : `${media.length ? `Only ${media[0]} are set up.` : 'Not set up.'} This is optional: set IMAGE_GEN_BASE_URL and VIDEO_GEN_BASE_URL. Customers see "not available yet" until then.`);
+
   const stripeKey = env.STRIPE_SECRET_KEY?.trim() ?? '';
   if (!isStripeConfigured(env)) add('payments', 'Card payments', 'missing', 'Set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and APP_URL.');
   else if (/^(sk|rk)_live_/.test(stripeKey)) add('payments', 'Card payments', 'ready', 'Live mode: real cards are charged.');
@@ -73,8 +78,23 @@ async function checkAi(): Promise<LiveResult> {
   return { ...result, ok: true, note: `${models.join(' and ')} answered.` };
 }
 
+async function checkMedia(): Promise<LiveResult[]> {
+  return Promise.all(
+    MEDIA_KINDS.filter((kind) => isMediaReady(kind)).map(async (kind) => {
+      const result = { key: `media_${kind}`, label: `AI ${kind}s` };
+      try {
+        const model = await askModel(kind);
+        return { ...result, ok: true, note: model ? `The server answered. It runs ${model}.` : 'The server answered.' };
+      } catch (err) {
+        return { ...result, ok: false, note: `The server did not answer as expected. ${err instanceof Error ? err.message.slice(0, 120) : ''}` };
+      }
+    }),
+  );
+}
+
 /** Asks the outside services. Reads only, apart from two one-word AI requests. */
 export async function runLiveChecks(): Promise<LiveResult[]> {
   const stripe = checkStripeSetup().then((r) => ({ key: 'payments', label: 'Card payments', ...r }));
-  return Promise.all([checkAi(), stripe]);
+  const [ai, payments, media] = await Promise.all([checkAi(), stripe, checkMedia()]);
+  return [ai, payments, ...media];
 }

@@ -105,7 +105,8 @@ publish again in week 2 without a reminder.
 
 ## Known limits
 
-- One server process: rate limits and live updates are kept in memory.
+- Several servers work on one database, tested with two. See [SCALING.md](SCALING.md).
+- AI pictures and videos need your own model server. Until then customers read "not available yet".
 - Team invitations are links the customer sends. The app sends marketing emails only.
 - The password reset email needs Resend.
 - Posts publish at 09:00 UTC on their date.

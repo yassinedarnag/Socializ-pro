@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Response } from 'express';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../config/customerRoles.ts';
 import { isPlatformStaffRole } from '../config/features.ts';
@@ -28,7 +28,9 @@ async function supportRole(req: AuthRequest, workspaceId: string): Promise<Custo
   if (Date.now() - (lastNoted.get(key) ?? 0) > 3_600_000) {
     lastNoted.set(key, Date.now()); // before the write: one page sends many requests at once
     try {
-      await db.insert(auditLogs).values({ id: `aud-${crypto.randomUUID().slice(0, 18)}`, workspaceId, actorUid: req.user!.uid, actorName: 'Platform support', action: 'customer.support_viewed', entityType: 'workspace', entityId: workspaceId, details: 'Looked at this business to help. Nothing can be changed this way.' });
+      // Another server may have written it already.
+      const [noted] = await db.select({ id: auditLogs.id }).from(auditLogs).where(and(eq(auditLogs.workspaceId, workspaceId), eq(auditLogs.action, 'customer.support_viewed'), eq(auditLogs.actorUid, req.user!.uid), sql`${auditLogs.createdAt} > now()::timestamp - interval '1 hour'`)).limit(1);
+      if (!noted) await db.insert(auditLogs).values({ id: `aud-${crypto.randomUUID().slice(0, 18)}`, workspaceId, actorUid: req.user!.uid, actorName: 'Platform support', action: 'customer.support_viewed', entityType: 'workspace', entityId: workspaceId, details: 'Looked at this business to help. Nothing can be changed this way.' });
     } catch (err) {
       lastNoted.delete(key);
       throw err;

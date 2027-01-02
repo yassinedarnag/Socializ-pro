@@ -15,12 +15,15 @@ type NewAsset = Omit<typeof mediaAssets.$inferInsert, 'id' | 'fileBytes' | 'cont
  * service, or the plain base64 text. Links of AI services stop working after some time, so the file is
  * copied here; if that fails, the link itself is kept and `fileBytes` stays empty.
  */
-export async function saveMedia(asset: NewAsset, source: string) {
+export async function saveMedia(asset: NewAsset, source: string | Buffer) {
   const id = `med-${crypto.randomBytes(6).toString('hex')}`;
   let data: Buffer | null = null;
   let mimeType = asset.mimeType || '';
   let contentUrl = '';
-  if (/^https?:/i.test(source)) {
+  if (typeof source !== 'string') {
+    if (source.length === 0 || source.length > MAX_BYTES) throw new Error('The file is empty or too large.');
+    data = source;
+  } else if (/^https?:/i.test(source)) {
     contentUrl = source;
     try {
       const res = await fetchPublic(source, { timeoutMs: 30_000, maxBytes: MAX_BYTES });

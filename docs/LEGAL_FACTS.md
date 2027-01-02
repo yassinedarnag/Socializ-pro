@@ -16,8 +16,10 @@ can write the terms and the privacy policy. Publish the result in your dashboard
 | Visits to customers' landing pages | Time, page and source. No IP address, cookie or device id. Linked to a person only when they send the form |
 | Messages to you | What customers write under "Help & contact", and your answers. Only you and that person see them. Deleted with their account |
 | Plan and payment | Plan, status and Stripe's customer number. Card details stay at Stripe |
+| AI pictures and videos | What the customer typed, and the result. Each request is also in the history of the business |
 
-IP addresses are used in memory to stop abuse and to choose a version during a page test. Your host may write its own logs.
+IP addresses are used in memory to stop abuse and to choose a version during a page test. To count requests, a fingerprint of the
+address is in the database for a few minutes. Your host may write its own logs.
 
 **Who can look at it:** the customer and their team. You, as owner of the platform, can open a customer's business to help.
 You can look, not change, and the visit is written into the history of that business ("Platform support", at most once an hour).
@@ -31,6 +33,7 @@ You can also write private notes about a customer. The customer does not see the
 | --- | --- | --- |
 | Your host and database provider | Always | Everything above |
 | Google Gemini | When a customer uses AI | Brand details and texts. For a follow-up draft also the **lead's name, source, stage and notes**; for an answer to a review, the **review**. Requests ask Google not to store them (`store: false`). Check Google's own terms |
+| Your picture and video server | When a customer makes an AI picture or video | The text they typed, and the picture a video starts from. If you rent this service, name the company |
 | Google sign-in (Firebase) | "Continue with Google" | The Google account |
 | Google Fonts | Every visit to the app | The visitor's IP address, because the letters are loaded from Google |
 | Stripe | Paying | Email, plan, workspace number. Card details are typed at Stripe |
@@ -54,7 +57,8 @@ You can also write private notes about a customer. The customer does not see the
    invoices at Stripe, emails in Resend's log, and, in other people's businesses, comments and the history with their name.
    Single people on a customer's list (leads) are deleted by that customer.
 4. Refunds, cancelling, free trial, price changes, and who may sign up.
-5. AI texts can be wrong. Who checks them before they are published?
+5. AI texts can be wrong. Who checks them before they are published? For AI pictures and videos: what customers may not make, who
+   owns the results, and whether viewers must be told that AI made them. Pictures carry a mark in the file, videos do not.
 6. In which countries your host and the companies above keep data.
 7. If Google Fonts may be loaded from Google in your countries, or should come from your own server.
 8. How to tell customers when the text changes. The app keeps every version with its date, but does not tell customers, and

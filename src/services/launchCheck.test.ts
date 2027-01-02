@@ -13,8 +13,8 @@ const live = {
 };
 
 test('launch check: an empty server and a finished one', () => {
-  assert.deepEqual(states({}), { mode: 'missing', address: 'missing', visitors: 'missing', ai: 'missing', payments: 'missing', linkedin: 'missing', email: 'missing' });
-  assert.deepEqual(states(live), { mode: 'ready', address: 'ready', visitors: 'look', ai: 'ready', payments: 'ready', linkedin: 'ready', email: 'ready' });
+  assert.deepEqual(states({}), { mode: 'missing', address: 'missing', visitors: 'missing', ai: 'missing', media: 'look', payments: 'missing', linkedin: 'missing', email: 'missing' });
+  assert.deepEqual(states(live), { mode: 'ready', address: 'ready', visitors: 'look', ai: 'ready', media: 'look', payments: 'ready', linkedin: 'ready', email: 'ready' });
 });
 
 test('launch check: test modes and leftovers are pointed out', () => {

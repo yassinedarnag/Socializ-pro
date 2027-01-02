@@ -1,0 +1,30 @@
+# Open-source picture and video models, for a machine with NVIDIA graphics cards (one card per service).
+# Runs vLLM-Omni (Apache-2.0). Both models are Apache-2.0 too, so customers may use the results commercially.
+#   MEDIA_KEY=<a long random text> docker compose -f deploy/media-server.yml up -d
+# The first start downloads the models (many GB). See docs/SCALING.md.
+name: multiverse-media
+
+x-omni: &omni
+  image: vllm/vllm-omni:v0.36.0
+  restart: unless-stopped
+  ipc: host
+  environment:
+    VLLM_API_KEY: ${MEDIA_KEY:?Set MEDIA_KEY}
+    HF_TOKEN: ${HF_TOKEN:-}
+  volumes: [models:/root/.cache/huggingface]
+
+services:
+  pictures: # about 16 GB of graphics memory
+    <<: *omni
+    command: vllm serve ${IMAGE_MODEL:-Tongyi-MAI/Z-Image-Turbo} --omni --host 0.0.0.0 --port 8000
+    ports: ["${MEDIA_BIND:-127.0.0.1}:8091:8000"]
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, device_ids: ["${PICTURE_GPU:-0}"], capabilities: [gpu] }] } } }
+
+  videos: # about 24 GB of graphics memory
+    <<: *omni
+    command: vllm serve ${VIDEO_MODEL:-Wan-AI/Wan2.2-TI2V-5B-Diffusers} --omni --host 0.0.0.0 --port 8000
+    ports: ["${MEDIA_BIND:-127.0.0.1}:8092:8000"]
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, device_ids: ["${VIDEO_GPU:-1}"], capabilities: [gpu] }] } } }
+
+volumes:
+  models:

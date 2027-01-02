@@ -4,6 +4,7 @@ import { db } from '../db/index.ts';
 import { customerBrandKits, landingPages, siteChecks, webVisits, workspaces, workspaceSubscriptions } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { fetchPublic, type PublicResponse } from '../lib/publicFetch.ts';
+import { withLease } from '../lib/sharedLease.ts';
 import { HttpError } from '../middleware/security.ts';
 import { shiftPeriod, usesOnlyKnownNumbers, type Finding } from '../utils/businessIntelligence.ts';
 import { plural } from '../utils/businessHealth.ts';
@@ -128,15 +129,11 @@ export const getSeoFindings = async (workspaceId: string): Promise<Finding[]> =>
 
 // ---- the customer's own website ----
 
-const running = new Set<string>();
-
 /** Opens the home page and up to 9 pages it links to, and stores what was found. */
 export async function checkWebsite(workspaceId: string, address: string) {
   const valid = validatePublicWebsiteUrl(address);
   if (valid.ok === false) throw new HttpError(400, valid.error);
-  if (running.has(workspaceId)) throw new HttpError(409, 'A check is already running.');
-  running.add(workspaceId);
-  try {
+  const turn = await withLease(`site_check:${workspaceId}`, 60, async () => {
     const [last] = await db
       .select({ age: sql<number>`extract(epoch from now()::timestamp - ${siteChecks.createdAt})::float` })
       .from(siteChecks)
@@ -152,9 +149,9 @@ export async function checkWebsite(workspaceId: string, address: string) {
       await tx.delete(siteChecks).where(and(eq(siteChecks.workspaceId, workspaceId), notInArray(siteChecks.id, keep)));
     });
     return { id, result };
-  } finally {
-    running.delete(workspaceId);
-  }
+  });
+  if (!turn.ran) throw new HttpError(409, 'A check is already running.');
+  return turn.result;
 }
 
 const listSlugs = async (workspaceId: string) =>

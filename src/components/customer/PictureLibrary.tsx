@@ -56,7 +56,7 @@ function Details({ picture, workspaceId, mayWork, apiCall, notify, reload, onOpe
           <label className={`block ${mutedCls}`}>Name<input required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className={`${inputCls} mt-1`} /></label>
           <label className={`block ${mutedCls}`}>What does it show?<textarea rows={2} maxLength={200} value={alt} placeholder="Read aloud to people who cannot see it" onChange={(e) => setAlt(e.target.value)} className={`${inputCls} mt-1`} /></label>
         </fieldset>
-        <p className={mutedCls}>{picture.width} × {picture.height} pixels, {mb(picture.bytes)}</p>
+        <p className={mutedCls}>{picture.width} × {picture.height} pixels, {mb(picture.bytes)}{picture.aiModel !== null && ' · made with AI'}</p>
         <p className="text-sm">{picture.usedIn.length > 0 ? `Used in: ${picture.usedIn.join(', ')}` : 'Not used right now.'}</p>
         <div className="flex flex-wrap gap-2">
           {mayWork && <button type="submit" disabled={busy || (name === picture.name && alt === picture.alt)} className={primaryBtnCls}>Save</button>}
@@ -138,7 +138,7 @@ export function PictureLibrary(props: PictureLibraryProps) {
                 <span className={`block aspect-square overflow-hidden rounded-lg border bg-slate-300 group-hover:border-orange-500 ${p.id === openId ? 'border-orange-500' : 'border-slate-200 dark:border-slate-700'}`}>
                   <img src={pictureUrl(p.id, true)} alt={p.alt} loading="lazy" className="h-full w-full object-contain" />
                 </span>
-                <span className="block truncate text-xs">{p.name}</span>
+                <span className="block truncate text-xs">{p.aiModel !== null && <span className="mr-1 rounded bg-orange-500/15 px-1 font-semibold text-orange-700 dark:text-orange-300">AI</span>}{p.name}</span>
               </button>
             ))}
           </div>

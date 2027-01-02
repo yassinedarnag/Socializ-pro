@@ -17,7 +17,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function validateOperatorUrl(rawUrl: string): { ok: true; normalizedUrl: string } | { ok: false; error: string } {
+export function validateOperatorUrl(rawUrl: string): { ok: true; normalizedUrl: string } | { ok: false; error: string } {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());

@@ -1,4 +1,4 @@
-import { getBoundSecret, getWebhookSigningSecret } from '../config/env.ts';
+import { getBoundSecret, getWebhookSigningSecret, parsePositiveInt } from '../config/env.ts';
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { and, desc, eq, gte, lte, ne, or, sql } from 'drizzle-orm';
@@ -86,6 +86,8 @@ import {
   runHybridRagSearch,
   type ProviderConfig,
 } from './aiRouter.ts';
+import { VIDEO_SIZES } from '../utils/mediaPrompts.ts';
+import { checkVideo, downloadVideo, dropVideo, makePicture, startVideo } from './mediaServer.ts';
 import { broadcastWorkspaceEvent } from './realtimeBus.ts';
 import { sharedAiModelManager } from '../services/aiModelManager.ts';
 import { signWebhookPayload } from '../services/integrationClients.ts';
@@ -1349,36 +1351,10 @@ export async function synthesizeBriefingSpeech(params: {
   throw new Error('Configure GEMINI_API_KEY or TTS_BASE_URL on the server environment for voice synthesis.');
 }
 
-// 12. Open-Source Image Generation (OpenAI-compatible /images/generations via IMAGE_GEN_BASE_URL)
-export async function generateOpenSourceImageAsset(params: {
-  prompt: string;
-  size?: string;
-}): Promise<{ contentUrl: string; mimeType: string; model: string; provider: string }> {
-  const baseUrl = process.env.IMAGE_GEN_BASE_URL?.trim();
-  if (!baseUrl) {
-    throw new Error('Open-source image generation requires IMAGE_GEN_BASE_URL on the server environment (e.g. Together/Flux/SDXL/LocalAI /v1 endpoint).');
-  }
-  const check = validateExternalAiEndpoint(baseUrl);
-  if (!check.ok) throw new Error(check.error);
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (process.env.IMAGE_GEN_API_KEY) headers.Authorization = `Bearer ${process.env.IMAGE_GEN_API_KEY}`;
-  const model = process.env.IMAGE_GEN_MODEL || 'black-forest-labs/FLUX.1-schnell-Free';
-  const r = await fetch(`${check.normalizedUrl.replace(/\/+$/, '')}/images/generations`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ model, prompt: params.prompt, n: 1, size: params.size || '1024x1024' }),
-    signal: AbortSignal.timeout(60000),
-  });
-  if (!r.ok) throw new Error(`Image endpoint returned HTTP ${r.status}.`);
-  const data = (await r.json()) as { data?: Array<{ url?: string; b64_json?: string }> };
-  const first = data.data?.[0];
-  if (first?.b64_json) {
-    return { contentUrl: `data:image/png;base64,${first.b64_json}`, mimeType: 'image/png', model, provider: 'Open-Source Image API' };
-  }
-  if (first?.url) {
-    return { contentUrl: first.url, mimeType: 'image/png', model, provider: 'Open-Source Image API' };
-  }
-  throw new Error('Image endpoint returned no asset URL or base64 data.');
+// 12. Open-source pictures, through the same client as the customers' studio
+export async function generateOpenSourceImageAsset(params: { prompt: string; size?: string }) {
+  const { data, type, model } = await makePicture({ prompt: params.prompt, size: params.size || '1024x1024' });
+  return { contentUrl: `data:${type};base64,${data.toString('base64')}`, mimeType: type, model, provider: 'Open-source picture server' };
 }
 
 // 13. HMAC-Signed Outbound Webhook Dispatcher
@@ -1450,7 +1426,8 @@ export async function dispatchWorkspaceWebhook(workspaceId: string, eventType: s
 // 14. Durable Background Job Executor (with retries & dead-letter status)
 const JOB_TURN_MS = 15 * 60_000;
 
-export async function executeScheduledJobById(workspaceId: string, jobId: string) {
+/** `onlyIfDue`: for the scheduler. Another server may have finished the job since the list was read. */
+export async function executeScheduledJobById(workspaceId: string, jobId: string, onlyIfDue = false) {
   const [job] = await db
     .select()
     .from(scheduledJobs)
@@ -1464,9 +1441,9 @@ export async function executeScheduledJobById(workspaceId: string, jobId: string
   const claimed = await db
     .update(scheduledJobs)
     .set({ status: 'running', nextRunAt: new Date(Date.now() + JOB_TURN_MS) })
-    .where(and(eq(scheduledJobs.id, job.id), or(ne(scheduledJobs.status, 'running'), lte(scheduledJobs.nextRunAt, new Date()))))
+    .where(and(eq(scheduledJobs.id, job.id), onlyIfDue ? lte(scheduledJobs.nextRunAt, new Date()) : or(ne(scheduledJobs.status, 'running'), lte(scheduledJobs.nextRunAt, new Date()))))
     .returning({ id: scheduledJobs.id });
-  if (claimed.length === 0) throw new Error('This job is already running.');
+  if (claimed.length === 0) throw new Error(onlyIfDue ? 'Another server has taken this job.' : 'This job is already running.');
 
   let summary = '';
   let status: 'succeeded' | 'failed' = 'succeeded';
@@ -1600,12 +1577,12 @@ export function startBackgroundJobScheduler() {
         .from(scheduledJobs)
         .where(and(eq(scheduledJobs.enabled, true), lte(scheduledJobs.nextRunAt, new Date())));
       for (const job of due.filter((j) => j.status !== 'dead_letter').slice(0, 5)) {
-        await executeScheduledJobById(job.workspaceId, job.id).catch((err) => console.error('Scheduled job failed', { jobId: job.id, err }));
+        await executeScheduledJobById(job.workspaceId, job.id, true).catch((err) => console.error('Scheduled job failed', { jobId: job.id, err }));
       }
     } catch (err) {
       console.error('Scheduler could not read the due jobs; it tries again in a minute', err);
     }
-  }, 60_000);
+  }, parsePositiveInt(process.env.JOB_INTERVAL_SECONDS, 60, 1, 3600) * 1000);
   schedulerTimer.unref?.();
 }
 
@@ -1700,34 +1677,21 @@ export async function translateAndSpeak(params: {
   };
 }
 
-// 17. Open-Source Video Generation (Wan 2.1 / LTX-Video / ComfyUI / LocalAI) + Storyboard Builder
-export async function generateOpenSourceVideoAsset(params: {
-  prompt: string;
-  durationSec?: number;
-}): Promise<{ contentUrl: string; mimeType: string; model: string; provider: string }> {
-  const baseUrl = process.env.VIDEO_GEN_BASE_URL?.trim();
-  if (!baseUrl) {
-    throw new Error(
-      'Open-source video generation requires VIDEO_GEN_BASE_URL on the server environment (e.g. Wan 2.1 / LTX-Video / ComfyUI / vLLM-Omni endpoint). Use Storyboard Builder below for free instant production shots.',
-    );
+// 17. Open-source video, through the same client as the customers' studio, and the storyboard builder
+export async function generateOpenSourceVideoAsset(params: { prompt: string; durationSec?: number }) {
+  const { id, model } = await startVideo({ prompt: params.prompt, size: VIDEO_SIZES.landscape, seconds: Math.max(2, Math.min(10, Math.round(Number(params.durationSec) || 5))) });
+  const until = Date.now() + 4 * 60_000;
+  while (Date.now() < until) {
+    const state = await checkVideo(id);
+    if (state.status === 'failed') throw new Error(`The video server could not make this video: ${state.reason}`);
+    if (state.status === 'done') {
+      const { data, type } = await downloadVideo(id);
+      return { contentUrl: `data:${type};base64,${data.toString('base64')}`, mimeType: type, model, provider: 'Open-source video server' };
+    }
+    await new Promise((r) => setTimeout(r, 2000));
   }
-  const check = validateExternalAiEndpoint(baseUrl);
-  if (!check.ok) throw new Error(check.error);
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (process.env.VIDEO_GEN_API_KEY) headers.Authorization = `Bearer ${process.env.VIDEO_GEN_API_KEY}`;
-  const model = process.env.VIDEO_GEN_MODEL || 'Wan-AI/Wan2.1-T2V-14B';
-  const r = await fetch(`${check.normalizedUrl.replace(/\/+$/, '')}/videos/generations`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ model, prompt: params.prompt, duration: Math.max(2, Math.min(12, Number(params.durationSec || 5))) }),
-    signal: AbortSignal.timeout(120000),
-  });
-  if (!r.ok) throw new Error(`Video endpoint returned HTTP ${r.status}.`);
-  const data = (await r.json()) as { data?: Array<{ url?: string; b64_json?: string }>; url?: string };
-  const first = data.data?.[0];
-  if (first?.b64_json) return { contentUrl: `data:video/mp4;base64,${first.b64_json}`, mimeType: 'video/mp4', model, provider: 'Open-Source Video API' };
-  if (first?.url || data.url) return { contentUrl: String(first?.url || data.url), mimeType: 'video/mp4', model, provider: 'Open-Source Video API' };
-  throw new Error('Video endpoint returned no MP4 URL or base64 data.');
+  await dropVideo(id);
+  throw new Error('The video was not ready after 4 minutes. Use a faster model or a stronger graphics card.');
 }
 
 export async function generateVideoStoryboard(params: {

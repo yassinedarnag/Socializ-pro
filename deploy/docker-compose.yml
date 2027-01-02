@@ -1,0 +1,62 @@
+# The whole app on one machine: database, two copies of the app, and a web server in front.
+# Settings are read from ../.env. Start:  docker compose -f deploy/docker-compose.yml up -d --build
+# More copies:                            APP_COPIES=4 docker compose -f deploy/docker-compose.yml up -d
+# See docs/SCALING.md.
+name: multiverse
+
+x-app: &app
+  build: ..
+  image: multiverse-app
+  env_file: ../.env
+  environment: &app-env
+    NODE_ENV: production
+    PORT: "3000"
+    TRUST_PROXY_HOPS: "1" # the web server below
+    SQL_HOST: database
+    SQL_USER: ${SQL_USER:-multiverse}
+    SQL_PASSWORD: ${SQL_PASSWORD:?Set SQL_PASSWORD}
+    SQL_DB_NAME: ${SQL_DB_NAME:-multiverse}
+
+services:
+  database:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${SQL_USER:-multiverse}
+      POSTGRES_PASSWORD: ${SQL_PASSWORD:?Set SQL_PASSWORD}
+      POSTGRES_DB: ${SQL_DB_NAME:-multiverse}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      retries: 20
+
+  prepare: # brings the database up to date, once, before the app starts
+    <<: *app
+    command: ["node", "--import", "tsx", "scripts/setup.ts"]
+    depends_on:
+      database: { condition: service_healthy }
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    stop_grace_period: 30s
+    deploy:
+      replicas: ${APP_COPIES:-2}
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80} # your domain, for example app.example.com: Caddy then gets the certificate itself
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [app]
+
+volumes:
+  database:
+  caddy:

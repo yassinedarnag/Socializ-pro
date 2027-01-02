@@ -32,7 +32,9 @@ Estimates and projections are called estimates.
 | Competitors: public web pages, read weekly | Works | No social networks, ads or traffic of others |
 | Campaigns and ROI | Works with numbers typed in | No connection to Meta, Google or TikTok Ads |
 | Forecast and What If | Works | Simple statistics from own records, shown as a range. Needs 6 full months |
-| Pictures, graphics, video scripts | Works | No AI pictures and no video files for customers |
+| Picture library, graphics, video scripts | Works | |
+| AI pictures | Needs a server of yours | Tested with a real open model (Stable Diffusion XL). See [SCALING.md](SCALING.md) |
+| AI videos, 3 or 5 seconds | Needs a server of yours | Only tested with a stand-in, because real models need a graphics card. Customers download them; publishing videos is not built |
 | Team, roles, invitation links | Works | The customer sends the link; the app does not email it |
 | Plans, limits, card payments | Works, outside service not tested | Needs Stripe. Until then the plan buttons are off and say why |
 
@@ -44,14 +46,15 @@ Estimates and projections are called estimates.
 | Clients, sales, tasks, finance, operations, content, support | Works | The ledger is for overview, not for tax filing |
 | Approvals | Works | Budgets from $1,000, contracts and publishing wait for a person |
 | AI employees run a task | Works, outside service not tested | They write results. They do not act in other programs, except through tools you connect |
-| Automation rules and background jobs | Works | Checked every minute by one server |
+| Automation rules and background jobs | Works | Checked every minute. With several servers, each job runs once |
 | Webhooks in and out, MCP tools | Works, outside service not tested | |
 | Documents and questions about them | Works | Search by words without an AI; search by meaning needs an AI that makes embeddings |
 | Questions about data (SQL analyst) | Works, outside service not tested | Reads only. Without AI it says so; it never shows a made-up query |
 | List of AI models | Works | "Ready" only when a server you connected offers that exact model |
 | Speech, writing down speech | Needs a server of yours | Gemini, Whisper or a TTS server |
-| Pictures, picture editing, video, music | Needs a server of yours | `IMAGE_GEN_…`, `IMAGE_EDIT_…`, `VIDEO_GEN_…`, `MUSIC_GEN_…`. Results are stored |
-| Live updates | Works | Several server processes need a shared message service such as Redis: not built |
+| Pictures, picture editing, video, music | Needs a server of yours | `IMAGE_GEN_…`, `IMAGE_EDIT_…`, `VIDEO_GEN_…`, `MUSIC_GEN_…`. Results are stored. A video of the owner side must be ready within 4 minutes |
+| Live updates | Works | Also across several servers |
+| Several servers on one database | Works | Tested with two. Needs a direct database connection, see [SCALING.md](SCALING.md) |
 | HR, podcasts, 3D models, council debate, model training | Switched off | `LABS_ENABLED` in `src/config/features.ts`. Not part of this audit |
 
 ## Estimates, and where they come from
@@ -74,5 +77,7 @@ screens then say so and offer a button that removes them. Accounts made before J
   out buttons that delete, download or sign out; those have their own tests only in part.
 - Known security warnings in packages: one, moderate, in `esbuild`. It concerns only its development server, which this
   app does not run.
+
+- Two real server processes on one database, one of them stopped in the middle of work.
 
 Not tested: many users at once, other browsers than Chromium, screen readers.

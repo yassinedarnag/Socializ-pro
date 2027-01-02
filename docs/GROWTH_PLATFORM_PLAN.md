@@ -60,7 +60,7 @@ signed webhooks.
 - "Campaigns & ROI" still shows campaign revenue typed in by the customer. It is separate from the
   recorded sales in Business Review, and the two can differ.
 - Reports use UTC months and US dollars only.
-- One server process, with scheduling and limits in memory. Sending messages at volume needs a real job queue first.
+- Emails go out from one server at a time, so EMAIL_PER_SECOND holds for all servers together.
 - The interface is one 1.2 MB file. Load modules on demand before adding many more.
 
 **Rules for every module**

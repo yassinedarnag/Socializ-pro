@@ -11,6 +11,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
+import sharp from 'sharp';
 
 const skip = (process.env.SQL_DB_NAME || '').includes('test') ? false : 'set SQL_* with a SQL_DB_NAME containing "test" to run';
 const PORT = 3987;
@@ -81,13 +82,28 @@ const fake = http.createServer((req, res) => {
       return send(200, { id: known.id });
     }
     if (path.startsWith('/identitytoolkit.googleapis.com/')) return send(200, { users: [{ localId: JSON.parse(body).localId[0] }] });
-    if (path === '/ai.example.com/v1/images/generations' || path === '/ai.example.com/v1/videos/generations') {
-      const file = path.includes('/images/') ? { b64_json: ONE_PIXEL } : { url: 'https://files.site.test/clip.mp4' };
-      return send(200, { data: [file] });
+    // A model server in the format of vLLM-Omni.
+    if (path === '/ai.example.com/v1/models') return send(200, { data: [{ id: 'open/test-model' }] });
+    if (path === '/ai.example.com/v1/images/generations') {
+      if (media.status !== 200) return send(media.status, { error: 'secret detail of the server' });
+      media.made += 1;
+      const width = 64 + media.made; // every picture is a different one
+      return void setTimeout(async () => send(200, { data: [{ b64_json: (await sharp({ create: { width, height: 64, channels: 3, background: '#c06020' } }).png().toBuffer()).toString('base64') }] }), media.delayMs);
     }
-    if (path === '/files.site.test/clip.mp4') {
-      res.setHeader('Content-Type', 'video/mp4');
-      return void res.end(Buffer.from([0, 255, 128, 7]));
+    if (path === '/ai.example.com/v1/videos' && req.method === 'POST') {
+      const id = `video-${media.videos.size + 1}`;
+      media.videos.set(id, { form: body, asked: 0, state: 'queued' });
+      return send(200, { id, status: 'queued', model: 'open/test-model' });
+    }
+    if (path.startsWith('/ai.example.com/v1/videos/')) {
+      const [, id, content] = /videos\/([\w-]+)(\/content)?$/.exec(path)!;
+      const video = media.videos.get(id);
+      if (!video || video.state === 'forgotten') return send(404, { error: 'unknown' });
+      if (req.method === 'DELETE') return send(200, { deleted: media.dropped.push(id) });
+      if (content) return void res.writeHead(200, { 'Content-Type': 'video/mp4' }).end(CLIP);
+      video.asked += 1;
+      if (video.state === 'queued' && video.asked > 1) video.state = media.videoEnd;
+      return send(200, { id, status: video.state, error: video.state === 'failed' ? { code: 1, message: 'out of memory' } : null });
     }
     if (path === '/ai.example.com/v1/chat/completions') {
       const asked = JSON.parse(body);
@@ -105,6 +121,9 @@ const fake = http.createServer((req, res) => {
 const mailsTo = (address: string) => [...mailbox.values()].filter((m) => m.mail.to[0] === address);
 /** What the stand-in AI answers, from the instructions and the question. Null: it is down. */
 const ONE_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const CLIP = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), crypto.randomBytes(5000)]);
+const media = { status: 200, delayMs: 0, made: 0, videoEnd: 'completed', videos: new Map<string, { form: string; asked: number; state: string }>(), dropped: [] as string[] };
+const SOCIAL_TOKEN_KEY = crypto.randomBytes(32).toString('base64');
 let aiAnswer: (system: string, user: string) => string | null = () => null;
 let mediaStatus = 201;
 let uploadUrlFromLinkedIn = 'https://api.linkedin.com/mediaUpload/pic1/0?ca=x';
@@ -164,12 +183,16 @@ async function createPost(u: { token: string; ws: string }, platform = 'LinkedIn
 }
 
 async function startServer(extra: Record<string, string> = {}) {
-  server = spawn(process.execPath, ['--import', 'tsx', '--import', './test/fake-providers.mjs', 'server.ts'], {
+  server = await spawnServer(PORT, extra);
+}
+
+async function spawnServer(port: number, extra: Record<string, string> = {}): Promise<ChildProcess> {
+  const child = spawn(process.execPath, ['--import', 'tsx', '--import', './test/fake-providers.mjs', 'server.ts'], {
     env: {
       ...process.env,
       NODE_ENV: 'production',
       SEED_EXAMPLE_DATA: 'true', // the test for removing the examples needs them
-      PORT: String(PORT),
+      PORT: String(port),
       IMAGE_GEN_BASE_URL: 'https://ai.example.com/v1',
       VIDEO_GEN_BASE_URL: 'https://ai.example.com/v1',
       FAKE_PROVIDER_URL: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`,
@@ -179,7 +202,7 @@ async function startServer(extra: Record<string, string> = {}) {
       STRIPE_WEBHOOK_SECRET: 'whsec_test',
       LINKEDIN_CLIENT_ID: 'li-id',
       LINKEDIN_CLIENT_SECRET: 'li-secret',
-      SOCIAL_TOKEN_KEY: crypto.randomBytes(32).toString('base64'),
+      SOCIAL_TOKEN_KEY,
       FIREBASE_AUTH_EMULATOR_HOST: `127.0.0.1:${(fake.address() as AddressInfo).port}`, // accepts unsigned tokens
       GEMINI_API_KEY: '',
       TRUST_PROXY_HOPS: '1',
@@ -187,6 +210,8 @@ async function startServer(extra: Record<string, string> = {}) {
       HEALTH_INTERVAL_SECONDS: '1',
       EMAIL_INTERVAL_SECONDS: '1',
       COMPETITOR_INTERVAL_SECONDS: '1',
+      MEDIA_INTERVAL_SECONDS: '1',
+      JOB_INTERVAL_SECONDS: '1',
       EMAIL_PER_SECOND: '100',
       EMAIL_FROM_ADDRESS: 'news@mail.example.com',
       RESEND_API_KEY: 're_test',
@@ -195,10 +220,10 @@ async function startServer(extra: Record<string, string> = {}) {
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  server.stdout!.on('data', (d) => (serverLog += d));
-  server.stderr!.on('data', (d) => (serverLog += d));
+  child.stdout!.on('data', (d) => (serverLog += d));
+  child.stderr!.on('data', (d) => (serverLog += d));
   for (let i = 0; i < 120; i += 1) {
-    if (await fetch(`${BASE}/api/health`).then((r) => r.ok, () => false)) return;
+    if (await fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.ok, () => false)) return child;
     await new Promise((r) => setTimeout(r, 250));
   }
   throw new Error(`Server did not start:\n${serverLog.slice(-3000)}`);
@@ -208,6 +233,7 @@ before(async () => {
   if (skip) return;
   await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
   pool = new pg.Pool({ host: process.env.SQL_HOST, user: process.env.SQL_USER, password: process.env.SQL_PASSWORD, database: process.env.SQL_DB_NAME });
+  await pool.query('TRUNCATE rate_counters'); // the last run may be less than a minute ago
   // A previous run may have left an owner, which would close owner setup.
   await pool.query(`DELETE FROM local_auth_accounts WHERE role = 'owner'`);
   await startServer();
@@ -2752,11 +2778,11 @@ test('made pictures and videos are kept, and a big campaign budget always waits 
   assert.equal(picture.status, 200, JSON.stringify(picture.body));
   const stored = await file(picture.body.id);
   assert.equal(stored.headers.get('content-type'), 'image/png');
-  assert.equal(Buffer.from(await stored.arrayBuffer()).toString('base64'), ONE_PIXEL);
+  assert.equal((await sharp(Buffer.from(await stored.arrayBuffer())).metadata()).height, 64);
   const clip = await api('POST', '/api/media/generate-video', { prompt: 'A shop window' });
-  assert.deepEqual([...Buffer.from(await (await file(clip.body.id)).arrayBuffer())], [0, 255, 128, 7], 'the linked file is copied, byte for byte');
+  assert.deepEqual([...Buffer.from(await (await file(clip.body.id)).arrayBuffer())], [...CLIP], 'the file is copied, byte for byte');
   const listed = (await boot()).mediaAssets;
-  assert.deepEqual([listed.find((m: any) => m.id === clip.body.id).mediaType, listed.find((m: any) => m.id === clip.body.id).fileBytes], ['video', 4]);
+  assert.deepEqual([listed.find((m: any) => m.id === clip.body.id).mediaType, listed.find((m: any) => m.id === clip.body.id).fileBytes], ['video', CLIP.length]);
   const catalogue = (await api('GET', `/api/models/catalog?workspaceId=${ws}`)).body.models;
   assert.deepEqual(catalogue.filter((m: any) => m.configured), [], 'the stand-in offers none of these models, so none is called ready');
   assert.equal((await api('POST', '/api/members', { email: 'x@example.com' })).status, 404, 'no invitation that leads nowhere');
@@ -2792,4 +2818,182 @@ test('made pictures and videos are kept, and a big campaign budget always waits 
   assert.equal(decided.status, 200, JSON.stringify(decided.body));
   assert.equal((await change({ status: 'active' })).body.status, 'active');
   assert.equal((await api('DELETE', `/api/resources/campaigns/${made.id}?workspaceId=${ws}`)).status, 200);
+});
+
+test('AI pictures and videos for customers: made, charged once, failed, stopped and kept private', { skip }, async () => {
+  const u = await register('aimedia', { 'X-Forwarded-For': '203.0.113.71' });
+  const api = (method: string, path: string, body?: object, who = u) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: who.token, body: body && { workspaceId: u.ws, ...body } });
+  const list = async () => (await api('GET', '/api/customer/media-jobs')).body;
+  const wish = { kind: 'picture', prompt: 'A cup of coffee by the window', style: 'photo', shape: 'square' };
+  const ask = (body: object = {}, who = u) => api('POST', '/api/customer/media-jobs', { ...wish, ...body }, who);
+  const until = async (id: string, status: string) => {
+    for (let i = 0; i < 80; i += 1) {
+      const job = (await list()).jobs.find((j: any) => j.id === id);
+      if (job?.status === status) return job;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error(`${id} did not become ${status}: ${JSON.stringify((await list()).jobs)}\n${serverLog.slice(-1500)}`);
+  };
+  const used = async () => (await pool.query('SELECT ai_credits_used, images_generated, videos_generated FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows.map((r) => [r.ai_credits_used, r.images_generated, r.videos_generated])[0];
+
+  const before = await list();
+  assert.deepEqual([before.available, before.jobs, before.creditsLeft], [{ picture: true, video: true }, [], 300]);
+  for (const bad of [{ kind: 'music' }, { prompt: ' ' }, { prompt: 'x'.repeat(601) }, { style: 'x' }, { shape: 'x' }, { kind: 'video', seconds: 60 }]) assert.equal((await ask(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await ask({ prompt: 'a nude person' })).status, 422);
+  assert.equal((await ask({}, await stranger())).status, 403, 'not for other workspaces');
+
+  // A picture: in the library, marked as made by AI, and charged when it is there.
+  const made = await until((await ask()).body.job.id, 'done');
+  const sent = JSON.parse(calls.filter((c) => c.path === '/ai.example.com/v1/images/generations').at(-1)!.body);
+  assert.deepEqual([sent.prompt, sent.size, sent.model], ['A cup of coffee by the window. Realistic photo, natural light, sharp focus.', '1024x1024', undefined]);
+  assert.deepEqual(await used(), [5, 1, 0]);
+  const library = (await api('GET', '/api/customer/pictures')).body.pictures;
+  assert.deepEqual([library.length, library[0].id, library[0].alt, library[0].aiModel, library[0].type], [1, made.resultId, wish.prompt, '', 'image/jpeg']);
+  const file = Buffer.from(await (await fetch(`${BASE}/media/${made.resultId}`)).arrayBuffer());
+  assert.match(file.toString('latin1'), /trainedAlgorithmicMedia/);
+  assert.equal((await fetch(`${BASE}/media/${made.resultId}/small`)).status, 200);
+
+  // The server does not like the words: said at once, nothing charged, and no detail of the server shown.
+  media.status = 400;
+  const refused = await until((await ask()).body.job.id, 'failed');
+  assert.match(refused.error, /did not accept.*No credits/);
+  // It is down: tried again by itself, and it works when the server is back.
+  media.status = 503;
+  const patient = (await ask()).body.job.id;
+  for (let i = 0; i < 50 && !(await pool.query(`SELECT 1 FROM media_jobs WHERE id = $1 AND attempts = 1 AND next_at < now() + interval '30 seconds'`, [patient])).rowCount; i += 1) await new Promise((r) => setTimeout(r, 200));
+  media.status = 200;
+  await pool.query('UPDATE media_jobs SET next_at = now() WHERE id = $1', [patient]);
+  await until(patient, 'done');
+  assert.ok(!JSON.stringify(await list()).includes('secret detail'));
+  assert.deepEqual(await used(), [10, 2, 0]);
+
+  // A video that starts from that picture. The model server is restarted in between and forgets it.
+  const video = (await ask({ kind: 'video', shape: 'portrait', seconds: 5, startPictureId: made.resultId })).body.job.id;
+  const remote = async () => (await pool.query('SELECT remote_id FROM media_jobs WHERE id = $1', [video])).rows[0].remote_id;
+  for (let i = 0; i < 50 && !(await remote()); i += 1) await new Promise((r) => setTimeout(r, 100));
+  const first = media.videos.get(await remote())!;
+  for (const part of ['"prompt"', '704x1280', '"num_frames"\r\n\r\n121', '"input_reference"; filename="start.jpg"', 'image/jpeg']) assert.ok(first.form.includes(part), part);
+  first.state = 'forgotten';
+  const hurry = setInterval(() => void pool.query(`UPDATE media_jobs SET next_at = now() WHERE workspace_id = $1 AND next_at < now() + interval '30 seconds'`, [u.ws]), 300);
+  const clip = await until(video, 'done');
+  assert.ok(media.videos.size >= 2);
+  assert.deepEqual([clip.bytes, clip.credits, await used()], [CLIP.length, 40, [50, 2, 1]]);
+  const watch = (who = u, id = video) => fetch(`${BASE}/api/customer/media-jobs/${id}/file?workspaceId=${u.ws}`, { headers: { Authorization: `Bearer ${who.token}` } });
+  const got = await watch();
+  assert.equal(got.headers.get('content-type'), 'video/mp4');
+  assert.ok(Buffer.from(await got.arrayBuffer()).equals(CLIP));
+  assert.equal((await watch(await stranger())).status, 403);
+  assert.equal((await watch(u, made.id)).status, 404);
+
+  media.videoEnd = 'failed';
+  assert.match((await until((await ask({ kind: 'video', seconds: 3 })).body.job.id, 'failed')).error, /No credits were used/);
+  clearInterval(hurry);
+  assert.deepEqual(await used(), [50, 2, 1]);
+
+  // At most three at a time, each holding its credits back; one is stopped while it is being made.
+  media.videoEnd = 'in_progress';
+  const three = await Promise.all([1, 2, 3, 4, 5].map(() => ask({ kind: 'video', seconds: 3 })));
+  assert.deepEqual(three.map((r) => r.status).sort(), [201, 201, 201, 409, 409]);
+  assert.equal((await list()).creditsLeft, 300 - 50 - 120);
+  const running = three.filter((r) => r.status === 201).map((r) => r.body.job.id);
+  for (let i = 0; i < 50 && (await pool.query('SELECT 1 FROM media_jobs WHERE id = ANY($1) AND remote_id IS NOT NULL', [running])).rowCount !== 3; i += 1) await new Promise((r) => setTimeout(r, 200));
+  for (const id of running) assert.equal((await api('DELETE', `/api/customer/media-jobs/${id}`, {})).status, 200);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.ok(media.dropped.length >= 3, 'the model server is told to stop');
+  await pool.query('UPDATE workspace_usage_monthly SET ai_credits_used = 297 WHERE workspace_id = $1', [u.ws]);
+  assert.equal((await ask()).status, 402);
+
+  // Removing a video deletes its file. A picture stays in the library.
+  for (const id of [video, made.id]) assert.equal((await api('DELETE', `/api/customer/media-jobs/${id}`, {})).status, 200);
+  assert.equal((await watch()).status, 404);
+  assert.equal((await pool.query('SELECT 1 FROM media_assets WHERE workspace_id = $1', [u.ws])).rowCount, 0);
+  assert.equal((await api('GET', '/api/customer/pictures')).body.pictures.length, 2);
+  media.videoEnd = 'completed';
+});
+
+test('two servers on one database: shared news, shared limits, and everything is done once', { skip }, async () => {
+  const PORT_B = PORT + 1;
+  const B = `http://127.0.0.1:${PORT_B}`;
+  const second = await spawnServer(PORT_B, { MEDIA_PARALLEL: '1' });
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const u = await register('twins', { 'X-Forwarded-For': '203.0.113.72' });
+    const api = (method: string, path: string, body?: object) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });
+    for (const base of [BASE, B]) assert.equal((await (await fetch(`${base}/api/health`)).json() as any).liveUpdates, 'all servers');
+    const listen = async (token: string) => {
+      const stream = (await fetch(`${B}/api/events/stream?workspaceId=${u.ws}`, { headers: { Authorization: `Bearer ${token}` } })).body!.getReader();
+      const heard = { text: '', ended: false };
+      void (async () => {
+        for (;;) {
+          const { value, done } = await stream.read().catch(() => ({ value: undefined, done: true }));
+          if (done) break;
+          heard.text += new TextDecoder().decode(value);
+        }
+        heard.ended = true;
+      })();
+      return heard;
+    };
+    const soon = async (what: () => boolean | Promise<boolean>, name: string, seconds = 15) => {
+      for (let i = 0; i < seconds * 10; i += 1) {
+        if (await what()) return;
+        await wait(100);
+      }
+      assert.fail(`${name}\n${serverLog.slice(-2000)}`);
+    };
+
+    // Changed on the first server, seen in a window that is connected to the second, once.
+    const heard = await listen(u.token);
+    await soon(() => /connected/.test(heard.text), 'connected');
+    const lead = await api('POST', '/api/customer/leads', { name: 'Ada', email: 'ada@example.com' });
+    assert.equal(lead.status, 201, JSON.stringify(lead.body));
+    await soon(() => /workspace_event/.test(heard.text), 'the news crossed the servers');
+    await wait(300);
+    assert.equal(new Set(heard.text.match(/data: .*/g)).size, heard.text.match(/data: .*/g)!.length, 'nothing arrives twice');
+
+    // Removed on the first server: the window at the second server is closed at once.
+    await pool.query(`UPDATE workspace_subscriptions SET plan_id = 'plan-growth' WHERE workspace_id = $1`, [u.ws]);
+    const invited = (await api('POST', '/api/customer/team', { email: `twin-${run}@example.com`, displayName: 'Twin', role: 'viewer' })).body;
+    const member = await call('POST', '/api/auth/invitation/register', { headers: { 'X-Forwarded-For': '203.0.113.72' }, body: { token: invited.inviteToken, displayName: 'Twin', password: 'correct horse 9' } });
+    const theirs = await listen(member.body.token);
+    await soon(() => /connected/.test(theirs.text), 'member connected');
+    assert.equal((await api('DELETE', `/api/customer/team/${invited.memberId}`, {})).status, 200);
+    await soon(() => theirs.ended, 'updates ended');
+
+    // The line between the servers breaks: it comes back, and open windows load again.
+    heard.text = '';
+    await pool.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'live updates' AND datname = current_database()`);
+    await soon(() => /workspace_changed/.test(heard.text), 'connected again');
+
+    // One limit for both: 10 tries a minute, not 10 at each.
+    const tries = [];
+    for (let i = 0; i < 16; i += 1) tries.push((await fetch(`${i % 2 ? B : BASE}/api/auth/password/reset`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.73' }, body: '{"token":"x","password":"correct horse 9"}' })).status);
+    assert.equal(tries.filter((s) => s !== 429).length, 10, tries.join());
+    assert.ok(!JSON.stringify((await pool.query('SELECT * FROM rate_counters')).rows).includes('203.0.113'), 'no addresses are written down');
+
+    // Work on a timetable is done by one of them.
+    const ids = Array.from({ length: 5 }, (_, i) => `job-${run}-${i}`);
+    for (const id of ids) await pool.query(`INSERT INTO scheduled_jobs (id, workspace_id, name, job_type, interval_minutes, enabled, next_run_at) VALUES ($1, $2, 'Twin', 'rag_eval_health', 60, true, now() - interval '1 minute')`, [id, u.ws]);
+    const runs = async () => (await pool.query('SELECT job_id, count(*)::int AS n FROM job_runs WHERE job_id = ANY($1) GROUP BY 1', [ids])).rows;
+    await soon(async () => (await runs()).length === 5, 'jobs ran');
+    await wait(1500);
+    assert.deepEqual((await runs()).map((r) => r.n), [1, 1, 1, 1, 1]);
+
+    // Both make pictures. One is stopped for an update in the middle; the other finishes its work.
+    media.delayMs = 2500;
+    const calledBefore = media.made;
+    for (let i = 0; i < 3; i += 1) assert.equal((await api('POST', '/api/customer/media-jobs', { kind: 'picture', prompt: `Picture ${i}`, style: 'photo', shape: 'square' })).status, 201);
+    await soon(() => media.made - calledBefore === 3, 'all three in hand');
+    const exited = new Promise((r) => second.once('exit', r));
+    second.kill('SIGTERM');
+    await exited;
+    await soon(async () => (await api('GET', '/api/customer/media-jobs')).body.jobs.every((j: any) => j.status === 'done'), 'all pictures ready', 25);
+    media.delayMs = 0;
+    const usage = (await pool.query('SELECT ai_credits_used, images_generated FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows[0];
+    assert.deepEqual([usage.ai_credits_used, usage.images_generated], [15, 3]);
+    assert.equal((await api('GET', '/api/customer/pictures')).body.pictures.length, 3);
+    assert.ok(media.made - calledBefore >= 3);
+  } finally {
+    media.delayMs = 0;
+    second.kill('SIGKILL');
+  }
 });
