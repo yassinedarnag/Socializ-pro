@@ -2870,7 +2870,7 @@ test('AI pictures and videos for customers: made, charged once, failed, stopped 
   const used = async () => (await pool.query('SELECT ai_credits_used, images_generated, videos_generated FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows.map((r) => [r.ai_credits_used, r.images_generated, r.videos_generated])[0];
 
   const before = await list();
-  assert.deepEqual([before.available, before.jobs, before.creditsLeft], [{ picture: true, edit: true, cutout: true, video: true, reel: canMakeReels(), voice: true }, [], 300]);
+  assert.deepEqual([before.available, before.jobs, before.creditsLeft], [{ picture: true, edit: true, cutout: true, video: true, reel: canMakeReels(), upload: canMakeReels(), voice: true }, [], 300]);
   for (const bad of [{ kind: 'music' }, { prompt: ' ' }, { prompt: 'x'.repeat(601) }, { style: 'x' }, { shape: 'x' }, { kind: 'video', seconds: 60 }]) assert.equal((await ask(bad)).status, 400, JSON.stringify(bad));
   assert.equal((await ask({ prompt: 'a nude person' })).status, 422);
   assert.equal((await ask({}, await stranger())).status, 403, 'not for other workspaces');
@@ -3031,6 +3031,139 @@ test('own pictures: changed with words, cut out, and made into a real video with
   assert.deepEqual(await used(), [12, 3, 1]);
   assert.equal((await api('DELETE', `/api/customer/media-jobs/${reel.id}`, {})).status, 200);
   assert.equal((await pool.query('SELECT 1 FROM media_assets WHERE workspace_id = $1', [u.ws])).rowCount, 0);
+});
+
+test('own videos: any phone file becomes a normal one, without the place, and goes into posts and new videos', { skip: skip || (!canMakeReels() && 'FFmpeg is not installed') }, async () => {
+  const u = await register('videouploader', { 'X-Forwarded-For': '203.0.113.75' });
+  const other = await stranger();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-'));
+  const ff = (...args: string[]) => {
+    const r = spawnSync('ffmpeg', ['-v', 'error', '-y', ...args], { cwd: dir });
+    assert.equal(r.status, 0, String(r.stderr));
+  };
+  const look = (file: string) => JSON.parse(String(spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file], { cwd: dir }).stdout));
+  const tone = ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=4'];
+  const film = (size: string, seconds: number, fps = 30) => ['-f', 'lavfi', '-i', `testsrc2=size=${size}:rate=${fps}:duration=${seconds}`];
+  const send = async (body: Buffer, name = 'x.mp4', who = u, ws = u.ws) => {
+    await new Promise((r) => setTimeout(r, 50)); // FFmpeg blocked this process: first notice which idle connections were closed
+    const res = await fetch(`${BASE}/api/customer/videos?${new URLSearchParams({ workspaceId: ws, name })}`, { method: 'POST', headers: { Authorization: `Bearer ${who.token}`, 'Content-Type': 'application/octet-stream' }, body: new Uint8Array(body) });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const sendFile = (file: string, name = file) => send(fs.readFileSync(path.join(dir, file)), name);
+  const api = (method: string, url: string, body?: object) => call(method, body ? url : `${url}?workspaceId=${u.ws}`, { token: u.token, body: body && { workspaceId: u.ws, ...body } });
+  const jobs = async () => (await api('GET', '/api/customer/media-jobs')).body.jobs as any[];
+  const until = async (id: string, status: string) => {
+    for (let i = 0; i < 300; i += 1) {
+      const job = (await jobs()).find((j) => j.id === id);
+      if (job?.status === status) return job;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error(`${id} did not become ${status}: ${JSON.stringify(await jobs())}\n${serverLog.slice(-1500)}`);
+  };
+  const fetchVideo = async (job: any, as: string) => {
+    const res = await fetch(`${BASE}/api/customer/media-jobs/${job.id}/file?workspaceId=${u.ws}`, { headers: { Authorization: `Bearer ${u.token}` } });
+    fs.writeFileSync(path.join(dir, as), Buffer.from(await res.arrayBuffer()));
+    return look(as);
+  };
+
+  // What is refused, in words the customer can act on.
+  const refused = async (answer: { status: number; body: any }, status: number, words: RegExp) => {
+    assert.equal(answer.status, status, JSON.stringify(answer.body));
+    assert.match(answer.body.error, words);
+  };
+  await refused(await send(Buffer.from('#EXTM3U\n#EXTINF:1,\nfile:///etc/passwd\n')), 400, /not a video/);
+  await refused(await send(Buffer.from("ffconcat version 1.0\nfile '/etc/passwd'\n")), 400, /not a video/);
+  await refused(await send(await sharp({ create: { width: 9, height: 9, channels: 3, background: 'red' } }).jpeg().toBuffer()), 400, /not a video/);
+  await refused(await send(Buffer.concat([Buffer.from('\0\0\0\x18ftypmp42'), Buffer.alloc(900)])), 400, /damaged/);
+  await refused(await send(Buffer.alloc(0)), 400, /empty/);
+  ff(...tone, '-c:a', 'aac', 'song.mp4');
+  await refused(await sendFile('song.mp4'), 400, /only sound/);
+  ff('-f', 'lavfi', '-i', 'color=size=64x64:rate=2:duration=130', '-pix_fmt', 'yuv420p', 'long.mp4');
+  await refused(await sendFile('long.mp4'), 400, /longer than 2 minutes/);
+  ff('-f', 'lavfi', '-i', 'color=size=5120x2880:rate=2:duration=2', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', 'huge.mp4');
+  await refused(await sendFile('huge.mp4'), 400, /4K/);
+  await refused(await send(Buffer.from('x'), 'x', other), 403, /access/);
+  assert.equal((await fetch(`${BASE}/api/customer/videos?workspaceId=${u.ws}`, { method: 'POST', body: 'x' })).status, 401);
+  assert.equal((await api('POST', '/api/customer/media-jobs', { kind: 'upload', prompt: 'x', shape: 'square' })).status, 400, 'not without a file');
+  assert.deepEqual(await jobs(), [], 'nothing of this stays in the list');
+
+  // Filmed upright with a phone: lying in the file, with a turning mark, and with the place where it was filmed.
+  ff(...film('1920x1080', 4, 60), ...tone, '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-c:a', 'aac', '-metadata', 'location=+48.2082+016.3738/', '-metadata', 'title=Secret', 'flat.mp4');
+  ff('-display_rotation', '-90', '-i', 'flat.mp4', '-c', 'copy', '-movflags', 'use_metadata_tags', 'phone.mov');
+  assert.match(JSON.stringify(look('phone.mov').format.tags), /48\.2082/);
+  const phone = await until((await sendFile('phone.mov', 'My_shop film.mov')).body.job.id, 'done');
+  assert.deepEqual([phone.prompt, phone.kind, phone.shape, phone.seconds, phone.credits], ['My shop film', 'upload', 'portrait', 4, 0]);
+  assert.match(phone.poster, /^data:image\/jpeg;base64,/);
+  const clean = await fetchVideo(phone, 'clean.mp4');
+  const [pic, snd] = ['video', 'audio'].map((t) => clean.streams.find((s: any) => s.codec_type === t));
+  assert.deepEqual([pic.codec_name, pic.width, pic.height, pic.pix_fmt, pic.r_frame_rate, snd.codec_name], ['h264', 1080, 1920, 'yuv420p', '30/1', 'aac']);
+  assert.ok(!/48\.2082|Secret/.test(fs.readFileSync(path.join(dir, 'clean.mp4'), 'latin1')), 'the place is gone');
+
+  // HDR becomes normal colors, WebM and a video without sound work too, small ones are not blown up.
+  ff(...film('640x480', 3), '-vf', 'zscale=tin=bt709:min=bt709:pin=bt709:rin=tv:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv,format=yuv420p10le', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-color_trc', 'arib-std-b67', '-color_primaries', 'bt2020', '-colorspace', 'bt2020nc', '-tag:v', 'hvc1', 'hdr.mov');
+  assert.equal(look('hdr.mov').streams[0].color_transfer, 'arib-std-b67');
+  ff(...film('500x498', 3), '-c:v', 'libvpx', '-b:v', '1M', 'small.webm');
+  const sent = [await sendFile('hdr.mov'), await sendFile('small.webm')];
+  const hdr = await until(sent[0].body.job.id, 'done');
+  const after = (await fetchVideo(hdr, 'hdr-out.mp4')).streams[0];
+  assert.deepEqual([after.codec_name, after.pix_fmt, after.color_transfer, after.width, hdr.shape], ['h264', 'yuv420p', 'bt709', 640, 'landscape']);
+  const webm = await until(sent[1].body.job.id, 'done');
+  const small = await fetchVideo(webm, 'small.mp4');
+  assert.deepEqual([small.streams.length, small.streams[0].width, small.streams[0].height, webm.shape], [2, 500, 498, 'square'], 'with a silent sound track, as some networks need it');
+
+  // No credits, and it counts as a real video, not as one made by AI.
+  assert.equal(Number((await pool.query('SELECT coalesce(sum(ai_credits_used), 0) n FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows[0].n), 0);
+  const offered = (await api('GET', '/api/customer/videos')).body.videos.find((v: any) => v.id === phone.resultId);
+  assert.deepEqual([offered.ai, offered.poster, offered.type], [false, phone.poster, 'video/mp4']);
+  assert.equal((await api('POST', '/api/customer/posts/quick-create', { platform: 'LinkedIn', caption: 'Our shop', useAi: false, videoId: phone.resultId })).status, 201);
+
+  // As a scene: from the chosen second, with its own sound. The same scene without it is silent.
+  ff('-f', 'lavfi', '-i', 'color=red:size=320x320:rate=30:duration=3', '-f', 'lavfi', '-i', 'color=blue:size=320x320:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6', '-filter_complex', '[0][1]concat=n=2:v=1', '-pix_fmt', 'yuv420p', 'two.mp4');
+  const two = await until((await sendFile('two.mp4')).body.job.id, 'done');
+  const scene = { pictureId: null, clipId: two.id, text: '', speech: '', seconds: 2 };
+  const reel = async (more: object, as: string) => {
+    const made = await api('POST', '/api/customer/media-jobs', { kind: 'reel', prompt: 'Shop', shape: 'square', plan: { scenes: [{ ...scene, ...more }], look: 'calm', voice: null, ending: '' } });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const job = await until(made.body.job.id, 'done');
+    await fetchVideo(job, as);
+    const color = spawnSync('ffmpeg', ['-v', 'error', '-ss', '1', '-i', as, '-frames:v', '1', '-vf', 'scale=1:1,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { cwd: dir }).stdout;
+    const loud = Number(/max_volume: (\S+) dB/.exec(String(spawnSync('ffmpeg', ['-i', as, '-af', 'volumedetect', '-f', 'null', '-'], { cwd: dir }).stderr))?.[1]);
+    return { job, red: color[0] > 150, blue: color[2] > 150, loud: loud > -40 };
+  };
+  const late = await reel({ clipFrom: 3.5, clipSound: true }, 'late.mp4');
+  assert.deepEqual([late.red, late.blue, late.loud], [false, true, true]);
+  const early = await reel({}, 'early.mp4');
+  assert.deepEqual([early.red, early.blue, early.loud], [true, false, false]);
+  assert.equal((await api('GET', '/api/customer/videos')).body.videos.find((v: any) => v.id === late.job.resultId).ai, false);
+
+  // Stopped while it is prepared: gone from the list, and nothing is left on the disk of the server.
+  ff(...film('1920x1080', 60), '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', 'minute.mp4');
+  const stopped = (await sendFile('minute.mp4')).body.job.id;
+  const folders = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith('upload-'));
+  assert.equal(folders().length, 1);
+  assert.equal((await api('DELETE', `/api/customer/media-jobs/${stopped}`)).status, 200);
+  for (let i = 0; i < 50 && folders().length > 0; i += 1) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual(folders(), []);
+  assert.ok(!(await jobs()).some((j) => j.id === stopped));
+
+  // A connection that breaks leaves nothing behind either.
+  await new Promise<void>((resolve) => {
+    const req = http.request(`${BASE}/api/customer/videos?workspaceId=${u.ws}&name=x`, { method: 'POST', headers: { Authorization: `Bearer ${u.token}`, 'Content-Length': 5_000_000 } });
+    req.on('error', () => resolve());
+    req.write(Buffer.alloc(100_000));
+    setTimeout(() => req.destroy(new Error('gone')), 500);
+  });
+  for (let i = 0; i < 50 && folders().length > 0; i += 1) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual([folders(), (await jobs()).filter((j) => j.status === 'running')], [[], []]);
+
+  // Too large is said before it is sent.
+  const tooLarge = await new Promise<number>((resolve, reject) => {
+    const req = http.request(`${BASE}/api/customer/videos?workspaceId=${u.ws}&name=x`, { method: 'POST', headers: { Authorization: `Bearer ${u.token}`, 'Content-Length': 300_000_000 } }, (res) => { resolve(res.statusCode!); req.destroy(); });
+    req.on('error', reject);
+    req.flushHeaders();
+  });
+  assert.equal(tooLarge, 413);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('a video goes into a post, is approved, and is published to LinkedIn once', { skip }, async () => {

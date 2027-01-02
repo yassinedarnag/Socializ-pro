@@ -6,7 +6,7 @@ import { pictureUrl } from '../../utils/pictures.ts';
 import type { ReelPlan } from '../../utils/reels.ts';
 import { cardCls, mutedCls, secondaryBtnCls } from './growthUi.ts';
 import type { ApiCall } from './pictureFiles.ts';
-import { VideoFile } from './VideoPicker.tsx';
+import { posterOf, VideoFile } from './VideoPicker.tsx';
 
 export interface MediaJob {
   id: string;
@@ -16,6 +16,7 @@ export interface MediaJob {
   shape: MediaShape;
   seconds: number | null;
   plan: ReelPlan | null;
+  poster: string | null;
   startPictureId: string | null;
   status: 'queued' | 'running' | 'done' | 'failed';
   credits: number;
@@ -89,7 +90,7 @@ export function Options<T extends string | number>({ label, value, options, onCh
 
 function MadeVideo({ job, workspaceId }: { job: MediaJob; workspaceId: string }) {
   const load = () => authFetch(`/api/customer/media-jobs/${job.id}/file?workspaceId=${encodeURIComponent(workspaceId)}`);
-  return <VideoFile load={load} name={job.prompt} posterId={job.plan?.scenes.find((s) => s.pictureId)?.pictureId ?? job.startPictureId} className={`${RATIO[job.shape]} rounded-lg`} hint={job.bytes ? `${(job.bytes / 1024 / 1024).toFixed(1)} MB` : undefined} withDownload />;
+  return <VideoFile load={load} name={job.prompt} poster={posterOf({ poster: job.poster, posterId: job.plan?.scenes.find((s) => s.pictureId)?.pictureId ?? job.startPictureId })} className={`${RATIO[job.shape]} rounded-lg`} hint={job.bytes ? `${(job.bytes / 1024 / 1024).toFixed(1)} MB` : undefined} withDownload />;
 }
 
 export function MadeList({ title, note, jobs, workspaceId, apiCall, notify, reload, onAgain, onUseInGraphic, onUseInPost }: { title: string; note: string; jobs: MediaJob[]; workspaceId: string; apiCall: ApiCall; notify: Notify; reload: () => Promise<void>; onAgain: (job: MediaJob) => void; onUseInGraphic: (pictureId: string) => void; onUseInPost: (videoId: string) => void }) {
@@ -111,7 +112,7 @@ export function MadeList({ title, note, jobs, workspaceId, apiCall, notify, relo
                 {isOpen(job) && (
                   <div role="status" className={`${RATIO[job.shape]} grid place-content-center justify-items-center gap-2 rounded-lg bg-slate-100 dark:bg-slate-900 text-sm text-slate-500`}>
                     <Sparkles className="h-6 w-6 motion-safe:animate-pulse text-orange-500" />
-                    {job.status === 'queued' ? 'Waiting for its turn…' : job.kind === 'video' ? 'Being made. This takes minutes…' : job.kind === 'reel' ? 'Being made. This takes about a minute…' : 'Being made…'}
+                    {job.status === 'queued' ? 'Waiting for its turn…' : job.kind === 'video' ? 'Being made. This takes minutes…' : job.kind === 'reel' ? 'Being made. This takes about a minute…' : job.kind === 'upload' ? 'Being prepared. This can take a few minutes…' : 'Being made…'}
                   </div>
                 )}
                 {job.status === 'failed' && <p className="rounded-lg bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-300">{job.error}</p>}
@@ -125,14 +126,14 @@ export function MadeList({ title, note, jobs, workspaceId, apiCall, notify, relo
                 <p className="text-sm line-clamp-3 break-words" title={job.prompt}>{job.prompt}</p>
                 <p className={mutedCls}>
                   {new Date(job.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
-                  {job.status === 'done' && ` · ${job.credits} ${job.credits === 1 ? 'credit' : 'credits'}`}
-                  {job.kind === 'reel' && job.status === 'done' && job.seconds && ` · ${job.seconds} seconds`}
+                  {job.status === 'done' && job.kind !== 'upload' && ` · ${job.credits} ${job.credits === 1 ? 'credit' : 'credits'}`}
+                  {(job.kind === 'reel' || job.kind === 'upload') && job.status === 'done' && job.seconds && ` · ${job.seconds} seconds`}
                   {job.model && ` · ${job.model.split('/').pop()}`}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {job.status === 'done' && job.resultExists && isPictureKind(job.kind) && <button type="button" onClick={() => onUseInGraphic(job.resultId!)} className={secondaryBtnCls}><PencilRuler className="h-3.5 w-3.5" /> Add text</button>}
                   {job.status === 'done' && job.resultExists && !isPictureKind(job.kind) && (job.seconds ?? 3) >= 3 && <button type="button" onClick={() => onUseInPost(job.resultId!)} className={secondaryBtnCls}><Send className="h-3.5 w-3.5" /> Use in a post</button>}
-                  {!isOpen(job) && <button type="button" onClick={() => onAgain(job)} className={secondaryBtnCls}><RefreshCw className="h-3.5 w-3.5" /> {job.kind === 'reel' ? 'Change and make again' : 'Use again'}</button>}
+                  {!isOpen(job) && job.kind !== 'upload' && <button type="button" onClick={() => onAgain(job)} className={secondaryBtnCls}><RefreshCw className="h-3.5 w-3.5" /> {job.kind === 'reel' ? 'Change and make again' : 'Use again'}</button>}
                   <button type="button" onClick={() => void remove(job)} className={secondaryBtnCls}>
                     {isOpen(job) ? <><X className="h-3.5 w-3.5" /> Stop</> : <><Trash2 className="h-3.5 w-3.5" /> {!isPictureKind(job.kind) && job.status === 'done' ? 'Delete' : 'Remove from list'}</>}
                   </button>

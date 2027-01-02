@@ -38,6 +38,7 @@ Estimates and projections are called estimates.
 | Remove a background | Needs a small server | Tested with the real open model (rembg). Started by `deploy/docker-compose.yml` |
 | Change a picture with words | Needs a graphics card | Tested with the real open model (FLUX.2 klein 4B), slowly on a processor |
 | New AI pictures | Needs a graphics card | Tested with a real open model (Stable Diffusion XL). See [SCALING.md](SCALING.md) |
+| Uploading own videos, for posts and as scenes in a new video | Works | MP4, MOV, WebM; up to 2 minutes and 200 MB. Free of credits. Tested with files made by FFmpeg, not yet with files from real phones |
 | AI video clips, 3 or 5 seconds | Needs a graphics card | Only tested with a stand-in, because real models need a graphics card. MP4 clips can be published to LinkedIn |
 | Team, roles, invitation links | Works | The customer sends the link; the app does not email it |
 | Plans, limits, card payments | Works, outside service not tested | Needs Stripe. Until then the plan buttons are off and say why |

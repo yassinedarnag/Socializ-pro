@@ -4052,6 +4052,9 @@ Return ONLY raw JSON with no markdown fences.`,
     logger.info('MULTIVERSE ADVANCE BOS server started', { port: PORT, nodeEnv: config.nodeEnv });
   });
 
+  // A large video over a slow connection takes longer than the usual five minutes.
+  httpServer.requestTimeout = 30 * 60_000;
+
   let shuttingDown = false;
   const gracefulShutdown = (signal: NodeJS.Signals) => {
     if (shuttingDown) return;

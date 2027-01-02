@@ -10,20 +10,21 @@ const VIDEO_ID_RE = /^med-[0-9a-f]{12}$/;
 export const MIN_VIDEO_SECONDS = 3;
 
 const finished = (workspaceId: string) =>
-  and(eq(mediaJobs.workspaceId, workspaceId), eq(mediaJobs.status, 'done'), inArray(mediaJobs.kind, ['video', 'reel']), eq(mediaAssets.workspaceId, workspaceId), isNotNull(mediaAssets.fileBytes));
+  and(eq(mediaJobs.workspaceId, workspaceId), eq(mediaJobs.status, 'done'), inArray(mediaJobs.kind, ['video', 'reel', 'upload']), eq(mediaAssets.workspaceId, workspaceId), isNotNull(mediaAssets.fileBytes));
 
 export async function getVideos(workspaceId: string) {
   const rows = await db
-    .select({ id: mediaAssets.id, name: mediaJobs.prompt, kind: mediaJobs.kind, shape: mediaJobs.shape, seconds: mediaJobs.seconds, bytes: mediaAssets.fileBytes, type: mediaAssets.mimeType, plan: mediaJobs.plan, startPictureId: mediaJobs.startPictureId, createdAt: mediaJobs.createdAt })
+    .select({ id: mediaAssets.id, name: mediaJobs.prompt, kind: mediaJobs.kind, shape: mediaJobs.shape, seconds: mediaJobs.seconds, bytes: mediaAssets.fileBytes, type: mediaAssets.mimeType, jobId: mediaJobs.id, poster: mediaJobs.poster, plan: mediaJobs.plan, startPictureId: mediaJobs.startPictureId, createdAt: mediaJobs.createdAt })
     .from(mediaJobs)
     .innerJoin(mediaAssets, eq(mediaAssets.id, mediaJobs.resultId))
     .where(finished(workspaceId))
     .orderBy(desc(mediaJobs.createdAt));
+  const uploads = new Set(rows.filter((r) => r.kind === 'upload').map((r) => r.jobId));
   return rows.map(({ plan, startPictureId, kind, ...v }) => ({
     ...v,
     posterId: plan?.scenes.find((s) => s.pictureId)?.pictureId ?? startPictureId,
     /** An AI clip or an AI voice is in it. Pictures in it may be made with AI as well. */
-    ai: kind === 'video' || Boolean(plan?.voice || plan?.scenes.some((s) => s.clipId)),
+    ai: kind === 'video' || Boolean(plan?.voice || plan?.scenes.some((s) => s.clipId && !uploads.has(s.clipId))),
   }));
 }
 

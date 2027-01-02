@@ -1869,13 +1869,14 @@ export const mediaJobs = pgTable(
     workspaceId: text('workspace_id')
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
-    kind: text('kind').notNull(), // picture | edit | cutout | video | reel
+    kind: text('kind').notNull(), // picture | edit | cutout | video | reel | upload
     prompt: text('prompt').notNull(), // as the customer wrote it
     style: text('style').notNull(),
     shape: text('shape').notNull(), // square | portrait | landscape
     seconds: integer('seconds'), // videos only
     startPictureId: text('start_picture_id'), // the picture of the library that is changed, or that a video starts from
     plan: jsonb('plan').$type<ReelPlan>(), // reels only: the scenes
+    poster: text('poster'), // a small still of a video, as a data: address
     status: text('status').notNull().default('queued'), // queued | running | done | failed
     credits: integer('credits').notNull(), // charged only when it is done
     attempts: integer('attempts').notNull().default(0),

@@ -1,9 +1,9 @@
 import type { Express, Response } from 'express';
 import { HttpError } from '../middleware/security.ts';
 import { assertNonEmptyString } from '../middleware/validate.ts';
-import { addMediaJob, getMediaJobs, loadMadeVideo, removeMediaJob } from '../services/mediaJobService.ts';
+import { addMediaJob, getMediaJobs, loadMadeVideo, receiveVideo, removeMediaJob } from '../services/mediaJobService.ts';
 import { getVideos, loadVideo } from '../services/videoService.ts';
-import { CUTOUT_BACKGROUNDS, MAX_PROMPT, MEDIA_KINDS, MEDIA_SHAPES, MEDIA_STYLES, VIDEO_SECONDS } from '../utils/mediaPrompts.ts';
+import { CUTOUT_BACKGROUNDS, MADE_KINDS, MAX_PROMPT, MAX_UPLOAD_BYTES, MEDIA_SHAPES, MEDIA_STYLES, VIDEO_SECONDS } from '../utils/mediaPrompts.ts';
 import { readReelPlan } from '../utils/reels.ts';
 import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
 
@@ -23,7 +23,7 @@ export function registerMediaJobRoutes(app: Express, helpers: RouteHelpers) {
     base,
     workspaceRoute('content', async (req, res, workspaceId) => {
       const b = req.body as Record<string, unknown>;
-      const kind = pick(b.kind, MEDIA_KINDS, 'a picture or a video');
+      const kind = pick(b.kind, MADE_KINDS, 'a picture or a video');
       const plan = kind === 'reel' ? readReelPlan(b.plan) : null;
       if (typeof plan === 'string') throw new HttpError(400, plan);
       const pictureId = typeof b.startPictureId === 'string' && b.startPictureId ? b.startPictureId : null;
@@ -58,6 +58,17 @@ export function registerMediaJobRoutes(app: Express, helpers: RouteHelpers) {
     workspaceRoute('view', async (req, res, workspaceId) => {
       sendFile(res, await loadMadeVideo(workspaceId, String(req.params.id)));
     }),
+  );
+  // A video from the customer's phone. The body is the file itself.
+  app.post(
+    '/api/customer/videos',
+    workspaceRoute('content', async (req, res, workspaceId) => {
+      if (Number(req.headers['content-length']) > MAX_UPLOAD_BYTES) throw new HttpError(413, `A video can have up to ${MAX_UPLOAD_BYTES / 1_000_000} MB.`);
+      const name = String(req.query.name ?? '').normalize('NFC').replace(/\.\w{2,5}$/, '').replace(/[\p{Cc}\s_]+/gu, ' ').trim().slice(0, 80) || 'My video';
+      const job = await receiveVideo(workspaceId, name, req);
+      await helpers.writeAudit(workspaceId, req, 'customer.media_upload_requested', 'media_job', job.id, `Uploaded a video: "${name}"`);
+      res.status(201).json({ job });
+    }, { paid: true }),
   );
   // Finished videos that can go into a post.
   app.get('/api/customer/videos', workspaceRoute('view', async (_req, res, workspaceId) => res.json({ videos: await getVideos(workspaceId) })));

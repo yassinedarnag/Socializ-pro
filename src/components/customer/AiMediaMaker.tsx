@@ -51,7 +51,7 @@ export function AiMediaMaker({ workspaceId, liveRefreshTick, start, apiCall, not
   const needsPicture = kind === 'edit' || kind === 'cutout';
   const refused = words && isRefusedPrompt(prompt);
   const why = open >= MAX_WAITING ? `${MAX_WAITING} are already being made. Please wait until one is ready.` : data.creditsLeft < cost ? `You have ${data.creditsLeft} AI credits left this month. This needs ${cost}.` : '';
-  const jobs = data.jobs.filter((j) => j.kind !== 'reel');
+  const jobs = data.jobs.filter((j) => j.kind !== 'reel' && j.kind !== 'upload');
 
   const make = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,7 +73,7 @@ export function AiMediaMaker({ workspaceId, liveRefreshTick, start, apiCall, not
     }
   };
   const again = (job: MediaJob) => {
-    if (job.kind === 'reel') return;
+    if (job.kind === 'reel' || job.kind === 'upload') return;
     setKind(job.kind);
     setPictureId(job.startPictureId);
     if (job.kind === 'cutout') setBackground(job.style as CutoutBackground);

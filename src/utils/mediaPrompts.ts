@@ -1,6 +1,8 @@
 /** What customers can choose when a picture or a video is made for them, and what is sent to the model. */
 /** picture: from words. edit: changes a picture as told. cutout: removes the background. video: a clip by an AI model. reel: a video from own pictures. */
-export const MEDIA_KINDS = ['picture', 'edit', 'cutout', 'video', 'reel'] as const;
+export const MADE_KINDS = ['picture', 'edit', 'cutout', 'video', 'reel'] as const;
+/** upload: a video of the customer, brought into a common format. */
+export const MEDIA_KINDS = [...MADE_KINDS, 'upload'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
 /** Ends up in the picture library. The others are video files. */
 export const isPictureKind = (kind: string) => kind === 'picture' || kind === 'edit' || kind === 'cutout';
@@ -33,10 +35,13 @@ export const MEDIA_STYLES = [
 ] as const;
 export type MediaStyle = (typeof MEDIA_STYLES)[number]['id'];
 
-export const MEDIA_CREDITS: Record<MediaKind, number> = { picture: 5, edit: 5, cutout: 1, video: 40, reel: 3 };
+export const MEDIA_CREDITS: Record<MediaKind, number> = { picture: 5, edit: 5, cutout: 1, video: 40, reel: 3, upload: 0 };
 export const MAX_PROMPT = 600;
 export const MAX_WAITING = 3;
 export const MAX_VIDEOS = 20;
+/** What customers may upload. A minute from a phone is often 60 to 150 MB. */
+export const MAX_UPLOAD_BYTES = 200_000_000;
+export const MAX_UPLOAD_SECONDS = 120;
 
 // Open models have no filter of their own. This stops the plain cases; it cannot understand every sentence.
 const REFUSED = /\b(nude|nudes|nudity|naked|topless|porn\w*|nsfw|hentai|erotic\w*|sexual\w*|sexy|sex|genital\w*|undress\w*|strip ?tease|fetish\w*|deep ?fakes?|gore|gory|behead\w*|dismember\w*|swastikas?)\b/i;

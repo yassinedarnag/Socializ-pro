@@ -6,7 +6,7 @@ export const REEL_SIZES: Record<MediaShape, { width: number; height: number }> =
 export const MAX_SCENES = 10;
 export const MAX_SCENE_TEXT = 90;
 export const MAX_SCENE_SPEECH = 220;
-export const SCENE_SECONDS = [2, 3, 4, 5, 6] as const;
+export const SCENE_SECONDS = [2, 3, 4, 5, 6, 10, 15] as const;
 /** Long enough for Reels, TikTok and Shorts, and small enough to keep. */
 export const MAX_REEL_SECONDS = 90;
 
@@ -33,9 +33,13 @@ export const REEL_VOICES = [
 export type ReelVoice = (typeof REEL_VOICES)[number]['id'];
 
 export interface ReelScene {
-  /** A picture of the library, a finished AI clip, or neither: then the brand color is behind the text. */
+  /** A picture of the library, a video (an AI clip or an upload), or neither: then the brand color is behind the text. */
   pictureId: string | null;
   clipId: string | null;
+  /** Where in the video the scene starts, in seconds. */
+  clipFrom: number;
+  /** Keep what is heard in the video. */
+  clipSound: boolean;
   text: string;
   speech: string;
   seconds: number;
@@ -48,7 +52,7 @@ export interface ReelPlan {
   ending: string;
 }
 
-export const emptyScene = (pictureId: string | null = null): ReelScene => ({ pictureId, clipId: null, text: '', speech: '', seconds: 3 });
+export const emptyScene = (pictureId: string | null = null): ReelScene => ({ pictureId, clipId: null, clipFrom: 0, clipSound: false, text: '', speech: '', seconds: 3 });
 export const ENDING_SECONDS = 3;
 /** Scenes overlap while one changes into the next. */
 export const CHANGE_SECONDS = 0.5;
@@ -83,7 +87,9 @@ export function readReelPlan(input: unknown): ReelPlan | string {
     const pictureId = typeof s.pictureId === 'string' && s.pictureId ? s.pictureId : null;
     const clipId = typeof s.clipId === 'string' && s.clipId ? s.clipId : null;
     if ((pictureId && !PICTURE_ID_RE.test(pictureId)) || (clipId && !/^mj-[0-9a-f]{20}$/.test(clipId)) || (pictureId && clipId)) return `Choose the picture of scene ${i + 1} again.`;
-    const scene = { pictureId, clipId, text: clean(s.text, MAX_SCENE_TEXT), speech: voice ? clean(s.speech, MAX_SCENE_SPEECH) : '', seconds: Number(s.seconds) };
+    const clipFrom = clipId ? Math.round(Number(s.clipFrom ?? 0) * 10) / 10 : 0;
+    if (!(clipFrom >= 0 && clipFrom < 3600)) return `Choose where the video of scene ${i + 1} starts.`;
+    const scene = { pictureId, clipId, clipFrom, clipSound: Boolean(clipId) && s.clipSound === true, text: clean(s.text, MAX_SCENE_TEXT), speech: voice ? clean(s.speech, MAX_SCENE_SPEECH) : '', seconds: Number(s.seconds) };
     if (!(SCENE_SECONDS as readonly number[]).includes(scene.seconds)) return `Choose how long scene ${i + 1} is.`;
     if (!pictureId && !clipId && !scene.text) return `Scene ${i + 1} is empty. Add a picture or a text.`;
     scenes.push(scene);

@@ -47,6 +47,13 @@ Any other server with the same addresses works too: `POST /v1/images/generations
 C++, LocalAI, SGLang and most hosted services), and `POST /v1/videos`, `GET /v1/videos/{id}`, `GET /v1/videos/{id}/content`
 for videos.
 
+**Own videos (uploads):** MP4, MOV or WebM, up to 2 minutes, 200 MB and 4K. FFmpeg turns each one into an MP4 of at most Full HD,
+30 pictures a second and 24 MB (longer videos become 720p). HDR becomes normal colors. Details in the file, such as the place where it
+was filmed, are removed. The original is not kept. The server that receives the file does the work, one video at a time; if it stops,
+customers are asked to upload again. Each server takes up to 8 uploads at once, so keep about 2 GB free in its temporary folder. If you
+put another proxy in front, allow request bodies of 200 MB and 30 minutes (nginx: `client_max_body_size 200m`; some hosted
+proxies have a lower fixed limit). The Caddy file in `deploy/` has no limit.
+
 **Videos from own pictures:** Full HD (1080 × 1920, 1080 × 1080 or 1920 × 1080), up to 10 scenes and 90 seconds. A video of 12 seconds took about
 20 seconds on 4 processor cores. Each app server makes one at a time, with lower priority than the website. `REEL_THREADS` (default 2)
 sets how many cores it may use. Without the Dockerfile, install `ffmpeg` and the `fonts-noto` packages yourself. There is no music: customers add it

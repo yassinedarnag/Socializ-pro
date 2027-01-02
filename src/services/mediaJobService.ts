@@ -1,5 +1,11 @@
 /** AI pictures and videos for customers. A job is a row in the database, so any server can go on with it. */
 import crypto from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { Transform, type Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { and, count, desc, eq, inArray, sql, sum } from 'drizzle-orm';
 import sharp from 'sharp';
 import { parsePositiveInt } from '../config/env.ts';
@@ -8,8 +14,9 @@ import { brandAssets, customerBrandKits, mediaAssets, mediaJobs, workspaces } fr
 import { checkVideo, downloadVideo, dropVideo, editPicture, isServerSet, makePicture, makeSpeech, MediaServerError, PICTURE_TIMEOUT_MS, removeBackground, startVideo } from '../lib/mediaServer.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { canMakeReels, REEL_TIMEOUT_MS, renderReel, type SceneFiles } from '../lib/reelRenderer.ts';
+import { canTakeVideos, convertVideo, inspectVideo, makePoster, VideoProblem } from '../lib/videoFiles.ts';
 import { HttpError } from '../middleware/security.ts';
-import { buildMediaPrompt, editSize, isPictureKind, isRefusedPrompt, MAX_VIDEOS, MAX_WAITING, MEDIA_CREDITS, MEDIA_KINDS, PICTURE_SIZES, VIDEO_SIZES, type MediaKind, type CutoutBackground, type MediaShape, type MediaStyle } from '../utils/mediaPrompts.ts';
+import { buildMediaPrompt, editSize, isPictureKind, isRefusedPrompt, MADE_KINDS, MAX_UPLOAD_BYTES, MAX_VIDEOS, MAX_WAITING, MEDIA_CREDITS, MEDIA_KINDS, PICTURE_SIZES, VIDEO_SIZES, type MediaKind, type CutoutBackground, type MediaShape, type MediaStyle } from '../utils/mediaPrompts.ts';
 import { MAX_PICTURES } from '../utils/pictures.ts';
 import { reelCredits, type ReelPlan } from '../utils/reels.ts';
 import { recordActivity } from './businessIntelligenceService.ts';
@@ -36,8 +43,8 @@ const AI_MARK =
   '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>';
 
 /** Videos from own pictures are made by this server itself. Everything else needs the server that runs the model. */
-export const isKindReady = (kind: MediaKind) => (kind === 'reel' ? canMakeReels() : isServerSet(kind));
-const WHAT: Record<MediaKind, string> = { picture: 'picture', edit: 'picture', cutout: 'picture', video: 'AI video', reel: 'video' };
+export const isKindReady = (kind: MediaKind) => (kind === 'upload' ? canTakeVideos() : kind === 'reel' ? canMakeReels() : isServerSet(kind));
+const WHAT: Record<MediaKind, string> = { picture: 'picture', edit: 'picture', cutout: 'picture', video: 'AI video', reel: 'video', upload: 'video' };
 
 const changed = (workspaceId: string, entityId: string, summary = '') => broadcastWorkspaceEvent({ type: 'media_job_updated', workspaceId, entityId, summary });
 
@@ -46,7 +53,7 @@ export async function getMediaJobs(workspaceId: string) {
     db
       .select({
         id: mediaJobs.id, kind: mediaJobs.kind, prompt: mediaJobs.prompt, style: mediaJobs.style, shape: mediaJobs.shape, seconds: mediaJobs.seconds, status: mediaJobs.status,
-        credits: mediaJobs.credits, error: mediaJobs.error, resultId: mediaJobs.resultId, plan: mediaJobs.plan, startPictureId: mediaJobs.startPictureId, createdAt: mediaJobs.createdAt, startedAt: mediaJobs.startedAt, finishedAt: mediaJobs.finishedAt,
+        credits: mediaJobs.credits, error: mediaJobs.error, resultId: mediaJobs.resultId, plan: mediaJobs.plan, poster: mediaJobs.poster, startPictureId: mediaJobs.startPictureId, createdAt: mediaJobs.createdAt, startedAt: mediaJobs.startedAt, finishedAt: mediaJobs.finishedAt,
         model: sql<string | null>`coalesce(${brandAssets.aiModel}, ${mediaAssets.model})`, bytes: sql<number | null>`coalesce(${brandAssets.bytes}, ${mediaAssets.fileBytes})`,
         /** A picture can be deleted from the library later. */
         resultExists: sql<boolean>`(${mediaAssets.id} IS NOT NULL OR (${brandAssets.id} IS NOT NULL AND ${brandAssets.deletedAt} IS NULL))`,
@@ -76,16 +83,24 @@ export async function addMediaJob(workspaceId: string, input: { kind: MediaKind;
   const { quotas } = await getCustomerPortalOverview(workspaceId);
   for (const scene of plan?.scenes ?? []) {
     await requirePicture(workspaceId, scene.pictureId);
-    if (scene.clipId && !(await findVideo(workspaceId, scene.clipId, 'video'))) throw new HttpError(404, 'An AI clip in this video was not found. It may have been deleted.');
+    if (scene.clipId && !(await findVideo(workspaceId, scene.clipId, 'video', 'upload'))) throw new HttpError(404, 'A clip in this video was not found. It may have been deleted.');
   }
-  const credits = plan ? reelCredits(plan.voice) : MEDIA_CREDITS[kind];
-  const job = await db.transaction(async (tx) => {
+  const job = await insertJob(workspaceId, quotas.aiCredits.remaining, { ...input, credits: plan ? reelCredits(plan.voice) : MEDIA_CREDITS[kind] });
+  changed(workspaceId, job.id);
+  kick();
+  return job;
+}
+
+/** Checks the limits and writes the job down. */
+async function insertJob(workspaceId: string, creditsLeft: number, values: Omit<typeof mediaJobs.$inferInsert, 'id' | 'workspaceId'> & { kind: MediaKind }) {
+  const { kind, credits } = values;
+  return db.transaction(async (tx) => {
     // One at a time per workspace, so two clicks cannot both use the last credits.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`media:${workspaceId}`}))`);
     const [open] = await tx.select({ n: count(), credits: sum(mediaJobs.credits) }).from(mediaJobs).where(and(eq(mediaJobs.workspaceId, workspaceId), inArray(mediaJobs.status, OPEN)));
     if (open.n >= MAX_WAITING) throw new HttpError(409, `${MAX_WAITING} are already being made. Please wait until one is ready.`);
-    const left = quotas.aiCredits.remaining - Number(open.credits ?? 0);
-    if (left < credits) throw new HttpError(402, `This needs ${credits} AI credits. You have ${Math.max(0, left)} left this month.`);
+    const left = creditsLeft - Number(open.credits ?? 0);
+    if (credits > 0 && left < credits) throw new HttpError(402, `This needs ${credits} AI credits. You have ${Math.max(0, left)} left this month.`);
     if (isPictureKind(kind)) {
       const [have] = await tx.select({ n: count() }).from(brandAssets).where(and(eq(brandAssets.workspaceId, workspaceId), sql`${brandAssets.deletedAt} IS NULL`));
       if (have.n + open.n >= MAX_PICTURES) throw new HttpError(409, `You can keep up to ${MAX_PICTURES} pictures. Delete some you no longer use.`);
@@ -93,12 +108,9 @@ export async function addMediaJob(workspaceId: string, input: { kind: MediaKind;
       const [have] = await tx.select({ n: count() }).from(mediaJobs).where(and(eq(mediaJobs.workspaceId, workspaceId), inArray(mediaJobs.kind, VIDEOS), inArray(mediaJobs.status, [...OPEN, 'done'])));
       if (have.n >= MAX_VIDEOS) throw new HttpError(409, `You can keep up to ${MAX_VIDEOS} videos. Save the ones you need to your device and delete some here.`);
     }
-    const [row] = await tx.insert(mediaJobs).values({ ...input, id: `mj-${crypto.randomBytes(10).toString('hex')}`, workspaceId, credits }).returning({ id: mediaJobs.id });
+    const [row] = await tx.insert(mediaJobs).values({ ...values, id: `mj-${crypto.randomBytes(10).toString('hex')}`, workspaceId }).returning();
     return row;
   });
-  changed(workspaceId, job.id);
-  kick();
-  return job;
 }
 
 /** Stops a job that is not ready, or removes a finished one. A finished picture stays in the library, a video is deleted. */
@@ -111,6 +123,7 @@ export async function removeMediaJob(workspaceId: string, id: string) {
   if (!isPictureKind(made.kind) && made.resultId) await deleteMediaAsset(workspaceId, made.resultId, async (tx) => ([job] = await tx.delete(mediaJobs).where(where).returning()));
   else [job] = await db.delete(mediaJobs).where(where).returning();
   if (!job) throw gone;
+  receiving.get(id)?.abort();
   if (job.remoteId && OPEN.includes(job.status)) void dropVideo(job.remoteId);
   changed(workspaceId, id);
   return job;
@@ -123,7 +136,7 @@ async function findVideo(workspaceId: string, id: string, ...kinds: MediaKind[])
 }
 
 export async function loadMadeVideo(workspaceId: string, id: string) {
-  const asset = await findVideo(workspaceId, id, 'video', 'reel');
+  const asset = await findVideo(workspaceId, id, 'video', 'reel', 'upload');
   const file = asset ? await readMediaFile(workspaceId, asset) : null;
   if (!file) throw new HttpError(404, 'This video is not available.');
   return file;
@@ -132,7 +145,7 @@ export async function loadMadeVideo(workspaceId: string, id: string) {
 // ---- the work in the background ----
 
 /** Takes the next step of one job. SKIP LOCKED: several servers never take the same one. */
-async function takeNext(kind: MediaKind): Promise<Job | undefined> {
+async function takeNext(kind: WorkerKind): Promise<Job | undefined> {
   const [job] = await db
     .update(mediaJobs)
     .set({
@@ -163,7 +176,7 @@ async function fail(job: Job, error: string) {
 async function finish(job: Job, resultId: string) {
   const [row] = await db.update(mediaJobs).set({ status: 'done', resultId, finishedAt: new Date(), error: null }).where(mine(job)).returning({ id: mediaJobs.id });
   if (!row) return false;
-  await recordWorkspaceUsageDelta(job.workspaceId, { aiCreditsUsed: job.credits, aiCostUsd: null, ...(isPictureKind(job.kind) ? { imagesGenerated: 1 } : { videosGenerated: 1 }) });
+  if (job.kind !== 'upload') await recordWorkspaceUsageDelta(job.workspaceId, { aiCreditsUsed: job.credits, aiCostUsd: null, ...(isPictureKind(job.kind) ? { imagesGenerated: 1 } : { videosGenerated: 1 }) });
   changed(job.workspaceId, job.id, `Your ${WHAT[job.kind as MediaKind]} is ready.`);
   return true;
 }
@@ -234,12 +247,12 @@ async function workOnReel(job: Job) {
   const scenes: SceneFiles[] = [];
   for (const s of plan.scenes) {
     const picture = s.pictureId ? await loadPicture(job.workspaceId, s.pictureId) : null;
-    const clipAsset = s.clipId ? await findVideo(job.workspaceId, s.clipId, 'video') : null;
+    const clipAsset = s.clipId ? await findVideo(job.workspaceId, s.clipId, 'video', 'upload') : null;
     const clip = clipAsset ? await readMediaFile(job.workspaceId, clipAsset) : null;
     if ((s.pictureId && !picture) || (s.clipId && !clip)) return fail(job, 'A picture or clip of this video was deleted. No credits were used.');
     if (Date.now() > deadline) throw new MediaServerError('The voice took too long.', true);
     const voice = plan.voice && s.speech ? await makeSpeech(s.speech, plan.voice) : null;
-    scenes.push({ picture: picture?.data ?? null, clip: clip?.data ?? null, text: s.text, speech: s.speech, voice, seconds: s.seconds });
+    scenes.push({ picture: picture?.data ?? null, clip: clip?.data ?? null, clipFrom: s.clipFrom ?? 0, clipSound: s.clipSound ?? false, text: s.text, speech: s.speech, voice, seconds: s.seconds });
   }
   if (!(await stillWanted(job))) return;
   const logo = brand.logoId && plan.ending ? await loadPicture(job.workspaceId, brand.logoId) : null;
@@ -250,12 +263,14 @@ async function workOnReel(job: Job) {
 }
 
 async function storeVideo(job: Job, data: Buffer, mimeType: string, by: { provider: string; model: string }) {
+  await db.update(mediaJobs).set({ poster: await makePoster(data) }).where(mine(job));
   const asset = await saveMedia({ workspaceId: job.workspaceId, title: nameOf(job), mediaType: 'video', ...by, prompt: job.prompt, mimeType }, data);
-  if (await finish(job, asset.id)) await recordActivity(db, { workspaceId: job.workspaceId, type: 'video.added', entityType: 'video', entityId: asset.id, properties: { made: job.kind === 'reel' ? 'studio' : 'ai' } });
+  if (await finish(job, asset.id)) await recordActivity(db, { workspaceId: job.workspaceId, type: 'video.added', entityType: 'video', entityId: asset.id, properties: { made: job.kind === 'reel' ? 'studio' : job.kind === 'upload' ? 'upload' : 'ai' } });
   else await db.delete(mediaAssets).where(eq(mediaAssets.id, asset.id));
 }
 
-const WORK: Record<MediaKind, (job: Job) => Promise<unknown>> = { picture: workOnPicture, edit: workOnEdit, cutout: workOnCutout, video: (job) => workOnVideo(job), reel: workOnReel };
+type WorkerKind = (typeof MADE_KINDS)[number];
+const WORK: Record<WorkerKind, (job: Job) => Promise<unknown>> = { picture: workOnPicture, edit: workOnEdit, cutout: workOnCutout, video: (job) => workOnVideo(job), reel: workOnReel };
 
 async function workOnVideo(job: Job) {
   if (!job.remoteId) {
@@ -283,7 +298,7 @@ async function workOnVideo(job: Job) {
 }
 
 /** Does one step. Returns false when there is nothing to do. */
-export async function doMediaStep(kind: MediaKind): Promise<boolean> {
+export async function doMediaStep(kind: WorkerKind): Promise<boolean> {
   if (!isKindReady(kind)) return false;
   const job = await takeNext(kind);
   if (!job) return false;
@@ -309,10 +324,107 @@ export async function doMediaStep(kind: MediaKind): Promise<boolean> {
   return true;
 }
 
-let timer: ReturnType<typeof setInterval> | null = null;
-const active: Record<MediaKind, number> = { picture: 0, edit: 0, cutout: 0, video: 0, reel: 0 };
+// ---- videos that customers upload ----
 
-async function work(kind: MediaKind) {
+/** The file is only on the server that receives it, so that server does all the work. */
+const receiving = new Map<string, AbortController>();
+const converting = new Set<Promise<unknown>>();
+const MAX_RECEIVING = 8;
+/** Renewed every minute by the server that has the file. */
+const UPLOAD_ALIVE = sql<Date>`now() + interval '5 minutes'`;
+const AGAIN = 'The server was restarted. Please upload the video again.';
+let conversions: Promise<unknown> = Promise.resolve();
+
+/** Takes a file as it arrives. The answer comes when it is complete and really is a video; the rest happens in the background. */
+export async function receiveVideo(workspaceId: string, name: string, body: Readable): Promise<{ id: string }> {
+  if (!canTakeVideos()) throw new HttpError(503, 'Uploading videos is not available yet.');
+  if (receiving.size >= MAX_RECEIVING) throw new HttpError(503, 'Many videos are being uploaded right now. Please try again in a few minutes.');
+  const job = await insertJob(workspaceId, 0, { kind: 'upload', prompt: name, style: '', shape: 'square', credits: 0, status: 'running', startedAt: new Date(), nextAt: new Date(Date.now() + 300_000) });
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, stopping.signal]);
+  receiving.set(job.id, stop);
+  changed(workspaceId, job.id);
+  let dir = '';
+  const cleanUp = async () => {
+    receiving.delete(job.id);
+    if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  };
+  try {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'upload-'));
+    await receiveFile(body, path.join(dir, 'in.video'), signal);
+    const facts = await inspectVideo(dir, 'in.video', signal);
+    const work = conversions.then(async () => {
+      // One at a time: it keeps the processor busy.
+      if (!signal.aborted && (await stillWanted(job))) {
+        const made = await convertVideo(dir, 'in.video', facts, signal);
+        await db.update(mediaJobs).set({ seconds: Math.floor(made.seconds + 0.05), shape: made.shape }).where(mine(job));
+        await storeVideo(job, made.data, 'video/mp4', { provider: 'Uploaded', model: '' });
+      }
+      if (stopping.signal.aborted) await fail(job, AGAIN);
+    }).catch(async (err) => {
+      if (!stop.signal.aborted && !stopping.signal.aborted) console.error('An uploaded video could not be converted', { jobId: job.id, message: err instanceof Error ? err.message : String(err) });
+      await fail(job, stopping.signal.aborted ? AGAIN : err instanceof VideoProblem ? err.message : 'This video could not be read to the end. Try to export it again on your device.');
+    }).catch((err) => console.error('The result of an upload could not be saved', err)).finally(cleanUp);
+    conversions = work;
+    converting.add(work);
+    void work.finally(() => converting.delete(work));
+    return { id: job.id };
+  } catch (err) {
+    await cleanUp();
+    await db.delete(mediaJobs).where(eq(mediaJobs.id, job.id));
+    changed(workspaceId, job.id);
+    if (err instanceof VideoProblem) throw new HttpError(400, err.message);
+    if (stopping.signal.aborted) throw new HttpError(503, AGAIN);
+    if (stop.signal.aborted) throw new HttpError(409, 'The upload was stopped.');
+    throw err;
+  }
+}
+
+async function receiveFile(body: Readable, file: string, signal: AbortSignal) {
+  const tooSlow = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => tooSlow.abort(), 60_000);
+  };
+  let bytes = 0;
+  const counted = new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      alive();
+      bytes += chunk.length;
+      done(bytes > MAX_UPLOAD_BYTES ? new VideoProblem(`A video can have up to ${MAX_UPLOAD_BYTES / 1_000_000} MB.`) : null, chunk);
+    },
+  });
+  alive();
+  try {
+    await pipeline(body, counted, createWriteStream(file), { signal: AbortSignal.any([signal, tooSlow.signal]) });
+  } catch (err) {
+    if (err instanceof VideoProblem || signal.aborted) throw err;
+    throw new HttpError(400, 'The video did not arrive completely. Check your connection and try again.');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (bytes === 0) throw new HttpError(400, 'The file is empty.');
+}
+
+/** After a crash nobody works on an upload any more. */
+async function endLostUploads() {
+  try {
+    if (receiving.size > 0) await db.update(mediaJobs).set({ nextAt: UPLOAD_ALIVE }).where(and(inArray(mediaJobs.id, [...receiving.keys()]), eq(mediaJobs.status, 'running')));
+    await db
+      .update(mediaJobs)
+      .set({ status: 'failed', error: AGAIN, finishedAt: new Date() })
+      .where(and(eq(mediaJobs.kind, 'upload'), eq(mediaJobs.status, 'running'), sql`${mediaJobs.nextAt} < now()`));
+  } catch (err) {
+    console.error('Lost uploads could not be ended', err);
+  }
+}
+
+let sweeper: ReturnType<typeof setInterval> | null = null;
+let timer: ReturnType<typeof setInterval> | null = null;
+const active: Record<WorkerKind, number> = { picture: 0, edit: 0, cutout: 0, video: 0, reel: 0 };
+
+async function work(kind: WorkerKind) {
   active[kind] += 1;
   try {
     while (timer && (await doMediaStep(kind)));
@@ -327,7 +439,7 @@ function kick() {
   if (!timer) return;
   const parallel = parsePositiveInt(process.env.MEDIA_PARALLEL, 2, 1, 16);
   // A video from own pictures keeps this server's processor busy, so only one at a time here.
-  for (const kind of MEDIA_KINDS) if (isKindReady(kind) && active[kind] < (kind === 'reel' ? 1 : parallel)) void work(kind);
+  for (const kind of MADE_KINDS) if (isKindReady(kind) && active[kind] < (kind === 'reel' ? 1 : parallel)) void work(kind);
 }
 
 export function startMediaWorker(): void {
@@ -335,12 +447,17 @@ export function startMediaWorker(): void {
   stopping = new AbortController();
   timer = setInterval(kick, parsePositiveInt(process.env.MEDIA_INTERVAL_SECONDS, 3, 1, 60) * 1000);
   timer.unref();
+  sweeper = setInterval(() => void endLostUploads(), 60_000);
+  sweeper.unref();
+  void endLostUploads();
 }
 
 /** Hands unfinished work over at once, so a new version of the app does not make customers wait. */
 export async function stopMediaWorker(): Promise<void> {
   if (timer) clearInterval(timer);
   timer = null;
+  if (sweeper) clearInterval(sweeper);
   stopping.abort();
+  await Promise.allSettled(converting);
   await Promise.all([...inHand.values()].map((job) => later(job, 0, { status: 'queued' }))).catch((err) => console.error('Unfinished AI work could not be handed over', err));
 }

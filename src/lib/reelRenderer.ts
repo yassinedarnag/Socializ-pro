@@ -26,6 +26,8 @@ const MAX_PIXELS = 8192 * 8192;
 export interface SceneFiles {
   picture: Buffer | null;
   clip: Buffer | null;
+  clipFrom: number;
+  clipSound: boolean;
   text: string;
   speech: string;
   /** Sound file with the speech, or null. */
@@ -40,7 +42,7 @@ export interface ReelInput {
   brand: { name: string; color: string; background: string; logo: Buffer | null };
 }
 
-const program = () => process.env.FFMPEG_PATH?.trim() || 'ffmpeg';
+export const program = () => process.env.FFMPEG_PATH?.trim() || 'ffmpeg';
 let found: boolean | undefined;
 /** Asked once: is FFmpeg here, with everything we use? */
 export function canMakeReels(): boolean {
@@ -51,10 +53,10 @@ export function canMakeReels(): boolean {
   return found;
 }
 
-function run(args: string[], cwd: string, signal?: AbortSignal): Promise<Buffer> {
+export function run(args: string[], cwd: string, signal?: AbortSignal, { timeout = REEL_TIMEOUT_MS, command = program(), quiet = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y'] } = {}): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     // Only files of the working folder may be opened, never an address inside a file.
-    const child = spawn(program(), ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...args], { cwd, env: { PATH: process.env.PATH ?? '' }, signal, killSignal: 'SIGKILL', timeout: REEL_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(command, [...quiet, ...args], { cwd, env: { PATH: process.env.PATH ?? '' }, signal, killSignal: 'SIGKILL', timeout, stdio: ['ignore', 'pipe', 'pipe'] });
     try {
       if (child.pid) os.setPriority(child.pid, 10); // the website stays fast
     } catch {
@@ -171,7 +173,7 @@ export async function renderReel(input: ReelInput, signal?: AbortSignal): Promis
   try {
     const sources: string[] = [];
     const filters: string[] = [];
-    const sound: Array<{ at: number; data: Buffer }> = [];
+    const sound: Array<{ at: number; data: Buffer; part: number }> = [];
     const lengths: number[] = [];
     let inputs = 0;
     let start = 0;
@@ -184,20 +186,31 @@ export async function renderReel(input: ReelInput, signal?: AbortSignal): Promis
       return inputs++;
     };
 
-    const scenes = [...input.scenes.map((s) => ({ ...s, ending: false })), ...(input.ending ? [{ picture: null, clip: null, text: input.ending, speech: '', voice: null, seconds: ENDING_SECONDS, ending: true }] : [])];
+    const scenes = [...input.scenes.map((s) => ({ ...s, ending: false })), ...(input.ending ? [{ picture: null, clip: null, clipFrom: 0, clipSound: false, text: input.ending, speech: '', voice: null, seconds: ENDING_SECONDS, ending: true }] : [])];
     for (const [i, scene] of scenes.entries()) {
       let seconds = scene.seconds;
       if (scene.voice) {
         const spoken = await run(['-protocol_whitelist', 'file,pipe', '-i', await save(`v${i}.sound`, scene.voice), '-vn', '-t', '60', '-af', 'silenceremove=start_periods=1:start_threshold=-50dB', '-ac', '1', '-ar', String(SOUND_RATE), '-f', 's16le', 'pipe:1'], dir, signal);
         seconds = sceneSeconds(scene, spoken.length / 2 / SOUND_RATE);
-        sound.push({ at: start + 0.35, data: spoken });
+        sound.push({ at: start + 0.35, data: spoken, part: 1 });
       }
       const frames = Math.round(seconds * FPS);
       let back: string;
       if (scene.clip) {
         const type = videoType(scene.clip);
         if (!type) throw new Error('A clip is not a video.');
-        const n = add('-f', type === 'video/mp4' ? 'mov' : 'matroska', '-protocol_whitelist', 'file', '-stream_loop', '-1', '-t', String(seconds), '-i', await save(`c${i}.clip`, scene.clip));
+        const file = await save(`c${i}.clip`, scene.clip);
+        const open = ['-f', type === 'video/mp4' ? 'mov' : 'matroska', '-protocol_whitelist', 'file', '-stream_loop', '-1', '-ss', String(scene.clipFrom), '-t', String(seconds), '-i', file];
+        const n = add(...open);
+        if (scene.clipSound) {
+          const fade = `afade=t=in:d=0.25,afade=t=out:st=${(seconds - CHANGE_SECONDS).toFixed(2)}:d=${CHANGE_SECONDS}`;
+          const heard = await run([...open, '-vn', '-map', '0:a:0', '-af', fade, '-ac', '1', '-ar', String(SOUND_RATE), '-f', 's16le', 'pipe:1'], dir, signal).catch((err) => {
+            if (signal?.aborted) throw err;
+            return null; // no sound in this video
+          });
+          // Under a spoken voice it stays in the background.
+          if (heard) sound.push({ at: start, data: heard, part: scene.voice ? 0.2 : 1 });
+        }
         back = `[${n}:v]fps=${FPS},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h}`;
       } else {
         const n = add('-i', await save(`p${i}.jpg`, await drawBackground(scene.picture, w * ROOM, h * ROOM, input.brand, scene.text !== '')));
@@ -226,7 +239,14 @@ export async function renderReel(input: ReelInput, signal?: AbortSignal): Promis
 
     // One sound track. Without speech it is silent: some networks refuse a video without sound.
     const track = Buffer.alloc(Math.ceil(total * SOUND_RATE) * 2);
-    for (const s of sound) s.data.copy(track, Math.round(s.at * SOUND_RATE) * 2);
+    for (const s of sound) {
+      const from = Math.round(s.at * SOUND_RATE);
+      const count = Math.min(Math.floor(s.data.length / 2), track.length / 2 - from);
+      for (let i = 0; i < count; i += 1) {
+        const mixed = track.readInt16LE((from + i) * 2) + s.data.readInt16LE(i * 2) * s.part;
+        track.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(mixed))), (from + i) * 2);
+      }
+    }
     const audio = add('-f', 's16le', '-ar', String(SOUND_RATE), '-ac', '1', '-i', await save('sound.raw', track));
     filters.push(`[${audio}:a]${sound.length > 0 ? `loudnorm=I=-16:TP=-1.5:LRA=11,aresample=${SOUND_RATE},` : ''}aformat=channel_layouts=stereo[a]`);
 
