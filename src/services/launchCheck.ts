@@ -1,5 +1,5 @@
-import { askModel, isMediaReady } from '../lib/mediaServer.ts';
-import { MEDIA_KINDS } from '../utils/mediaPrompts.ts';
+import { askModel, isServerSet, SERVER_KINDS, serverSetting, type ServerKind } from '../lib/mediaServer.ts';
+import { canMakeReels } from '../lib/reelRenderer.ts';
 import { getPublicAppUrl } from '../config/env.ts';
 import { isPrivateOrUnsafeHost } from '../utils/ragEngine.ts';
 import { getSharedGeminiClient } from '../lib/agentPlatform.ts';
@@ -16,6 +16,8 @@ import { checkStripeSetup, isStripeConfigured } from './stripeBilling.ts';
 export type LaunchStatus = 'ready' | 'look' | 'missing';
 export interface LaunchItem { key: string; label: string; status: LaunchStatus; note: string }
 export interface LiveResult { key: string; label: string; ok: boolean; note: string }
+
+const MEDIA_LABELS: Record<ServerKind, string> = { picture: 'AI pictures', edit: 'Changing pictures with words', cutout: 'Removing backgrounds', video: 'AI video clips', speech: 'Voice for videos' };
 
 /** What the settings say. Values of secrets are never part of the answer. */
 export function launchItems(env: NodeJS.ProcessEnv, visitor: { ip: string; forwarded: boolean }): LaunchItem[] {
@@ -38,8 +40,10 @@ export function launchItems(env: NodeJS.ProcessEnv, visitor: { ip: string; forwa
 
   add('ai', 'AI writing', has('GEMINI_API_KEY') ? 'ready' : 'missing', has('GEMINI_API_KEY') ? 'A Gemini key is set.' : 'Set GEMINI_API_KEY. Until then customers get simple templates.');
 
-  const media = [isMediaReady('picture', env) && 'pictures', isMediaReady('video', env) && 'videos'].filter(Boolean);
-  add('media', 'AI pictures and videos', media.length === 2 ? 'ready' : 'look', media.length === 2 ? 'Both servers are set.' : `${media.length ? `Only ${media[0]} are set up.` : 'Not set up.'} This is optional: set IMAGE_GEN_BASE_URL and VIDEO_GEN_BASE_URL. Customers see "not available yet" until then.`);
+  const reels = canMakeReels();
+  add('reels', 'Videos from own pictures', reels ? 'ready' : 'look', reels ? 'FFmpeg is installed. Customers can make videos now.' : 'FFmpeg with libx264 was not found on this server. Install it, or use the Dockerfile. Customers see "not available yet" until then.');
+  const unset = SERVER_KINDS.filter((kind) => !isServerSet(kind, env));
+  add('media', 'AI pictures, voice and video', unset.length === 0 ? 'ready' : 'look', unset.length === 0 ? 'All servers are set.' : `Optional. Not set up: ${unset.map((kind) => `${MEDIA_LABELS[kind].toLowerCase()} (${serverSetting(kind)})`).join(', ')}. Customers see "not available yet" for these.`);
 
   const stripeKey = env.STRIPE_SECRET_KEY?.trim() ?? '';
   if (!isStripeConfigured(env)) add('payments', 'Card payments', 'missing', 'Set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and APP_URL.');
@@ -80,8 +84,8 @@ async function checkAi(): Promise<LiveResult> {
 
 async function checkMedia(): Promise<LiveResult[]> {
   return Promise.all(
-    MEDIA_KINDS.filter((kind) => isMediaReady(kind)).map(async (kind) => {
-      const result = { key: `media_${kind}`, label: `AI ${kind}s` };
+    SERVER_KINDS.filter((kind) => isServerSet(kind)).map(async (kind) => {
+      const result = { key: `media_${kind}`, label: MEDIA_LABELS[kind] };
       try {
         const model = await askModel(kind);
         return { ...result, ok: true, note: model ? `The server answered. It runs ${model}.` : 'The server answered.' };

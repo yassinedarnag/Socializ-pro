@@ -434,7 +434,7 @@ export function Wave4FrontierTab({
             </div>
           </div>
           <label htmlFor="stack-tier" className="block text-[11px] text-slate-400">
-            Select target infrastructure tier to export a complete local Docker Compose + server env stack (Ollama, Faster-Whisper, Kokoro TTS, Docling, ComfyUI, vLLM).
+            Select target infrastructure tier to export a complete local Docker Compose + server env stack (Ollama, Faster-Whisper, Kokoro TTS, Docling, vLLM-Omni, vLLM).
           </label>
           <select id="stack-tier" value={stackTier} onChange={(e) => setStackTier(e.target.value as typeof stackTier)} className={inputCls}>
             <option value="edge_8gb">Small computer, 8GB</option>
@@ -543,16 +543,16 @@ export function Wave4FrontierTab({
         <Panel className="p-4 space-y-4">
           <div className="space-y-2.5">
             <h3 className="font-display text-sm font-bold text-white flex items-center gap-2">
-              <Wand2 className="h-4 w-4 text-fuchsia-400" /> Image Edit, Upscale &amp; Background Cutout (FLUX Kontext / Real-ESRGAN / RMBG)
+              <Wand2 className="h-4 w-4 text-fuchsia-400" /> Change, Enlarge or Cut Out a Picture
             </h3>
-            <NotSetUp ready={data.serverTools.imageEdit} setting="IMAGE_EDIT_BASE_URL" />
+            {editOp !== 'upscale' && <NotSetUp ready={editOp === 'edit' ? data.serverTools.imageEdit : data.serverTools.cutout} setting={editOp === 'edit' ? 'IMAGE_EDIT_BASE_URL' : 'CUTOUT_BASE_URL'} />}
             <p className="text-[11px] text-slate-400">
-              Uses <code className="text-orange-300">IMAGE_EDIT_BASE_URL</code> for pixel transformation or outputs an instant ComfyUI recipe.
+              Words: FLUX.2 klein 4B. Background: rembg. Both are open source and allow business use. Enlarging is computed by this app and adds no new detail.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <select aria-label="Image edit operation" value={editOp} onChange={(e) => setEditOp(e.target.value as typeof editOp)} className={inputCls}>
                 <option value="edit">Edit with words</option>
-                <option value="upscale">Make 4x larger</option>
+                <option value="upscale">Make 2x larger</option>
                 <option value="remove_bg">Remove background</option>
               </select>
               <input
@@ -583,7 +583,7 @@ export function Wave4FrontierTab({
               />
               <button
                 type="button"
-                disabled={editBusy || !editImgDataUrl || !data.serverTools.imageEdit}
+                disabled={editBusy || !editImgDataUrl || (editOp === 'edit' && (!data.serverTools.imageEdit || !editInstr.trim())) || (editOp === 'remove_bg' && !data.serverTools.cutout)}
                 onClick={async () => {
                   setEditBusy(true);
                   try {

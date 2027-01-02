@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildMediaPrompt, isRefusedPrompt, PICTURE_SIZES, VIDEO_SIZES, videoFrames, videoType } from './mediaPrompts.ts';
+import { buildMediaPrompt, editSize, isRefusedPrompt, PICTURE_SIZES, VIDEO_SIZES, videoFrames, videoType } from './mediaPrompts.ts';
 
 test('the words of the customer come first, then the style', () => {
   assert.equal(buildMediaPrompt('  A cup of\n coffee ', 'photo', 'picture'), 'A cup of coffee. Realistic photo, natural light, sharp focus.');
@@ -16,6 +16,10 @@ test('plainly unsuitable wishes are refused, ordinary business words are not', (
 test('sizes and lengths fit the common open models', () => {
   for (const size of [...Object.values(PICTURE_SIZES), ...Object.values(VIDEO_SIZES)]) for (const side of size.split('x')) assert.equal(Number(side) % 32, 0, size);
   assert.deepEqual([videoFrames(5, 24), videoFrames(3, 24), videoFrames(5, 16)], [121, 73, 81]);
+});
+
+test('a changed picture keeps its shape', () => {
+  assert.deepEqual([editSize(1200, 800), editSize(800, 1200), editSize(500, 500), editSize(5000, 100)], ['1248x832', '832x1248', '1024x1024', '1776x592']);
 });
 
 test('a video is recognised by its content', () => {

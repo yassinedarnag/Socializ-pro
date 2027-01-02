@@ -473,7 +473,7 @@ export function ContentStudioModule({ data, onRefresh, apiCall, notify }: Module
                         setMediaBusyId(`sb-${asset.id}`);
                         try {
                           const res = await apiCall('/api/media/storyboard', { method: 'POST', body: JSON.stringify({ workspaceId: data.activeWorkspaceId, brief: `${asset.title}: ${asset.body.slice(0, 700)}`, platform: 'Reels / Shorts / LinkedIn' }) });
-                          setCreativePack({ assetId: asset.id, kind: 'Video Storyboard (Wan 2.1 / LTX-Video)', data: res.structured });
+                          setCreativePack({ assetId: asset.id, kind: 'Video Storyboard (Wan 2.2)', data: res.structured });
                           notify('Video storyboard saved to Media Assets.', 'success');
                           await onRefresh();
                         } catch (err) {

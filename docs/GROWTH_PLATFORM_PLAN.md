@@ -19,7 +19,7 @@ Status words used here:
 | 9 | Marketing Attribution | **Complete for landing pages and forms** | Visits, leads and sales by channel, campaign and post; 3 ways to credit a sale; cost per lead. No ad accounts, no tracking on other websites |
 | 10 | Customer Journey Mapping | **Complete (first version)** | How far each month's leads got, time per step, the story of each customer |
 | 3 | Email, SMS, WhatsApp | Email built, **not tested live**. SMS and WhatsApp not started | Consent list, campaigns with approval and planning, unsubscribe, delivery reports, results. A stand-in that sends nothing |
-| 8 | Brand & Creative Studio | **Complete (AI wording and LinkedIn pictures not tested live)** | Picture library, logo and colors, graphics in three sizes, pictures in posts and landing pages, results with and without pictures. No AI pictures, no video files |
+| 8 | Brand & Creative Studio | **Complete (AI wording and LinkedIn pictures not tested live)** | Picture library, logo and colors, graphics in three sizes, pictures in posts and landing pages, results with and without pictures. Videos from own pictures and AI pictures came later: [SCALING.md](SCALING.md) |
 | 5 | Competitor Intelligence | **Complete for public web pages (AI wording not tested live)** | Up to 10 competitors, 5 pages each, read weekly. Changed prices, offers and texts, comparison with the own offer, advice. No social networks, ads or search positions |
 | 11 | Growth Forecasting | **Complete (AI wording not tested live)** | Revenue, leads and customers for this month and the next two, always as a range, compared with goals; earlier forecasts compared with real results. Needs 6 full months of records |
 | 17 | What-If Simulator | **Complete (AI wording not tested live)** | What follows from a change in visits, requests, closing, sales per customer, ads or costs. Plans can be started and compared with real months |
@@ -391,7 +391,7 @@ picture to a real LinkedIn account.
 - LinkedIn gets the picture first and the post after that. If the picture fails, nothing is posted. Without its picture, a post is
   never sent.
 - The comparison of posts with and without a picture shows counts only, and says that it proves nothing.
-- Not built: AI pictures, video files, several pictures in one post, SVG files, sending the description of a picture to LinkedIn,
+- Not built: publishing videos, music, several pictures in one post, SVG files, sending the description of a picture to LinkedIn,
   logo in emails and on the review and points pages, publishing pictures to other networks than LinkedIn.
 
 **Module 12:** 1–5 pass, with generated visits. It serves "new leads". For 6: run one test on a real page to its end.

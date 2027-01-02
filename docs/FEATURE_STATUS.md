@@ -33,8 +33,12 @@ Estimates and projections are called estimates.
 | Campaigns and ROI | Works with numbers typed in | No connection to Meta, Google or TikTok Ads |
 | Forecast and What If | Works | Simple statistics from own records, shown as a range. Needs 6 full months |
 | Picture library, graphics, video scripts | Works | |
-| AI pictures | Needs a server of yours | Tested with a real open model (Stable Diffusion XL). See [SCALING.md](SCALING.md) |
-| AI videos, 3 or 5 seconds | Needs a server of yours | Only tested with a stand-in, because real models need a graphics card. Customers download them; publishing videos is not built |
+| Videos from own pictures, with words, logo and movement | Works | Full HD, made by the app itself. No music. Customers download them |
+| Voice in these videos | Needs a small server | Tested with the real open model (Kokoro). Started by `deploy/docker-compose.yml` |
+| Remove a background | Needs a small server | Tested with the real open model (rembg). Started by `deploy/docker-compose.yml` |
+| Change a picture with words | Needs a graphics card | Tested with the real open model (FLUX.2 klein 4B), slowly on a processor |
+| New AI pictures | Needs a graphics card | Tested with a real open model (Stable Diffusion XL). See [SCALING.md](SCALING.md) |
+| AI video clips, 3 or 5 seconds | Needs a graphics card | Only tested with a stand-in, because real models need a graphics card. Customers download them; publishing videos is not built |
 | Team, roles, invitation links | Works | The customer sends the link; the app does not email it |
 | Plans, limits, card payments | Works, outside service not tested | Needs Stripe. Until then the plan buttons are off and say why |
 

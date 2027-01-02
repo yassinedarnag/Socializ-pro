@@ -571,3 +571,10 @@ html:not(.dark) .portal .bg-white:not(iframe) {
     font-size: 17.5px;
   }
 }
+
+/* Pictures without a background, and the moving preview of a video scene. */
+.see-through { background: repeating-conic-gradient(#cbd5e1 0 25%, #f1f5f9 0 50%) 0 0 / 20px 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .reel-zoom { animation: reel-zoom 6s linear both; }
+  @keyframes reel-zoom { to { transform: scale(1.12); } }
+}

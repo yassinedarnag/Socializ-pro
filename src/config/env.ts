@@ -8,6 +8,7 @@ export type ModalityCapabilityKey =
   | 'tts'
   | 'image_gen'
   | 'image_edit'
+  | 'cutout'
   | 'video_gen'
   | 'music_gen'
   | 'three_d_gen'
@@ -62,11 +63,12 @@ const CAPABILITY_DEFS: ReadonlyArray<{
   { key: 'openai_compat', label: 'OpenAI-Compatible Gateway (vLLM/Groq/Together)', envVar: 'OPENAI_COMPAT_API_KEY', openSource: true },
   { key: 'whisper', label: 'Whisper Speech-to-Text', envVar: 'WHISPER_BASE_URL', openSource: true },
   { key: 'tts', label: 'Open-Source TTS (Kokoro/LocalAI)', envVar: 'TTS_BASE_URL', openSource: true },
-  { key: 'image_gen', label: 'Image Generation (FLUX/SDXL)', envVar: 'IMAGE_GEN_BASE_URL', openSource: true },
-  { key: 'image_edit', label: 'Image Edit / Upscale / Cutout', envVar: 'IMAGE_EDIT_BASE_URL', openSource: true },
-  { key: 'video_gen', label: 'Video Generation (Wan 2.1/LTX-Video)', envVar: 'VIDEO_GEN_BASE_URL', openSource: true },
-  { key: 'music_gen', label: 'Music Generation (ACE-Step/MusicGen)', envVar: 'MUSIC_GEN_BASE_URL', openSource: true },
-  { key: 'three_d_gen', label: '3D Asset Generation (Hunyuan3D/TRELLIS)', envVar: 'THREE_D_GEN_BASE_URL', openSource: true },
+  { key: 'image_gen', label: 'Image Generation (Z-Image/Qwen-Image)', envVar: 'IMAGE_GEN_BASE_URL', openSource: true },
+  { key: 'image_edit', label: 'Changing pictures (FLUX.2 klein 4B)', envVar: 'IMAGE_EDIT_BASE_URL', openSource: true },
+  { key: 'cutout', label: 'Removing backgrounds (rembg)', envVar: 'CUTOUT_BASE_URL', openSource: true },
+  { key: 'video_gen', label: 'Video Generation (Wan 2.2)', envVar: 'VIDEO_GEN_BASE_URL', openSource: true },
+  { key: 'music_gen', label: 'Music Generation (ACE-Step)', envVar: 'MUSIC_GEN_BASE_URL', openSource: true },
+  { key: 'three_d_gen', label: '3D Asset Generation (TRELLIS/TripoSR)', envVar: 'THREE_D_GEN_BASE_URL', openSource: true },
   { key: 'nllb_translate', label: 'Batch Translation (NLLB-200/LibreTranslate)', envVar: 'NLLB_BASE_URL', openSource: true },
   { key: 'webhook_signing', label: 'HMAC Webhook Signing Secret', envVar: 'WEBHOOK_SIGNING_SECRET', openSource: true },
 ];
@@ -101,6 +103,7 @@ export function getServerTools(env: NodeJS.ProcessEnv = process.env): ServerTool
     transcribe: gemini || has('WHISPER_BASE_URL'),
     image: has('IMAGE_GEN_BASE_URL'),
     imageEdit: has('IMAGE_EDIT_BASE_URL'),
+    cutout: has('CUTOUT_BASE_URL'),
     video: has('VIDEO_GEN_BASE_URL'),
     music: has('MUSIC_GEN_BASE_URL'),
     ollama: has('OLLAMA_BASE_URL'),

@@ -5,13 +5,17 @@
  * must contain "test", so this can never write to a live database by accident.
  */
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
 import sharp from 'sharp';
+import { canMakeReels } from '../src/lib/reelRenderer.ts';
 
 const skip = (process.env.SQL_DB_NAME || '').includes('test') ? false : 'set SQL_* with a SQL_DB_NAME containing "test" to run';
 const PORT = 3987;
@@ -89,6 +93,22 @@ const fake = http.createServer((req, res) => {
       media.made += 1;
       const width = 64 + media.made; // every picture is a different one
       return void setTimeout(async () => send(200, { data: [{ b64_json: (await sharp({ create: { width, height: 64, channels: 3, background: '#c06020' } }).png().toBuffer()).toString('base64') }] }), media.delayMs);
+    }
+    if (path === '/ai.example.com/v1/images/edits') {
+      if (media.status !== 200) return send(media.status, { error: 'secret detail of the server' });
+      return void sharp({ create: { width: 96, height: 64, channels: 3, background: '#2060c0' } }).png().toBuffer().then((b) => send(200, { data: [{ b64_json: b.toString('base64') }] }));
+    }
+    // A background remover in the format of rembg: half of the picture becomes transparent.
+    if (path === '/cutout.example.com/api') return void res.writeHead(200, { 'Content-Type': 'text/html' }).end('<html></html>');
+    if (path === '/cutout.example.com/api/remove') return void sharp({ create: { width: 60, height: 60, channels: 4, background: '#00000000' } }).composite([{ input: { create: { width: 30, height: 60, channels: 4, background: '#d02020' } }, left: 0, top: 0 }]).png().toBuffer().then((b) => res.writeHead(200, { 'Content-Type': 'image/png' }).end(b));
+    // A voice in the format of Kokoro-FastAPI: a tone of four seconds.
+    if (path === '/voice.example.com/v1/audio/speech') {
+      if (media.status !== 200) return send(media.status, { error: 'secret detail of the server' });
+      const sound = Buffer.alloc(44 + 4 * 24_000 * 2);
+      sound.write('RIFF', 0); sound.writeUInt32LE(sound.length - 8, 4); sound.write('WAVEfmt ', 8); sound.writeUInt32LE(16, 16); sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22);
+      sound.writeUInt32LE(24_000, 24); sound.writeUInt32LE(48_000, 28); sound.writeUInt16LE(2, 32); sound.writeUInt16LE(16, 34); sound.write('data', 36); sound.writeUInt32LE(sound.length - 44, 40);
+      for (let i = 0; i < 4 * 24_000; i += 1) sound.writeInt16LE(Math.round(9000 * Math.sin(i / 9)), 44 + i * 2);
+      return void res.writeHead(200, { 'Content-Type': 'audio/wav' }).end(sound);
     }
     if (path === '/ai.example.com/v1/videos' && req.method === 'POST') {
       const id = `video-${media.videos.size + 1}`;
@@ -195,6 +215,9 @@ async function spawnServer(port: number, extra: Record<string, string> = {}): Pr
       PORT: String(port),
       IMAGE_GEN_BASE_URL: 'https://ai.example.com/v1',
       VIDEO_GEN_BASE_URL: 'https://ai.example.com/v1',
+      IMAGE_EDIT_BASE_URL: 'https://ai.example.com/v1',
+      CUTOUT_BASE_URL: 'https://cutout.example.com',
+      TTS_BASE_URL: 'https://voice.example.com/v1',
       FAKE_PROVIDER_URL: `http://127.0.0.1:${(fake.address() as AddressInfo).port}`,
       APP_URL: 'https://app.example.com',
       OWNER_SETUP_TOKEN: SETUP_TOKEN,
@@ -2773,7 +2796,7 @@ test('made pictures and videos are kept, and a big campaign budget always waits 
   const file = (id: string, auth = token) => fetch(`${BASE}/api/media-assets/${id}/file?workspaceId=${ws}`, { headers: { Authorization: `Bearer ${auth}` } });
 
   const tools = (await boot()).serverTools;
-  assert.deepEqual([tools.image, tools.video, tools.music, tools.speech], [true, true, false, false]);
+  assert.deepEqual([tools.image, tools.video, tools.music, tools.speech], [true, true, false, true]);
   const picture = await api('POST', '/api/media/generate-image', { prompt: 'A shop window' });
   assert.equal(picture.status, 200, JSON.stringify(picture.body));
   const stored = await file(picture.body.id);
@@ -2788,8 +2811,13 @@ test('made pictures and videos are kept, and a big campaign budget always waits 
   assert.equal((await api('POST', '/api/members', { email: 'x@example.com' })).status, 404, 'no invitation that leads nowhere');
   const music = await api('POST', '/api/media/generate-music', { prompt: 'Calm' });
   assert.equal(music.status, 502);
-  const edit = await api('POST', '/api/media/edit-image', { imageBase64: ONE_PIXEL, operation: 'upscale' });
-  assert.ok(edit.status >= 400 && /not set up/.test(edit.body.error), 'no recipe pretending to be a picture');
+  const size = async (answer: any) => { const m = await sharp(Buffer.from(answer.body.contentUrl.split(',')[1], 'base64')).metadata(); return [m.width, m.height, m.hasAlpha]; };
+  const changeFile = (operation: string, instruction = '') => api('POST', '/api/media/edit-image', { imageBase64: ONE_PIXEL, operation, instruction });
+  const larger = await changeFile('upscale');
+  assert.deepEqual([larger.body.model, (await size(larger)).slice(0, 2)], ['', [2, 2]], 'computed here, and no model is named');
+  assert.deepEqual(await size(await changeFile('remove_bg')), [60, 60, true]);
+  assert.deepEqual(await size(await changeFile('edit', 'Make it blue')), [96, 64, false]);
+  assert.match((await changeFile('edit')).body.error, /Write what should change/);
   await api('DELETE', `/api/media-assets/${picture.body.id}?workspaceId=${ws}`);
   assert.equal((await file(picture.body.id)).status, 404);
 
@@ -2837,7 +2865,7 @@ test('AI pictures and videos for customers: made, charged once, failed, stopped 
   const used = async () => (await pool.query('SELECT ai_credits_used, images_generated, videos_generated FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows.map((r) => [r.ai_credits_used, r.images_generated, r.videos_generated])[0];
 
   const before = await list();
-  assert.deepEqual([before.available, before.jobs, before.creditsLeft], [{ picture: true, video: true }, [], 300]);
+  assert.deepEqual([before.available, before.jobs, before.creditsLeft], [{ picture: true, edit: true, cutout: true, video: true, reel: canMakeReels(), voice: true }, [], 300]);
   for (const bad of [{ kind: 'music' }, { prompt: ' ' }, { prompt: 'x'.repeat(601) }, { style: 'x' }, { shape: 'x' }, { kind: 'video', seconds: 60 }]) assert.equal((await ask(bad)).status, 400, JSON.stringify(bad));
   assert.equal((await ask({ prompt: 'a nude person' })).status, 422);
   assert.equal((await ask({}, await stranger())).status, 403, 'not for other workspaces');
@@ -2909,6 +2937,95 @@ test('AI pictures and videos for customers: made, charged once, failed, stopped 
   assert.equal((await pool.query('SELECT 1 FROM media_assets WHERE workspace_id = $1', [u.ws])).rowCount, 0);
   assert.equal((await api('GET', '/api/customer/pictures')).body.pictures.length, 2);
   media.videoEnd = 'completed';
+});
+
+test('own pictures: changed with words, cut out, and made into a real video with text and a voice', { skip: skip || (!canMakeReels() && 'FFmpeg is not installed') }, async () => {
+  const u = await register('filmmaker', { 'X-Forwarded-For': '203.0.113.73' });
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, who = u) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: who.token, body: body && { workspaceId: u.ws, ...body } });
+  const ask = (body: object, who = u) => api('POST', '/api/customer/media-jobs', body, who);
+  const list = async () => (await api('GET', '/api/customer/media-jobs')).body;
+  const until = async (id: string, status: string) => {
+    for (let i = 0; i < 200; i += 1) {
+      const job = (await list()).jobs.find((j: any) => j.id === id);
+      if (job?.status === status) return job;
+      if (job?.status === 'failed') break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error(`${id} did not become ${status}: ${JSON.stringify((await list()).jobs)}\n${serverLog.slice(-1500)}`);
+  };
+  const used = async () => (await pool.query('SELECT ai_credits_used, images_generated, videos_generated FROM workspace_usage_monthly WHERE workspace_id = $1', [u.ws])).rows.map((r) => [r.ai_credits_used, r.images_generated, r.videos_generated])[0];
+  const jpeg = (width: number, height: number, background: string) => sharp({ create: { width, height, channels: 3, background } }).jpeg().toBuffer();
+  const upload = async (name: string, width: number, height: number, color: string) => (await api('POST', '/api/customer/pictures', { name, data: (await jpeg(width, height, color)).toString('base64'), small: (await jpeg(20, 20, color)).toString('base64') })).body.picture.id as string;
+  const [photo, wide] = [await upload('Cup', 1200, 800, '#20a040'), await upload('Shop front', 1600, 400, '#a04020')];
+  const library = async () => (await api('GET', '/api/customer/pictures')).body.pictures as any[];
+  const pictureFile = async (id: string) => sharp(Buffer.from(await (await fetch(`${BASE}/media/${id}`)).arrayBuffer()));
+
+  // Changing with words: the picture and its shape are sent, and the result counts as made by AI.
+  for (const bad of [{ kind: 'edit', prompt: 'x' }, { kind: 'cutout', prompt: 'x', style: 'white' }, { kind: 'cutout', prompt: 'x', style: 'photo', startPictureId: photo }]) assert.equal((await ask(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await ask({ kind: 'edit', prompt: 'Make it a nude', startPictureId: photo })).status, 422);
+  assert.equal((await call('POST', '/api/customer/media-jobs', { token: other.token, body: { workspaceId: other.ws, kind: 'edit', prompt: 'x', startPictureId: photo } })).status, 404, 'not with a picture of someone else');
+  const changed = await until((await ask({ kind: 'edit', prompt: 'Put it on marble', startPictureId: photo })).body.job.id, 'done');
+  const form = calls.filter((c) => c.path === '/ai.example.com/v1/images/edits').at(-1)!.body;
+  for (const part of ['Put it on marble', '1248x832', 'name="image"; filename="picture.jpg"']) assert.ok(form.includes(part), part);
+  assert.equal((await library()).find((p) => p.id === changed.resultId).aiModel, '');
+
+  // Cutting out: transparent as PNG, or on a color. A real photo does not become an AI picture, an AI picture stays one.
+  const clear = await until((await ask({ kind: 'cutout', prompt: 'Cup', style: 'transparent', startPictureId: photo })).body.job.id, 'done');
+  assert.ok(calls.filter((c) => c.path === '/cutout.example.com/api/remove').at(-1)!.body.includes('isnet-general-use'), 'never the model of rembg that is not for business');
+  assert.deepEqual([(await (await pictureFile(clear.resultId)).metadata()).hasAlpha, (await library()).find((p) => p.id === clear.resultId).aiModel], [true, null]);
+  const white = await until((await ask({ kind: 'cutout', prompt: 'Cup', style: 'white', startPictureId: changed.resultId })).body.job.id, 'done');
+  const pixel = await (await pictureFile(white.resultId)).extract({ left: 50, top: 30, width: 1, height: 1 }).raw().toBuffer();
+  assert.ok(pixel.every((v) => v > 250), 'white where it was empty');
+  assert.equal((await library()).find((p) => p.id === white.resultId).aiModel, '');
+  assert.deepEqual(await used(), [7, 3, 0]);
+
+  // A video: wrong input is refused, and nobody can use files of another workspace.
+  const scene = (more: object = {}) => ({ pictureId: null, clipId: null, text: 'Fresh bread', speech: '', seconds: 2, ...more });
+  const plan = { scenes: [scene({ pictureId: photo, text: `A "cup" & 50% <b>'off'; [0:v] قهوة`, speech: 'Come in and try it.' }), scene({ pictureId: wide, text: '' }), scene({ pictureId: clear.resultId }), scene()], look: 'lively', voice: 'af_heart', ending: 'Order today' };
+  const wish = { kind: 'reel', prompt: 'Autumn offer', shape: 'square', plan };
+  for (const bad of [{ scenes: [] }, { scenes: Array(11).fill(scene()) }, { scenes: [scene({ text: '' })] }, { scenes: [scene({ seconds: 99 })] }, { scenes: [scene({ pictureId: '../../etc/passwd' })] }, { look: 'x' }, { voice: 'x' }, { scenes: [scene()] }]) assert.equal((await ask({ ...wish, plan: { ...plan, ...bad } })).status, 400, JSON.stringify(bad));
+  assert.equal((await ask({ ...wish, plan: { ...plan, scenes: [scene({ clipId: `mj-${'0'.repeat(20)}` })], voice: null } })).status, 404);
+  assert.equal((await call('POST', '/api/customer/media-jobs', { token: other.token, body: { workspaceId: other.ws, ...wish } })).status, 404);
+
+  // The finished file is looked at with FFmpeg itself: size, length, picture and sound.
+  const reel = await until((await ask(wish)).body.job.id, 'done');
+  assert.deepEqual([reel.credits, await used(), reel.plan.scenes.length], [5, [12, 3, 1], 4]);
+  const spoken = JSON.parse(calls.filter((c) => c.path === '/voice.example.com/v1/audio/speech').at(-1)!.body);
+  assert.deepEqual([spoken.input, spoken.voice], ['Come in and try it.', 'af_heart']);
+  const watch = async (id: string, who = u) => fetch(`${BASE}/api/customer/media-jobs/${id}/file?workspaceId=${u.ws}`, { headers: { Authorization: `Bearer ${who.token}` } });
+  assert.equal((await watch(reel.id, other)).status, 403);
+  const answer = await watch(reel.id);
+  assert.equal(answer.headers.get('content-type'), 'video/mp4');
+  const file = path.join(os.tmpdir(), `reel-${run}.mp4`);
+  fs.writeFileSync(file, Buffer.from(await answer.arrayBuffer()));
+  try {
+    const ffmpeg = (...args: string[]) => spawnSync('ffmpeg', ['-hide_banner', '-nostdin', ...args], { maxBuffer: 20_000_000 });
+    const about = String(ffmpeg('-i', file, '-af', 'volumedetect', '-f', 'null', '-').stderr);
+    assert.match(about, /Video: h264 .*yuv420p.*1080x1080.*30 fps/);
+    assert.match(about, /Audio: aac .*48000 Hz, stereo/);
+    const [, minutes, seconds] = /Duration: 00:(\d\d):([\d.]+)/.exec(about)!;
+    // 4.9 (speech of 4 s) + 2 + 2 + 2 + 3 (ending), minus four changes of half a second.
+    assert.ok(Math.abs(Number(minutes) * 60 + Number(seconds) - 11.9) < 0.15, about);
+    assert.ok(Number(/max_volume: (-?[\d.]+)/.exec(about)![1]) > -20, 'the voice can be heard');
+    const colorAt = (time: string) => [...(ffmpeg('-loglevel', 'error', '-ss', time, '-i', file, '-frames:v', '1', '-vf', 'crop=20:20:900:100,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-').stdout as Buffer)];
+    const near = (a: number[], b: number[]) => a.length === 3 && a.every((v, i) => Math.abs(v - b[i]) < 25);
+    assert.ok(near(colorAt('2'), [32, 160, 64]), `first picture: ${colorAt('2')}`);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+
+  // The voice server is down: tried again later, not charged. A picture that is gone is said plainly.
+  media.status = 503;
+  const waiting = (await ask(wish)).body.job.id;
+  for (let i = 0; i < 50 && !(await pool.query(`SELECT 1 FROM media_jobs WHERE id = $1 AND attempts = 1 AND next_at < now() + interval '30 seconds'`, [waiting])).rowCount; i += 1) await new Promise((r) => setTimeout(r, 200));
+  media.status = 200;
+  assert.equal((await api('DELETE', `/api/customer/pictures/${wide}`, {})).status, 200);
+  await pool.query('UPDATE media_jobs SET next_at = now() WHERE id = $1', [waiting]);
+  await assert.rejects(until(waiting, 'done'), /was deleted\. No credits were used/);
+  assert.deepEqual(await used(), [12, 3, 1]);
+  assert.equal((await api('DELETE', `/api/customer/media-jobs/${reel.id}`, {})).status, 200);
+  assert.equal((await pool.query('SELECT 1 FROM media_assets WHERE workspace_id = $1', [u.ws])).rowCount, 0);
 });
 
 test('two servers on one database: shared news, shared limits, and everything is done once', { skip }, async () => {

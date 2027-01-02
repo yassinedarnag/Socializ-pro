@@ -925,7 +925,7 @@ export function registerEnterpriseRoutes(
     const providers = await db.select().from(aiProviders).where(eq(aiProviders.workspaceId, workspaceId));
     const offered = new Set(providers.filter((p) => p.status === 'active').flatMap((p) => [...p.discoveredModels, p.rerankEndpoint ? p.rerankModel : '']).map((m) => m.toLowerCase()).filter(Boolean));
     const named = new Set(
-      (['IMAGE_GEN', 'IMAGE_EDIT', 'VIDEO_GEN', 'MUSIC_GEN', 'THREE_D_GEN', 'TTS', 'WHISPER'] as const)
+      (['IMAGE_GEN', 'IMAGE_EDIT', 'CUTOUT', 'VIDEO_GEN', 'MUSIC_GEN', 'THREE_D_GEN', 'TTS', 'WHISPER'] as const)
         .filter((k) => flag(`${k}_BASE_URL`))
         .map((k) => (process.env[`${k}_MODEL`] ?? '').trim().toLowerCase())
         .filter(Boolean),
@@ -1393,7 +1393,7 @@ export function registerEnterpriseRoutes(
     }
   });
 
-  // 29. Open-Source 3D Asset & GLTF Spec Generator (Hunyuan3D-2 / TRELLIS / TripoSR)
+  // 29. Open-Source 3D Asset & GLTF Spec Generator (TRELLIS / TripoSR)
   app.post('/api/media/generate-3d', async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();
@@ -1515,7 +1515,7 @@ export function registerEnterpriseRoutes(
     }
   });
 
-  // 34. Expressive Voice Dubbing (Chatterbox / F5-TTS / CosyVoice 2 OR Gemini TTS)
+  // 34. Expressive Voice Dubbing (Chatterbox / CosyVoice 2 OR Gemini TTS)
   app.post('/api/media/dub-voice', async (req: AuthReq, res: Response) => {
     const b = req.body as Record<string, unknown>;
     const workspaceId = String(b.workspaceId || '').trim();

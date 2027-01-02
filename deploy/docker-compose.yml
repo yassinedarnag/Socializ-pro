@@ -1,4 +1,5 @@
-# The whole app on one machine: database, two copies of the app, and a web server in front.
+# The whole app on one machine: database, two copies of the app, a web server in front, and two small
+# open-source helpers that need no graphics card (a voice for videos, and removing backgrounds).
 # Settings are read from ../.env. Start:  docker compose -f deploy/docker-compose.yml up -d --build
 # More copies:                            APP_COPIES=4 docker compose -f deploy/docker-compose.yml up -d
 # See docs/SCALING.md.
@@ -16,6 +17,8 @@ x-app: &app
     SQL_USER: ${SQL_USER:-multiverse}
     SQL_PASSWORD: ${SQL_PASSWORD:?Set SQL_PASSWORD}
     SQL_DB_NAME: ${SQL_DB_NAME:-multiverse}
+    TTS_BASE_URL: http://voice:8880/v1
+    CUTOUT_BASE_URL: http://cutout:7000
 
 services:
   database:
@@ -46,6 +49,17 @@ services:
     depends_on:
       prepare: { condition: service_completed_successfully }
 
+  voice: # Kokoro-82M, Apache-2.0
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.7.2
+    restart: unless-stopped
+
+  cutout: # rembg, MIT. The app asks for the model IS-Net (Apache-2.0), downloaded at the first use.
+    image: danielgatis/rembg:2.0.100
+    command: ["s", "--host", "0.0.0.0", "--port", "7000", "--no-ui"]
+    environment: { REMBG_HOME: /models }
+    volumes: [cutout:/models]
+    restart: unless-stopped
+
   web:
     image: caddy:2
     restart: unless-stopped
@@ -59,4 +73,5 @@ services:
 
 volumes:
   database:
+  cutout:
   caddy:

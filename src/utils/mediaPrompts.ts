@@ -1,6 +1,16 @@
-/** What customers can choose when AI makes a picture or a video, and what is sent to the model. */
-export const MEDIA_KINDS = ['picture', 'video'] as const;
+/** What customers can choose when a picture or a video is made for them, and what is sent to the model. */
+/** picture: from words. edit: changes a picture as told. cutout: removes the background. video: a clip by an AI model. reel: a video from own pictures. */
+export const MEDIA_KINDS = ['picture', 'edit', 'cutout', 'video', 'reel'] as const;
 export type MediaKind = (typeof MEDIA_KINDS)[number];
+/** Ends up in the picture library. The others are video files. */
+export const isPictureKind = (kind: string) => kind === 'picture' || kind === 'edit' || kind === 'cutout';
+
+export const CUTOUT_BACKGROUNDS = [
+  { id: 'transparent', label: 'Transparent', hint: 'To put it on something else' },
+  { id: 'white', label: 'White', hint: 'For shops and marketplaces' },
+  { id: 'brand', label: 'My brand color', hint: 'The background color of your brand' },
+] as const;
+export type CutoutBackground = (typeof CUTOUT_BACKGROUNDS)[number]['id'];
 
 export const MEDIA_SHAPES = [
   { id: 'square', label: 'Square', hint: 'Instagram, LinkedIn' },
@@ -23,7 +33,7 @@ export const MEDIA_STYLES = [
 ] as const;
 export type MediaStyle = (typeof MEDIA_STYLES)[number]['id'];
 
-export const MEDIA_CREDITS: Record<MediaKind, number> = { picture: 5, video: 40 };
+export const MEDIA_CREDITS: Record<MediaKind, number> = { picture: 5, edit: 5, cutout: 1, video: 40, reel: 3 };
 export const MAX_PROMPT = 600;
 export const MAX_WAITING = 3;
 export const MAX_VIDEOS = 20;
@@ -39,6 +49,13 @@ export function buildMediaPrompt(prompt: string, style: string, kind: MediaKind)
   const words = kind === 'video' ? look.replace(/\bphoto\b/, 'video') : look; // "photo" would make a video stand still
   const text = prompt.trim().replace(/\s+/g, ' ');
   return `${text}${/[.!?]$/.test(text) ? '' : '.'} ${words}`.trim();
+}
+
+/** Nearest size the edit model accepts: same shape as the picture, about one megapixel, sides in steps of 16. */
+export function editSize(width: number, height: number): string {
+  const ratio = Math.min(3, Math.max(1 / 3, width / height));
+  const side = (n: number) => Math.round(n / 16) * 16;
+  return `${side(1024 * Math.sqrt(ratio))}x${side(1024 / Math.sqrt(ratio))}`;
 }
 
 /** Video models work with 8 pictures at a time, plus the first one. */

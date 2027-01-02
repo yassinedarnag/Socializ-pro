@@ -136,11 +136,12 @@ const OPEN_SOURCE_ENDPOINTS: ReadonlyArray<OpenSourceEndpointDef> = [
   { key: 'ollama', label: 'Ollama Local LLM & Embeddings', envVar: 'OLLAMA_BASE_URL', probePath: '/api/tags' },
   { key: 'whisper', label: 'Whisper Speech-to-Text', envVar: 'WHISPER_BASE_URL', probePath: '/health' },
   { key: 'tts', label: 'Open-Source TTS (Kokoro/LocalAI)', envVar: 'TTS_BASE_URL', probePath: '/health' },
-  { key: 'image_gen', label: 'Image Generation (FLUX/SDXL)', envVar: 'IMAGE_GEN_BASE_URL', probePath: '/health' },
-  { key: 'image_edit', label: 'Image Edit / Upscale / Cutout', envVar: 'IMAGE_EDIT_BASE_URL', probePath: '/health' },
-  { key: 'video_gen', label: 'Video Generation (Wan 2.1/LTX)', envVar: 'VIDEO_GEN_BASE_URL', probePath: '/health' },
-  { key: 'music_gen', label: 'Music Generation (ACE-Step/MusicGen)', envVar: 'MUSIC_GEN_BASE_URL', probePath: '/health' },
-  { key: 'three_d_gen', label: '3D Generation (Hunyuan3D/TRELLIS)', envVar: 'THREE_D_GEN_BASE_URL', probePath: '/health' },
+  { key: 'image_gen', label: 'Image Generation (Z-Image/Qwen-Image)', envVar: 'IMAGE_GEN_BASE_URL', probePath: '/health' },
+  { key: 'image_edit', label: 'Changing pictures (FLUX.2 klein 4B)', envVar: 'IMAGE_EDIT_BASE_URL', probePath: '/health' },
+  { key: 'cutout', label: 'Removing backgrounds (rembg)', envVar: 'CUTOUT_BASE_URL', probePath: '/api' },
+  { key: 'video_gen', label: 'Video Generation (Wan 2.2)', envVar: 'VIDEO_GEN_BASE_URL', probePath: '/health' },
+  { key: 'music_gen', label: 'Music Generation (ACE-Step)', envVar: 'MUSIC_GEN_BASE_URL', probePath: '/health' },
+  { key: 'three_d_gen', label: '3D Generation (TRELLIS/TripoSR)', envVar: 'THREE_D_GEN_BASE_URL', probePath: '/health' },
   { key: 'nllb_translate', label: 'Batch Translation (NLLB-200)', envVar: 'NLLB_BASE_URL', probePath: '/languages' },
 ];
 

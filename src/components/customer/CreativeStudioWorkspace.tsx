@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { Copy, Film, Image as ImageIcon, PencilRuler, Sparkles } from 'lucide-react';
+import { Clapperboard, Copy, Film, Image as ImageIcon, PencilRuler, Sparkles } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import type { Section } from '../../utils/businessIntelligence.ts';
 import type { VideoStoryboardScene } from '../../utils/creativeStudioEngine.ts';
 import { FIRST_HEADLINE } from '../../utils/pictures.ts';
-import { AiMediaMaker } from './AiMediaMaker.tsx';
+import { emptyScene, MAX_SCENE_SPEECH, MAX_SCENE_TEXT } from '../../utils/reels.ts';
+import { AiMediaMaker, type AiStart } from './AiMediaMaker.tsx';
 import { GraphicMaker, type GraphicDraft } from './GraphicMaker.tsx';
 import { cardCls, inputCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 import { useLibrary, type ApiCall, type Picture } from './pictureFiles.ts';
 import { PictureLibrary } from './PictureLibrary.tsx';
+import { emptyReel, ReelMaker, type ReelDraft } from './ReelMaker.tsx';
 import { SuggestionList } from './SuggestionList.tsx';
 
 interface CreativeStudioWorkspaceProps {
@@ -27,6 +29,7 @@ interface CreativeStudioWorkspaceProps {
 const MODES = [
   { id: 'library', label: 'Pictures', icon: ImageIcon },
   { id: 'ai', label: 'Make with AI', icon: Sparkles },
+  { id: 'video', label: 'Make a video', icon: Clapperboard },
   { id: 'graphic', label: 'Make a graphic', icon: PencilRuler },
   { id: 'storyboard', label: 'Video script', icon: Film },
 ] as const;
@@ -48,6 +51,22 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
     setMode('graphic');
   };
 
+  const [aiStart, setAiStart] = useState<AiStart>({ kind: 'picture', pictureId: null });
+  const openAi = (start: AiStart) => {
+    setAiStart(start);
+    setMode('ai');
+  };
+  const [reel, setReel] = useState<ReelDraft>(emptyReel);
+  /** The script becomes scenes. Hints of the template ("say in your own words…") are not for the voice. */
+  const makeReelFromScript = () => {
+    if (!storyboard) return;
+    setReel((r) => ({
+      ...r,
+      name: sbTopic.trim().slice(0, 80),
+      plan: { ...r.plan, scenes: storyboard.scenes.map((s) => ({ ...emptyScene(), text: s.onScreenText.slice(0, MAX_SCENE_TEXT), speech: storyboard.source === 'ai' ? s.voiceover.slice(0, MAX_SCENE_SPEECH) : '', seconds: Math.min(6, Math.max(2, Math.round(s.durationSec))) })) },
+    }));
+    setMode('video');
+  };
   const addTextTo = (photoId: string) => {
     setDraft((d) => ({ ...d, slides: [{ text: { badge: '', headline: FIRST_HEADLINE, body: '', footer: brandName.slice(0, 40) }, photoId }] }));
     setMode('graphic');
@@ -93,7 +112,7 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Brand &amp; Creative Studio</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Keep your pictures in one place, make graphics in your colors, and use them in posts and landing pages.</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Keep your pictures in one place, and turn them into graphics and videos in your colors.</p>
         </div>
         <div className="flex flex-wrap lg:flex-nowrap shrink-0 items-center gap-1 p-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 self-start lg:self-auto">
           {MODES.filter((m) => mayWork || m.id === 'library').map((m) => (
@@ -106,11 +125,12 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
 
       {mode === 'library' && (
         <>
-          <PictureLibrary workspaceId={workspaceId} data={library.data} error={library.error} mayWork={mayWork} apiCall={apiCall} notify={notify} reload={library.load} onOpenDesign={openDesign} />
+          <PictureLibrary workspaceId={workspaceId} data={library.data} error={library.error} mayWork={mayWork} apiCall={apiCall} notify={notify} reload={library.load} onOpenDesign={openDesign} onOpenAi={openAi} />
           <SuggestionList workspaceId={workspaceId} suggestions={library.data?.suggestions ?? []} canDecide={roleCan(role, 'results')} apiCall={apiCall} notify={notify} onChanged={library.load} onOpenSection={onOpenSection} />
         </>
       )}
-      {mode === 'ai' && <AiMediaMaker workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} />}
+      {mode === 'video' && <ReelMaker workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} brand={{ name: brandName, ...look }} draft={reel} setDraft={setReel} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} />}
+      {mode === 'ai' && <AiMediaMaker start={aiStart} workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} />}
       {mode === 'graphic' && <GraphicMaker workspaceId={workspaceId} brandName={brandName} logoId={look.logoId} draft={draft} setDraft={setDraft} apiCall={apiCall} notify={notify} onRefresh={library.load} />}
 
       {/* MODE 2: Reel / Short-Video Storyboard */}
@@ -156,6 +176,8 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">Hook: {storyboard.hook}</p>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={makeReelFromScript} className={primaryBtnCls}><Clapperboard className="h-3.5 w-3.5" /> Make a video from this</button>
                 <button
                   type="button"
                   onClick={() =>
@@ -170,6 +192,7 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
                   <Copy className="h-3.5 w-3.5" />
                   Copy Script
                 </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {storyboard.scenes.map((sc) => (

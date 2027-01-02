@@ -10,6 +10,7 @@ import type { TestResult, Version } from '../utils/experiments.ts';
 import type { ForecastMetric, Method } from '../utils/forecasting.ts';
 import type { LegalKind } from '../utils/legalText.ts';
 import type { Base, Changes, Measured, Typed, WhatIfResult } from '../utils/whatIf.ts';
+import type { ReelPlan } from '../utils/reels.ts';
 import { sql } from 'drizzle-orm';
 import {
   bigint, boolean,
@@ -1867,12 +1868,13 @@ export const mediaJobs = pgTable(
     workspaceId: text('workspace_id')
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
-    kind: text('kind').notNull(), // picture | video
+    kind: text('kind').notNull(), // picture | edit | cutout | video | reel
     prompt: text('prompt').notNull(), // as the customer wrote it
     style: text('style').notNull(),
     shape: text('shape').notNull(), // square | portrait | landscape
     seconds: integer('seconds'), // videos only
-    startPictureId: text('start_picture_id'), // a video can start from a picture of the library
+    startPictureId: text('start_picture_id'), // the picture of the library that is changed, or that a video starts from
+    plan: jsonb('plan').$type<ReelPlan>(), // reels only: the scenes
     status: text('status').notNull().default('queued'), // queued | running | done | failed
     credits: integer('credits').notNull(), // charged only when it is done
     attempts: integer('attempts').notNull().default(0),

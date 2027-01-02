@@ -12,7 +12,8 @@ interface PicturePickerProps {
   onChange: (picture: Picture | null) => void;
 }
 
-function Choices({ workspaceId, apiCall, onPick }: { workspaceId: string; apiCall: ApiCall; onPick: (picture: Picture) => void }) {
+/** The library to pick from. `stayOpen`: several can be picked, one after the other. */
+export function PictureChoices({ workspaceId, apiCall, onPick, stayOpen = false }: { workspaceId: string; apiCall: ApiCall; onPick: (picture: Picture) => void; stayOpen?: boolean }) {
   const { data, error, load } = useLibrary(workspaceId, apiCall);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -23,6 +24,10 @@ function Choices({ workspaceId, apiCall, onPick }: { workspaceId: string; apiCal
     setProblem('');
     try {
       onPick((await uploadFile(file, workspaceId, apiCall)).picture);
+      if (stayOpen) {
+        await load();
+        setBusy(false);
+      }
     } catch (err) {
       setProblem(err instanceof Error ? err.message : 'Could not save this picture.');
       setBusy(false);
@@ -71,7 +76,7 @@ export function PicturePicker({ workspaceId, label, value, apiCall, onChange }: 
           </button>
         )}
       </div>
-      {open && <Choices workspaceId={workspaceId} apiCall={apiCall} onPick={(p) => { onChange(p); setOpen(false); }} />}
+      {open && <PictureChoices workspaceId={workspaceId} apiCall={apiCall} onPick={(p) => { onChange(p); setOpen(false); }} />}
     </div>
   );
 }

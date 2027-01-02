@@ -106,7 +106,7 @@ publish again in week 2 without a reminder.
 ## Known limits
 
 - Several servers work on one database, tested with two. See [SCALING.md](SCALING.md).
-- AI pictures and videos need your own model server. Until then customers read "not available yet".
+- Videos from own pictures work at once. AI pictures and clips need your own model server; until then customers read "not available yet".
 - Team invitations are links the customer sends. The app sends marketing emails only.
 - The password reset email needs Resend.
 - Posts publish at 09:00 UTC on their date.

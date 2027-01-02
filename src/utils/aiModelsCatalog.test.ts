@@ -197,3 +197,8 @@ test('estimateOpenSourceHardware and generateSovereignComposeStack return accura
   assert.ok(stack.envSnippet.includes('OLLAMA_BASE_URL='));
 });
 
+
+test('every picture, video and sound model in the list may really be used in a business', () => {
+  const free = /^(Apache-2\.0|MIT|BSD-3(-Clause)?)$/;
+  for (const m of MULTIVERSE_MODEL_CATALOG.filter((x) => x.openSource && ['image', 'vision_edit', 'video', 'music', 'tts', 'stt', 'audio_fx', '3d'].includes(x.modality))) assert.match(m.license, free, `${m.id}: ${m.license}`);
+});

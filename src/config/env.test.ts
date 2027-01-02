@@ -62,6 +62,6 @@ describe('config/env', () => {
     assert.equal(diag.summary.openSourceConfiguredCount, 2);
     assert.equal(serialized.includes('super-secret-value-never-expose'), false);
     assert.equal(serialized.includes('db-password'), false);
-    assert.equal(getModalityCapabilityList(mockEnv).length, 12);
+    assert.equal(getModalityCapabilityList(mockEnv).length, 13);
   });
 });

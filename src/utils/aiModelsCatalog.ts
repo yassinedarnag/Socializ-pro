@@ -64,9 +64,10 @@ export const MULTIVERSE_MODEL_CATALOG: OpenModelPreset[] = [
   { id: 'whisper-large-v3-turbo', name: 'Whisper Large v3 Turbo', providerFamily: 'OpenAI Open Weights', modality: 'stt', license: 'MIT', openSource: true, recommendedRuntime: 'Faster-Whisper / Groq / LocalAI', envVarHint: 'WHISPER_BASE_URL', contextOrSpecs: '99 languages STT', notes: 'Fast meeting transcription and mic commands.' },
   { id: 'kokoro-82m', name: 'Kokoro-82M TTS', providerFamily: 'Hexgrad Open Weights', modality: 'tts', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Kokoro-FastAPI / LocalAI', envVarHint: 'TTS_BASE_URL', contextOrSpecs: '24kHz low-latency TTS', notes: 'Natural open-source voice synthesis.' },
   // Open-Source Image, Video & Music
-  { id: 'FLUX.1-schnell', name: 'FLUX.1 [schnell]', providerFamily: 'Black Forest Labs', modality: 'image', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Together / ComfyUI / LocalAI', envVarHint: 'IMAGE_GEN_BASE_URL', contextOrSpecs: '1024px · 4 steps', notes: 'Fast commercial-friendly open image generation.' },
-  { id: 'Wan2.1-T2V-14B', name: 'Wan 2.1 Text-to-Video', providerFamily: 'Alibaba Wanx Open Weights', modality: 'video', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'ComfyUI / vLLM-Omni / API', envVarHint: 'VIDEO_GEN_BASE_URL', contextOrSpecs: '480p–720p MP4', notes: 'Open-source short-form campaign video generation.' },
-  { id: 'LTX-Video', name: 'LTX-Video 2B', providerFamily: 'Lightricks Open Weights', modality: 'video', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Diffusers / ComfyUI', envVarHint: 'VIDEO_GEN_BASE_URL', contextOrSpecs: 'Fast real-time T2V', notes: 'Lightweight self-hosted video clips.' },
+  { id: 'Tongyi-MAI/Z-Image-Turbo', name: 'Z-Image-Turbo', providerFamily: 'Alibaba Tongyi', modality: 'image', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni / stable-diffusion.cpp', envVarHint: 'IMAGE_GEN_BASE_URL', contextOrSpecs: 'about 1024px · 8 steps', notes: 'Default for new pictures. Business use allowed.' },
+  { id: 'Qwen/Qwen-Image-2512', name: 'Qwen-Image 2512', providerFamily: 'Alibaba Qwen', modality: 'image', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni', envVarHint: 'IMAGE_GEN_BASE_URL', contextOrSpecs: '20B · needs a large graphics card', notes: 'Better with written words in pictures.' },
+  { id: 'Wan-AI/Wan2.2-TI2V-5B-Diffusers', name: 'Wan 2.2 TI2V 5B', providerFamily: 'Alibaba Wan', modality: 'video', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni', envVarHint: 'VIDEO_GEN_BASE_URL', contextOrSpecs: '720p · 24 pictures a second', notes: 'Default for video clips, from words or from a picture.' },
+  { id: 'Wan-AI/Wan2.2-I2V-A14B-Diffusers', name: 'Wan 2.2 I2V A14B', providerFamily: 'Alibaba Wan', modality: 'video', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni', envVarHint: 'VIDEO_GEN_BASE_URL', contextOrSpecs: '720p · needs a large graphics card', notes: 'Higher quality, always starts from a picture.' },
   { id: 'ACE-Step-v1', name: 'ACE-Step v1 Music', providerFamily: 'ACE Studio Open Weights', modality: 'music', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'ACE-Step / LocalAI', envVarHint: 'MUSIC_GEN_BASE_URL', contextOrSpecs: 'Stereo soundtrack WAV/MP3', notes: 'Open-source background music & ad jingles.' },
   // Open-Source Safety, Document Layout, Extraction, Diarization & Time-Series Forecasting
   { id: 'llama-guard3:8b', name: 'Llama Guard 3 8B', providerFamily: 'Meta / Ollama / vLLM', modality: 'safety', license: 'Llama 3.1', openSource: true, recommendedRuntime: 'Ollama / vLLM', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'MLCommons safety', notes: 'Open-weight content moderation & policy firewall.' },
@@ -75,17 +76,16 @@ export const MULTIVERSE_MODEL_CATALOG: OpenModelPreset[] = [
   { id: 'nuextract-1.5', name: 'NuExtract 1.5', providerFamily: 'NuMind / Ollama / vLLM', modality: 'extraction', license: 'MIT', openSource: true, recommendedRuntime: 'Ollama / vLLM', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'Schema → JSON', notes: 'Dedicated zero-shot structured JSON extractor.' },
   { id: 'qwen3-coder:30b', name: 'Qwen 3 Coder 30B-A3B', providerFamily: 'Qwen / Ollama / vLLM', modality: 'coding', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Ollama / vLLM', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'MoE · 256k ctx', notes: 'Fast sparse MoE coding, SQL & automation operator.' },
   // Open-Source 3D, Voice Cloning, Vision Edit, Computer Use, Graph, Translation & Tabular
-  { id: 'hunyuan3d-2', name: 'Hunyuan3D-2', providerFamily: 'Tencent Open Weights', modality: '3d', license: 'Tencent Open', openSource: true, recommendedRuntime: 'ComfyUI / FastAPI', envVarHint: 'THREE_D_GEN_BASE_URL', contextOrSpecs: 'Text/Img → GLB/OBJ', notes: 'High-detail textured 3D assets for product & ads.' },
   { id: 'trellis-3d', name: 'Microsoft TRELLIS', providerFamily: 'Microsoft Open Weights', modality: '3d', license: 'MIT', openSource: true, recommendedRuntime: 'PyTorch / ComfyUI', envVarHint: 'THREE_D_GEN_BASE_URL', contextOrSpecs: 'SLAT 3D Gaussians', notes: 'Fast open-weight 3D mesh & spatial scene generation.' },
   { id: 'triposr', name: 'TripoSR', providerFamily: 'Stability AI / Tripo', modality: '3d', license: 'MIT', openSource: true, recommendedRuntime: 'Local GPU / FastAPI', envVarHint: 'THREE_D_GEN_BASE_URL', contextOrSpecs: '<1s single-image 3D', notes: 'Instant lightweight product preview meshes.' },
   { id: 'chatterbox-tts', name: 'Chatterbox Expressive TTS', providerFamily: 'Resemble AI Open Weights', modality: 'audio_fx', license: 'MIT', openSource: true, recommendedRuntime: 'FastAPI / LocalAI', envVarHint: 'TTS_BASE_URL', contextOrSpecs: 'Emotion + zero-shot', notes: 'Expressive brand voiceovers and ad narration.' },
-  { id: 'f5-tts', name: 'F5-TTS Voice Cloning', providerFamily: 'SWivid Open Weights', modality: 'audio_fx', license: 'MIT', openSource: true, recommendedRuntime: 'F5-TTS Server / ComfyUI', envVarHint: 'TTS_BASE_URL', contextOrSpecs: 'Zero-shot clone', notes: 'Open-source voice dubbing & podcast mastering.' },
   { id: 'cosyvoice2-0.5b', name: 'CosyVoice 2 0.5B', providerFamily: 'FunAudioLLM Open Weights', modality: 'audio_fx', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM / FastAPI', envVarHint: 'TTS_BASE_URL', contextOrSpecs: 'Streaming S2S', notes: 'Low-latency multilingual expressive speech synthesis.' },
-  { id: 'flux-kontext-dev', name: 'FLUX.1 Kontext [dev]', providerFamily: 'Black Forest Labs', modality: 'vision_edit', license: 'Open Weights', openSource: true, recommendedRuntime: 'ComfyUI / Diffusers', envVarHint: 'IMAGE_EDIT_BASE_URL', contextOrSpecs: 'Prompt img edit', notes: 'Edit product scenes, lighting & brand variations.' },
-  { id: 'real-esrgan-x4', name: 'Real-ESRGAN x4', providerFamily: 'Tencent ARC Open Source', modality: 'vision_edit', license: 'BSD-3', openSource: true, recommendedRuntime: 'ONNX / ComfyUI', envVarHint: 'IMAGE_EDIT_BASE_URL', contextOrSpecs: '4K image upscale', notes: 'Crisp print & social asset super-resolution.' },
-  { id: 'rmbg-2.0', name: 'BRIA RMBG 2.0', providerFamily: 'BRIA Open Weights', modality: 'vision_edit', license: 'Open Weights', openSource: true, recommendedRuntime: 'ONNX / FastAPI', envVarHint: 'IMAGE_EDIT_BASE_URL', contextOrSpecs: 'Cutout / alpha mask', notes: 'One-click product background removal.' },
+  { id: 'black-forest-labs/FLUX.2-klein-4B', name: 'FLUX.2 [klein] 4B', providerFamily: 'Black Forest Labs', modality: 'vision_edit', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni / stable-diffusion.cpp', envVarHint: 'IMAGE_EDIT_BASE_URL', contextOrSpecs: '4 steps · 13 GB', notes: 'Default for changing pictures with words. Only the 4B version allows business use.' },
+  { id: 'Qwen/Qwen-Image-Edit-2511', name: 'Qwen-Image-Edit 2511', providerFamily: 'Alibaba Qwen', modality: 'vision_edit', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni', envVarHint: 'IMAGE_EDIT_BASE_URL', contextOrSpecs: '20B · needs a large graphics card', notes: 'Keeps people and products more alike.' },
+  { id: 'isnet-general-use', name: 'IS-Net (DIS)', providerFamily: 'xuebinqin/DIS', modality: 'vision_edit', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'rembg', envVarHint: 'CUTOUT_BASE_URL', contextOrSpecs: 'No graphics card needed', notes: 'Default for removing backgrounds.' },
+  { id: 'birefnet-general', name: 'BiRefNet', providerFamily: 'ZhengPeng7', modality: 'vision_edit', license: 'MIT', openSource: true, recommendedRuntime: 'rembg', envVarHint: 'CUTOUT_BASE_URL', contextOrSpecs: 'Slower, finer edges', notes: 'For hair and fine details.' },
   { id: 'ui-tars-1.5:7b', name: 'UI-TARS 1.5 7B', providerFamily: 'ByteDance Open Weights', modality: 'computer_use', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM / Ollama', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'GUI action agent', notes: 'Screen grounding and browser automation planner.' },
-  { id: 'nllb-200-3.3b', name: 'Meta NLLB-200 3.3B', providerFamily: 'Meta Open Weights', modality: 'translation', license: 'CC-BY-NC / Open', openSource: true, recommendedRuntime: 'CTranslate2 / FastAPI', envVarHint: 'NLLB_BASE_URL', contextOrSpecs: '200 languages NMT', notes: 'Private offline enterprise batch translation.' },
+  { id: 'nllb-200-3.3b', name: 'Meta NLLB-200 3.3B', providerFamily: 'Meta Open Weights', modality: 'translation', license: 'CC-BY-NC (not for business use)', openSource: true, recommendedRuntime: 'CTranslate2 / FastAPI', envVarHint: 'NLLB_BASE_URL', contextOrSpecs: '200 languages NMT', notes: 'Private offline enterprise batch translation.' },
   { id: 'translategemma:4b', name: 'TranslateGemma 4B', providerFamily: 'Google Open Weights', modality: 'translation', license: 'Gemma', openSource: true, recommendedRuntime: 'Ollama / LM Studio', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '55+ langs · local', notes: 'Fast local glossary-aware business translation.' },
   // 2026–2027 Frontier Open-Source, Edge WebGPU, Omni & Deep Research
   { id: 'deepseek-v3.2', name: 'DeepSeek-V3.2', providerFamily: 'DeepSeek / vLLM / Ollama', modality: 'chat', license: 'MIT', openSource: true, recommendedRuntime: 'vLLM / Together / Ollama', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '128k · Sparse MoE', notes: '2027 flagship open-weight reasoning & tool-use generalist.' },
@@ -93,8 +93,7 @@ export const MULTIVERSE_MODEL_CATALOG: OpenModelPreset[] = [
   { id: 'llama4-maverick:17b', name: 'Llama 4 Maverick 17B-128E', providerFamily: 'Meta Open Weights', modality: 'vision', license: 'Llama 4', openSource: true, recommendedRuntime: 'vLLM / Ollama / Groq', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '1M ctx · native MM', notes: 'High-throughput native vision + text MoE operator.' },
   { id: 'devstral-small:24b', name: 'Mistral Devstral Small', providerFamily: 'Mistral / All Hands AI', modality: 'coding', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Ollama / vLLM', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '128k · SWE Agent', notes: 'Autonomous multi-file software engineering agent.' },
   { id: 'olmocr-7b', name: 'AllenAI olmOCR 7B', providerFamily: 'AllenAI Open Source', modality: 'document', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM / FastAPI', envVarHint: 'OPENAI_COMPAT_API_KEY', contextOrSpecs: 'PDF → clean Markdown', notes: 'High-fidelity multi-column financial & legal PDF parsing.' },
-  { id: 'hunyuan-video', name: 'HunyuanVideo 13B', providerFamily: 'Tencent Open Weights', modality: 'video', license: 'Open Weights', openSource: true, recommendedRuntime: 'ComfyUI / Diffusers', envVarHint: 'VIDEO_GEN_BASE_URL', contextOrSpecs: '720p cinema MP4', notes: 'Photoreal open-weight marketing & campaign video synthesis.' },
-  { id: 'fish-speech-1.5', name: 'Fish Speech 1.5', providerFamily: 'Fish Audio Open Weights', modality: 'audio_fx', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'Fish-Speech / FastAPI', envVarHint: 'TTS_BASE_URL', contextOrSpecs: 'Zero-shot multilingual', notes: 'Studio-grade open-source voice cloning & dubbing.' },
+  { id: 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice', name: 'Qwen3-TTS 1.7B', providerFamily: 'Alibaba Qwen', modality: 'audio_fx', license: 'Apache-2.0', openSource: true, recommendedRuntime: 'vLLM-Omni', envVarHint: 'TTS_BASE_URL', contextOrSpecs: '10 languages', notes: 'Expressive speech with its own voice names.' },
   { id: 'gemma-3n-e4b', name: 'Gemma 3n E4B', providerFamily: 'Google Open Weights', modality: 'chat', license: 'Gemma', openSource: true, recommendedRuntime: 'Ollama / MediaPipe / WebGPU', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: 'Audio+Vision+Text edge', notes: '2027 multimodal mobile/edge efficiency model.' },
   // 2028 Open-Source Swarm/A2A, Persistent Memory, NL2SQL & World Models
   { id: 'llama4-scout:109b', name: 'Llama 4 Scout 17B-16E', providerFamily: 'Meta Open Weights', modality: 'chat', license: 'Llama 4', openSource: true, recommendedRuntime: 'vLLM / Ollama / Groq', envVarHint: 'OLLAMA_BASE_URL', contextOrSpecs: '10M ctx · MoE', notes: 'Ultra-long-context open-weight archive & codebase reasoner.' },
@@ -601,7 +600,7 @@ export function generateSovereignComposeStack(tier: 'edge_8gb' | 'workstation_24
   }[tier];
 
   const services = ['ollama', 'faster-whisper', 'kokoro-tts', 'docling'];
-  if (modelMap.media) services.push('comfyui-flux-kontext');
+  if (modelMap.media) services.push('pictures');
   if (modelMap.vllm) services.push('vllm-openai');
 
   const yamlLines = [
@@ -635,10 +634,13 @@ export function generateSovereignComposeStack(tier: 'edge_8gb' | 'workstation_24
   if (modelMap.media) {
     yamlLines.push(
       '',
-      '  comfyui-flux-kontext:',
-      '    image: yanwk/comfyui-boot:cu124-slim',
-      '    ports: ["8188:8188"]',
-      '    volumes: ["comfy_models:/root/ComfyUI/models"]',
+      '  # Makes and changes pictures. FLUX.2 klein 4B, Apache-2.0.',
+      '  pictures:',
+      '    image: vllm/vllm-omni:v0.36.0',
+      '    command: vllm serve black-forest-labs/FLUX.2-klein-4B --omni --host 0.0.0.0 --port 8000',
+      '    ipc: host',
+      '    ports: ["127.0.0.1:8091:8000"]',
+      '    volumes: ["picture_models:/root/.cache/huggingface"]',
       '    deploy:',
       '      resources:',
       '        reservations:',
@@ -660,14 +662,14 @@ export function generateSovereignComposeStack(tier: 'edge_8gb' | 'workstation_24
   }
 
   yamlLines.push('', 'volumes:', '  ollama_data:');
-  if (modelMap.media) yamlLines.push('  comfy_models:');
+  if (modelMap.media) yamlLines.push('  picture_models:');
 
   const envSnippet = [
     '# Configure these on your MULTIVERSE ADVANCE server:',
     'OLLAMA_BASE_URL=http://127.0.0.1:11434',
     'WHISPER_BASE_URL=http://127.0.0.1:8001/v1',
     'TTS_BASE_URL=http://127.0.0.1:8880/v1',
-    ...(modelMap.media ? ['IMAGE_GEN_BASE_URL=http://127.0.0.1:8188/v1', 'IMAGE_EDIT_BASE_URL=http://127.0.0.1:8188/v1'] : []),
+    ...(modelMap.media ? ['IMAGE_GEN_BASE_URL=http://127.0.0.1:8091/v1', 'IMAGE_EDIT_BASE_URL=http://127.0.0.1:8091/v1'] : []),
   ].join('\n');
 
   return { tier, services, yaml: yamlLines.join('\n'), envSnippet };

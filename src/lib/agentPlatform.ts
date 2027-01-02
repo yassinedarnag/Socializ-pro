@@ -86,8 +86,9 @@ import {
   runHybridRagSearch,
   type ProviderConfig,
 } from './aiRouter.ts';
-import { VIDEO_SIZES } from '../utils/mediaPrompts.ts';
-import { checkVideo, downloadVideo, dropVideo, makePicture, startVideo } from './mediaServer.ts';
+import sharp from 'sharp';
+import { editSize, VIDEO_SIZES } from '../utils/mediaPrompts.ts';
+import { checkVideo, downloadVideo, dropVideo, editPicture, isServerSet, makePicture, makeSpeech, removeBackground, startVideo } from './mediaServer.ts';
 import { broadcastWorkspaceEvent } from './realtimeBus.ts';
 import { sharedAiModelManager } from '../services/aiModelManager.ts';
 import { signWebhookPayload } from '../services/integrationClients.ts';
@@ -1299,6 +1300,9 @@ export async function transcribeAudioMedia(params: {
   throw new Error('Configure GEMINI_API_KEY or WHISPER_BASE_URL on the server environment for audio transcription.');
 }
 
+/** The voices on the screens have the names of Gemini. Kokoro has its own. */
+const openVoice = (name: string) => (['Puck', 'Charon', 'Fenrir'].includes(name) ? 'am_michael' : 'af_heart');
+
 // 11. Text-to-Speech Synthesis (Gemini 3.8 Flash Lite TTS on v1beta OR OpenAI-compat /audio/speech)
 export async function synthesizeBriefingSpeech(params: {
   text: string;
@@ -1332,20 +1336,9 @@ export async function synthesizeBriefingSpeech(params: {
     };
   }
 
-  const ttsUrl = process.env.TTS_BASE_URL?.trim();
-  if (ttsUrl) {
-    const check = validateExternalAiEndpoint(ttsUrl);
-    if (!check.ok) throw new Error(check.error);
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (process.env.TTS_API_KEY) headers.Authorization = `Bearer ${process.env.TTS_API_KEY}`;
-    const r = await fetch(`${check.normalizedUrl.replace(/\/+$/, '')}/audio/speech`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ model: process.env.TTS_MODEL || 'kokoro', input: params.text.slice(0, 3000), voice: safeVoice.toLowerCase() }),
-    });
-    if (!r.ok) throw new Error(`TTS endpoint failed (HTTP ${r.status}).`);
-    const buf = Buffer.from(await r.arrayBuffer());
-    return { base64Audio: buf.toString('base64'), mimeType: 'audio/mpeg', model: process.env.TTS_MODEL || 'kokoro', provider: 'Open-Source TTS', latencyMs: Date.now() - start };
+  if (isServerSet('speech')) {
+    const sound = await makeSpeech(params.text.slice(0, 3000), openVoice(safeVoice));
+    return { base64Audio: sound.toString('base64'), mimeType: 'audio/wav', model: process.env.TTS_MODEL || 'kokoro', provider: 'Open-source voice', latencyMs: Date.now() - start };
   }
 
   throw new Error('Configure GEMINI_API_KEY or TTS_BASE_URL on the server environment for voice synthesis.');
@@ -1704,7 +1697,7 @@ export async function generateVideoStoryboard(params: {
     tier: 'balanced',
     jsonMode: true,
     systemInstruction:
-      'Create a concise production-ready short-form video storyboard JSON for open-source T2V models (Wan 2.1 / LTX-Video). Return ONLY valid JSON: {"title":"","aspectRatio":"9:16","durationSec":20,"hook":"","voiceover":"","musicCue":"","shots":[{"shot":1,"seconds":5,"visualPrompt":"","camera":"","caption":""}]}',
+      'Create a concise production-ready short-form video storyboard JSON for open-source T2V models (Wan 2.2). Return ONLY valid JSON: {"title":"","aspectRatio":"9:16","durationSec":20,"hook":"","voiceover":"","musicCue":"","shots":[{"shot":1,"seconds":5,"visualPrompt":"","camera":"","caption":""}]}',
     userPrompt: `Platform: ${params.platform}\nBrief: ${params.brief.slice(0, 1500)}`,
   });
   let structured: Record<string, unknown> = { raw: res.text };
@@ -1724,7 +1717,7 @@ export async function generateOpenSourceMusicAsset(params: {
   const baseUrl = process.env.MUSIC_GEN_BASE_URL?.trim();
   if (!baseUrl) {
     throw new Error(
-      'Open-source music generation requires MUSIC_GEN_BASE_URL on the server environment (e.g. ACE-Step / MusicGen / LocalAI audio endpoint). Use Soundtrack Brief below for instant composition cues.',
+      'Open-source music generation requires MUSIC_GEN_BASE_URL on the server environment (e.g. ACE-Step / LocalAI audio endpoint). Use Soundtrack Brief below for instant composition cues.',
     );
   }
   const check = validateExternalAiEndpoint(baseUrl);
@@ -1752,7 +1745,7 @@ export async function generateJingleConcept(params: { workspaceId: string; brief
     tier: 'fast',
     jsonMode: true,
     systemInstruction:
-      'Design a music/soundtrack prompt for open-source audio models (ACE-Step / MusicGen). Return ONLY valid JSON: {"title":"","bpm":118,"mood":"","instruments":[],"promptForAceStep":"","sections":[{"label":"Intro","seconds":4,"direction":""}]}',
+      'Design a music/soundtrack prompt for open-source audio models (ACE-Step). Return ONLY valid JSON: {"title":"","bpm":118,"mood":"","instruments":[],"promptForAceStep":"","sections":[{"label":"Intro","seconds":4,"direction":""}]}',
     userPrompt: params.brief.slice(0, 1200),
   });
   let structured: Record<string, unknown> = { raw: res.text };
@@ -2325,14 +2318,14 @@ export async function translateBatchText(params: {
   return { sourceLength: params.text.length, glossary, translations };
 }
 
-// 30. Open-Source 3D Asset Generator (Hunyuan3D-2 / TRELLIS / TripoSR bridge + GLTF spec)
+// 30. Open-Source 3D Asset Generator (TRELLIS / TripoSR bridge + GLTF spec)
 export async function generateOpenSource3dAsset(params: {
   workspaceId: string;
   prompt: string;
   style?: string;
 }) {
   const endpoint = process.env.THREE_D_GEN_BASE_URL?.trim();
-  const model = process.env.THREE_D_GEN_MODEL?.trim() || 'hunyuan3d-2';
+  const model = process.env.THREE_D_GEN_MODEL?.trim() || 'trellis';
   if (endpoint) {
     const cleanBase = endpoint.replace(/\/+$/, '');
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -2359,7 +2352,7 @@ export async function generateOpenSource3dAsset(params: {
     workspaceId: params.workspaceId,
     tier: 'fast',
     systemInstruction:
-      'You are a technical 3D director preparing a job brief for open-source Hunyuan3D-2 / Microsoft TRELLIS / Blender. Return ONLY valid JSON with keys: meshConcept, polyBudget, materials (string[]), lightingRig, cameraTurntable, negativePrompt, comfyUiWorkflowHint.',
+      'You are a technical 3D director preparing a job brief for open-source Microsoft TRELLIS / Blender. Return ONLY valid JSON with keys: meshConcept, polyBudget, materials (string[]), lightingRig, cameraTurntable, negativePrompt, comfyUiWorkflowHint.',
     userPrompt: `3D Asset Prompt: ${params.prompt}\nStyle: ${params.style || 'Clean commercial PBR'}`,
   });
   let spec: Record<string, unknown> = { meshConcept: params.prompt, raw: out.text };
@@ -2376,7 +2369,7 @@ export async function generateOpenSource3dAsset(params: {
     model: `${out.providerName}:${out.model}`,
     assetUrl: '',
     spec,
-    notice: 'Set THREE_D_GEN_BASE_URL (Hunyuan3D-2 / TRELLIS / TripoSR) on the server to render binary .glb meshes. A production Blender/GLTF brief was saved.',
+    notice: 'Set THREE_D_GEN_BASE_URL (TRELLIS / TripoSR) on the server to render binary .glb meshes. A production Blender/GLTF brief was saved.',
   };
 }
 
@@ -2725,7 +2718,7 @@ export async function planComputerUseWorkflow(params: {
   };
 }
 
-// 34. Open-Source Image Edit / Upscale / Background Removal Studio (FLUX.1 Kontext / Real-ESRGAN / RMBG-2.0)
+// 34. Changing a picture: with words (open edit model), without its background (rembg), or larger (computed here, no AI)
 export async function editOrTransformImage(params: {
   workspaceId: string;
   imageBase64: string;
@@ -2733,48 +2726,26 @@ export async function editOrTransformImage(params: {
   operation: 'edit' | 'upscale' | 'remove_bg';
   instruction: string;
 }) {
-  const cleanB64 = String(params.imageBase64 || '').replace(/^data:[^;]+;base64,/, '');
-  if (!cleanB64) throw new Error('Source image data is required.');
+  const source = Buffer.from(String(params.imageBase64 || '').replace(/^data:[^;]+;base64,/, ''), 'base64');
+  if (source.length === 0) throw new Error('Source image data is required.');
+  // Made new: turned the right way up, and in a format every model server reads.
+  const { data, info } = await sharp(source, { limitInputPixels: 8192 * 8192 }).rotate().resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true });
+  const picture = { type: 'image/png', data };
+  const done = (out: Buffer, type: string, model: string, provider: string) => ({ operation: params.operation, contentUrl: `data:${type};base64,${out.toString('base64')}`, model, provider });
+  if (params.operation === 'upscale') {
+    return done(await sharp(data).resize(info.width * 2, info.height * 2, { kernel: 'lanczos3' }).png().toBuffer(), 'image/png', '', 'This app (sharp, no AI)');
+  }
+  if (params.operation === 'remove_bg') {
+    const made = await removeBackground(picture);
+    return done(made.data, made.type, made.model, 'Open-source background remover (rembg)');
+  }
   const instruction = String(params.instruction || '').trim().slice(0, 600);
-  const editUrl = process.env.IMAGE_EDIT_BASE_URL?.trim();
-  if (!editUrl) throw new Error('Changing pictures is not set up. Set IMAGE_EDIT_BASE_URL on the server.');
-  const check = validateExternalAiEndpoint(editUrl);
-  if (!check.ok) throw new Error(check.error);
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (process.env.IMAGE_EDIT_API_KEY) headers.Authorization = `Bearer ${process.env.IMAGE_EDIT_API_KEY}`;
-  const modelMap = {
-    edit: process.env.IMAGE_EDIT_MODEL || 'black-forest-labs/FLUX.1-Kontext-dev',
-    upscale: 'RealESRGAN_x4plus',
-    remove_bg: 'briaai/RMBG-2.0',
-  };
-  const model = modelMap[params.operation];
-  const r = await fetch(`${check.normalizedUrl.replace(/\/+$/, '')}/images/edits`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      operation: params.operation,
-      prompt: instruction || `Perform ${params.operation}`,
-      image_b64: cleanB64,
-      mime_type: params.mimeType || 'image/png',
-    }),
-    signal: AbortSignal.timeout(90000),
-  });
-  if (!r.ok) throw new Error(`Image edit endpoint returned HTTP ${r.status}.`);
-  const data = (await r.json()) as { data?: Array<{ url?: string; b64_json?: string }>; url?: string; b64_json?: string };
-  const b64Out = data.data?.[0]?.b64_json || data.b64_json;
-  const urlOut = data.data?.[0]?.url || data.url;
-  const contentUrl = b64Out ? `data:image/png;base64,${b64Out}` : String(urlOut || '');
-  if (!contentUrl) throw new Error('Image edit endpoint returned no output image.');
-  return {
-    operation: params.operation,
-    contentUrl,
-    model,
-    provider: 'Open-Source Image Edit API',
-  };
+  if (!instruction) throw new Error('Write what should change.');
+  const made = await editPicture({ prompt: instruction, size: editSize(info.width, info.height), picture });
+  return done(made.data, made.type, made.model, 'Open-source picture server');
 }
 
-// 35. Expressive Voice Dubbing & Emotion Delivery (Chatterbox / F5-TTS / CosyVoice 2 OR Gemini TTS)
+// 35. Expressive Voice Dubbing & Emotion Delivery (Chatterbox / CosyVoice 2 OR Gemini TTS)
 export async function synthesizeExpressiveDubbing(params: {
   text: string;
   emotion: 'executive' | 'enthusiastic' | 'calm' | 'urgent';
@@ -2798,35 +2769,10 @@ export async function synthesizeExpressiveDubbing(params: {
     | 'urgent';
   const safeVoice = ['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr'].includes(params.voice || '') ? String(params.voice) : 'Kore';
 
-  const ttsUrl = process.env.TTS_BASE_URL?.trim();
-  if (ttsUrl) {
-    const check = validateExternalAiEndpoint(ttsUrl);
-    if (!check.ok) throw new Error(check.error);
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (process.env.TTS_API_KEY) headers.Authorization = `Bearer ${process.env.TTS_API_KEY}`;
-    const model = process.env.TTS_EXPRESSIVE_MODEL || process.env.TTS_MODEL || 'resemble-ai/chatterbox';
-    const r = await fetch(`${check.normalizedUrl.replace(/\/+$/, '')}/audio/speech`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        input: cleanText,
-        voice: safeVoice.toLowerCase(),
-        emotion,
-        style_note: params.referenceVoiceNote?.slice(0, 120) || emotion,
-      }),
-      signal: AbortSignal.timeout(45000),
-    });
-    if (!r.ok) throw new Error(`Expressive TTS server returned HTTP ${r.status}.`);
-    const buf = Buffer.from(await r.arrayBuffer());
-    return {
-      base64Audio: buf.toString('base64'),
-      mimeType: 'audio/mpeg',
-      model,
-      provider: 'Open-Source Expressive TTS (Chatterbox/CosyVoice)',
-      emotion,
-      latencyMs: Date.now() - start,
-    };
+  if (isServerSet('speech')) {
+    const sound = await makeSpeech(cleanText, openVoice(safeVoice));
+    // The open speech format knows no emotion, so none is claimed.
+    return { base64Audio: sound.toString('base64'), mimeType: 'audio/wav', model: process.env.TTS_MODEL || 'kokoro', provider: 'Open-source voice', emotion: 'neutral', latencyMs: Date.now() - start };
   }
 
   const audioAi = getAudioAiClient();
@@ -2863,7 +2809,7 @@ export async function synthesizeExpressiveDubbing(params: {
     };
   }
 
-  throw new Error('Configure TTS_BASE_URL (Chatterbox / F5-TTS / CosyVoice 2) or GEMINI_API_KEY on the server for expressive voice dubbing.');
+  throw new Error('Configure TTS_BASE_URL (Chatterbox / CosyVoice 2) or GEMINI_API_KEY on the server for expressive voice dubbing.');
 }
 
 // 36. Persistent Agent Episodic & Semantic Memory (Mem0 / Letta pattern)

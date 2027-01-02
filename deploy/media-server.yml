@@ -1,5 +1,5 @@
 # Open-source picture and video models, for a machine with NVIDIA graphics cards (one card per service).
-# Runs vLLM-Omni (Apache-2.0). Both models are Apache-2.0 too, so customers may use the results commercially.
+# Runs vLLM-Omni (Apache-2.0). All three models are Apache-2.0 too, so customers may use the results commercially.
 #   MEDIA_KEY=<a long random text> docker compose -f deploy/media-server.yml up -d
 # The first start downloads the models (many GB). See docs/SCALING.md.
 name: multiverse-media
@@ -19,6 +19,12 @@ services:
     command: vllm serve ${IMAGE_MODEL:-Tongyi-MAI/Z-Image-Turbo} --omni --host 0.0.0.0 --port 8000
     ports: ["${MEDIA_BIND:-127.0.0.1}:8091:8000"]
     deploy: { resources: { reservations: { devices: [{ driver: nvidia, device_ids: ["${PICTURE_GPU:-0}"], capabilities: [gpu] }] } } }
+
+  changes: # changes pictures with words, about 13 GB. It can also make new ones: then "pictures" is not needed.
+    <<: *omni
+    command: vllm serve ${EDIT_MODEL:-black-forest-labs/FLUX.2-klein-4B} --omni --host 0.0.0.0 --port 8000
+    ports: ["${MEDIA_BIND:-127.0.0.1}:8093:8000"]
+    deploy: { resources: { reservations: { devices: [{ driver: nvidia, device_ids: ["${EDIT_GPU:-2}"], capabilities: [gpu] }] } } }
 
   videos: # about 24 GB of graphics memory
     <<: *omni

@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Download, PencilRuler, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { Download, PencilRuler, RefreshCw, Scissors, Trash2, Upload, Wand2 } from 'lucide-react';
 import { pictureUrl } from '../../utils/pictures.ts';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
+import type { AiStart } from './AiMediaMaker.tsx';
 import { uploadFile, type ApiCall, type Library, type Picture } from './pictureFiles.ts';
 
 interface PictureLibraryProps {
@@ -13,11 +14,12 @@ interface PictureLibraryProps {
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   reload: () => Promise<void>;
   onOpenDesign: (picture: Picture) => void;
+  onOpenAi: (start: AiStart) => void;
 }
 
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
-function Details({ picture, workspaceId, mayWork, apiCall, notify, reload, onOpenDesign, onClose }: Omit<PictureLibraryProps, 'data' | 'error'> & { picture: Picture; onClose: () => void }) {
+function Details({ picture, workspaceId, mayWork, apiCall, notify, reload, onOpenDesign, onOpenAi, onClose }: Omit<PictureLibraryProps, 'data' | 'error'> & { picture: Picture; onClose: () => void }) {
   const [name, setName] = useState(picture.name);
   const [alt, setAlt] = useState(picture.alt);
   const [busy, setBusy] = useState(false);
@@ -61,6 +63,8 @@ function Details({ picture, workspaceId, mayWork, apiCall, notify, reload, onOpe
         <div className="flex flex-wrap gap-2">
           {mayWork && <button type="submit" disabled={busy || (name === picture.name && alt === picture.alt)} className={primaryBtnCls}>Save</button>}
           {mayWork && picture.design && <button type="button" onClick={() => onOpenDesign(picture)} className={secondaryBtnCls}><PencilRuler className="h-3.5 w-3.5" /> Change this graphic</button>}
+          {mayWork && <button type="button" onClick={() => onOpenAi({ kind: 'edit', pictureId: picture.id })} className={secondaryBtnCls}><Wand2 className="h-3.5 w-3.5" /> Change with AI</button>}
+          {mayWork && <button type="button" onClick={() => onOpenAi({ kind: 'cutout', pictureId: picture.id, pictureName: picture.name })} className={secondaryBtnCls}><Scissors className="h-3.5 w-3.5" /> Remove background</button>}
           <a href={pictureUrl(picture.id)} download={`${picture.name}.${picture.type === 'image/png' ? 'png' : 'jpg'}`} className={secondaryBtnCls}><Download className="h-3.5 w-3.5" /> Download</a>
           {mayWork && <button type="button" disabled={busy || picture.usedIn.length > 0} title={picture.usedIn.length > 0 ? 'Choose another picture where it is used first' : ''} onClick={remove} className={secondaryBtnCls}><Trash2 className="h-3.5 w-3.5" /> Delete</button>}
           <button type="button" onClick={onClose} className={secondaryBtnCls}>Close</button>

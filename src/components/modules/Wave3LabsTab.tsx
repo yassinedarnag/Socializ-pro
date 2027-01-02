@@ -91,7 +91,7 @@ export function Wave3LabsTab({
   const [trBusy, setTrBusy] = useState(false);
   const [trOut, setTrOut] = useState<Array<{ language: string; translation: string; engine: string; error?: string }> | null>(null);
 
-  // 5. 3D Asset Generator (Hunyuan3D-2 / TRELLIS / TripoSR)
+  // 5. 3D Asset Generator (TRELLIS / TripoSR)
   const [assetPrompt, setAssetPrompt] = useState('');
   const [assetStyle, setAssetStyle] = useState('Studio PBR product render');
   const [assetBusy, setAssetBusy] = useState(false);

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { canMakeReels } from '../lib/reelRenderer.ts';
 import { launchItems } from './launchCheck.ts';
+
+const reels = canMakeReels() ? 'ready' : 'look';
 
 const visitor = { ip: '203.0.113.9', forwarded: true };
 const states = (env: Record<string, string>, v = visitor) => Object.fromEntries(launchItems(env as NodeJS.ProcessEnv, v).map((i) => [i.key, i.status]));
@@ -13,8 +16,8 @@ const live = {
 };
 
 test('launch check: an empty server and a finished one', () => {
-  assert.deepEqual(states({}), { mode: 'missing', address: 'missing', visitors: 'missing', ai: 'missing', media: 'look', payments: 'missing', linkedin: 'missing', email: 'missing' });
-  assert.deepEqual(states(live), { mode: 'ready', address: 'ready', visitors: 'look', ai: 'ready', media: 'look', payments: 'ready', linkedin: 'ready', email: 'ready' });
+  assert.deepEqual(states({}), { mode: 'missing', address: 'missing', visitors: 'missing', ai: 'missing', reels, media: 'look', payments: 'missing', linkedin: 'missing', email: 'missing' });
+  assert.deepEqual(states(live), { mode: 'ready', address: 'ready', visitors: 'look', ai: 'ready', reels, media: 'look', payments: 'ready', linkedin: 'ready', email: 'ready' });
 });
 
 test('launch check: test modes and leftovers are pointed out', () => {

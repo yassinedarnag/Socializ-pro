@@ -640,6 +640,7 @@ export interface ServerTools {
   transcribe: boolean;
   image: boolean;
   imageEdit: boolean;
+  cutout: boolean;
   video: boolean;
   music: boolean;
   ollama: boolean;

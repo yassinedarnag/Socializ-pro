@@ -33,7 +33,7 @@ You can also write private notes about a customer. The customer does not see the
 | --- | --- | --- |
 | Your host and database provider | Always | Everything above |
 | Google Gemini | When a customer uses AI | Brand details and texts. For a follow-up draft also the **lead's name, source, stage and notes**; for an answer to a review, the **review**. Requests ask Google not to store them (`store: false`). Check Google's own terms |
-| Your picture and video server | When a customer makes an AI picture or video | The text they typed, and the picture a video starts from. If you rent this service, name the company |
+| Your servers for pictures, video and voice | When a customer makes or changes an AI picture or clip, removes a background, or uses a voice | The text they typed or want to hear, and the picture that is used. If you rent this service, name the company |
 | Google sign-in (Firebase) | "Continue with Google" | The Google account |
 | Google Fonts | Every visit to the app | The visitor's IP address, because the letters are loaded from Google |
 | Stripe | Paying | Email, plan, workspace number. Card details are typed at Stripe |
