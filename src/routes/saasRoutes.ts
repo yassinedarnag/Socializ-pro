@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { Express, Request, Response } from 'express';
-import { and, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   brandAssets,
@@ -40,6 +40,8 @@ import { countExamples, removeExamples } from '../services/exampleData.ts';
 import { getOwnerCustomer, getOwnerHome, saveOwnerNotes } from '../services/ownerHomeService.ts';
 import { launchItems, runLiveChecks } from '../services/launchCheck.ts';
 import { requirePicture } from '../services/creativeService.ts';
+import { loadBoardVideo, requireVideo } from '../services/videoService.ts';
+import { sendFile } from './mediaJobRoutes.ts';
 import { NETWORKS, rulesOf } from '../utils/postPreview.ts';
 import { computeMarketingRoi } from '../utils/saasGrowthEngine.ts';
 import {
@@ -220,6 +222,7 @@ export function registerPublicApprovalBoardRoutes(
           status: posts.status,
           imageId: posts.imageId,
           imageAlt: brandAssets.alt,
+          hasVideo: sql<boolean>`${posts.videoId} IS NOT NULL`,
         })
         .from(posts)
         .leftJoin(brandAssets, eq(brandAssets.id, posts.imageId))
@@ -234,6 +237,17 @@ export function registerPublicApprovalBoardRoutes(
       });
     } catch {
       return res.status(500).json({ error: 'Unable to load approval board.' });
+    }
+  });
+
+  app.get('/api/public/approval-board/:token/posts/:id/video', applyRateLimit('public_approval_read', 60), async (req: Request, res: Response) => {
+    try {
+      const token = String(req.params.token || '').trim();
+      const [ws] = APPROVAL_TOKEN_RE.test(token) ? await db.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.approvalBoardToken, token), eq(workspaces.status, 'active'))).limit(1) : [];
+      if (!ws) throw new HttpError(404, 'Approval board not found.');
+      return sendFile(res, await loadBoardVideo(ws.id, String(req.params.id)));
+    } catch (err) {
+      return sendError(res, err, 'This video is not available.');
     }
   });
 
@@ -672,7 +686,10 @@ export function registerSaasRoutes(
       const format = assertEnumValue(b.format, 'format', ['post', 'carousel', 'short_video', 'ad_copy', 'thread', 'story'], 'post');
       const useAi = b.useAi !== false && Boolean(topic);
       const imageId = optionalString(b.imageId, 'imageId', { maxLen: 40 }) || null;
+      const videoId = optionalString(b.videoId, 'videoId', { maxLen: 40 }) || null;
+      if (imageId && videoId) throw new HttpError(400, 'Choose a picture or a video, not both.');
       await requirePicture(workspaceId, imageId);
+      await requireVideo(workspaceId, videoId);
 
       let caption = optionalString(b.caption, 'caption', { maxLen: 2500 }) ?? '';
       let hashtags = optionalString(b.hashtags, 'hashtags', { maxLen: 400 }) ?? '';
@@ -697,6 +714,7 @@ export function registerSaasRoutes(
           caption,
           hashtags,
           imageId,
+          videoId,
           status: 'draft', // always needs an explicit approval, even with a date
           scheduledFor: optionalString(b.scheduledFor, 'scheduledFor', { maxLen: 40 }) ?? '',
           publishMode: 'manual_draft',
@@ -1004,6 +1022,13 @@ export function registerSaasRoutes(
         patch.imageId = optionalString(b.imageId, 'imageId', { maxLen: 40 }) || null;
         await requirePicture(workspaceId, patch.imageId as string | null);
       }
+      if (b.videoId !== undefined) {
+        patch.videoId = optionalString(b.videoId, 'videoId', { maxLen: 40 }) || null;
+      }
+      if (patch.imageId && patch.videoId) throw new HttpError(400, 'Choose a picture or a video, not both.');
+      // One takes the place of the other.
+      if (patch.videoId) patch.imageId = null;
+      if (patch.imageId) patch.videoId = null;
       if (Object.keys(patch).length === 0) {
         return res.status(400).json({ error: 'No fields provided to update.' });
       }
@@ -1013,14 +1038,16 @@ export function registerSaasRoutes(
       if (existing.status === 'publishing' || existing.externalPostId) {
         return res.status(409).json({ error: 'This post is already on LinkedIn or on its way, so it can no longer be changed here.' });
       }
+      // A published post may keep a video that was deleted since.
+      if (patch.videoId !== existing.videoId) await requireVideo(workspaceId, patch.videoId as string | null | undefined);
       const mayApprove = roleCan(role, 'approve');
       if (!mayApprove && (patch.status === 'scheduled' || patch.status === 'published')) {
         if (patch.status !== existing.status) return res.status(403).json({ error: `Your role (${role}) cannot approve posts. Send it for review instead.` });
         delete patch.status; // the edit form repeats the current status: that is not a new approval
       }
-      // Approval covers the exact text, picture and channel that was approved. For people who cannot
+      // Approval covers the exact text, picture, video and channel that was approved. For people who cannot
       // approve it covers the date as well, or they could move when it goes out.
-      const approvedFields = ['platform', 'caption', 'hashtags', 'imageId', ...(mayApprove ? [] : ['scheduledFor' as const])] as const;
+      const approvedFields = ['platform', 'caption', 'hashtags', 'imageId', 'videoId', ...(mayApprove ? [] : ['scheduledFor' as const])] as const;
       const contentChanged = approvedFields.some((f) => patch[f] !== undefined && patch[f] !== existing[f]);
       if (patch.status === 'scheduled') {
         if (contentChanged || !existing.approvedAt || existing.status !== 'scheduled') patch.approvedAt = new Date();
@@ -1417,7 +1444,11 @@ export function registerSaasRoutes(
     const workspaceId = String(req.body?.workspaceId || '').trim();
     if (!(await requirePaidWs(req, res, workspaceId, 'approve'))) return;
     try {
-      const post = await publishPost(workspaceId, String(req.params.id));
+      const post = await publishPost(workspaceId, String(req.params.id), { inBackground: true });
+      if (post.status === 'publishing') {
+        await helpers.writeAudit(workspaceId, req, 'customer.post_publish_started', 'post', post.id, 'Started to publish a video to LinkedIn.');
+        return res.status(202).json({ post });
+      }
       if (post.status !== 'published') return res.status(502).json({ error: post.publishError, post });
       await helpers.writeAudit(workspaceId, req, 'customer.post_published', 'post', post.id, 'Published a post to LinkedIn.');
       return res.json({ post });

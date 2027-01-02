@@ -391,8 +391,12 @@ picture to a real LinkedIn account.
 - LinkedIn gets the picture first and the post after that. If the picture fails, nothing is posted. Without its picture, a post is
   never sent.
 - The comparison of posts with and without a picture shows counts only, and says that it proves nothing.
-- Not built: publishing videos, music, several pictures in one post, SVG files, sending the description of a picture to LinkedIn,
-  logo in emails and on the review and points pages, publishing pictures to other networks than LinkedIn.
+- Videos (`posts.video_id`): a post has a picture or a video, never both. The approval covers the exact video. The app hands the file to
+  LinkedIn, waits up to 3 minutes until LinkedIn has prepared it, and only then posts. This runs in the background
+  (`src/services/postPublisher.ts`). If the server stops before the post is sent, the post stays approved. LinkedIn gets only MP4, at
+  least 3 seconds and 75 KB. A video in a waiting post cannot be deleted.
+- Not built: uploading own videos, music, several pictures in one post, SVG files, sending the description of a picture to LinkedIn,
+  logo in emails and on the review and points pages, publishing pictures or videos to other networks than LinkedIn.
 
 **Module 12:** 1–5 pass, with generated visits. It serves "new leads". For 6: run one test on a real page to its end.
 

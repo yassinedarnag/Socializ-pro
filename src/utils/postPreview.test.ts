@@ -35,3 +35,8 @@ describe('post preview', () => {
     assert.equal(buildPostText({ caption: ' Hi ', hashtags: '' }), 'Hi');
   });
 });
+
+it('a video is enough for networks that need one', () => {
+  for (const network of ['Instagram', 'TikTok']) assert.deepEqual(checkPost(network, post('Hi', { imageId: null, videoId: 'med-1' })), []);
+  assert.equal(checkPost('TikTok', post('Hi')).length, 1, 'one picture is not what TikTok wants');
+});

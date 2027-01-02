@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { getPublicAppUrl } from '../config/env.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { getPublicAppUrl, parsePositiveInt } from '../config/env.ts';
 import { HttpError } from '../middleware/security.ts';
 
 /**
@@ -113,27 +114,34 @@ export async function exchangeLinkedInCode(code: string) {
 
 export type PublishResult =
   | { ok: true; externalPostId: string; url: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; interrupted?: boolean };
 
-export interface LinkedInImage {
+export interface LinkedInMedia {
+  kind: 'IMAGE' | 'VIDEO';
   type: string;
   data: Buffer;
 }
+const WORD = { IMAGE: 'picture', VIDEO: 'video' } as const;
+/** What LinkedIn says about a file it cannot use. */
+const BROKEN = ['PROCESSING_FAILED', 'CLIENT_ERROR', 'SERVER_ERROR', 'INCOMPLETE', 'ABANDONED', 'CANCELLED', 'DELETED'];
+/** LinkedIn prepares a video before it can be shown. Together with the upload this stays far below STUCK_MS in postPublisher.ts. */
+const VIDEO_READY_MS = 3 * 60_000;
 
-/** Hands the picture to LinkedIn before the post itself. Returns null when that fails: nothing is visible yet, so trying again is safe. */
-async function uploadLinkedInImage(accessToken: string, owner: string, image: LinkedInImage): Promise<string | null> {
+/** Hands the file to LinkedIn before the post itself. Returns null when that fails: nothing is visible yet, so trying again is safe. */
+async function uploadToLinkedIn(accessToken: string, owner: string, media: LinkedInMedia, signal?: AbortSignal): Promise<string | null> {
+  const limit = (ms: number) => AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
   try {
     const res = await fetch('https://api.linkedin.com/v2/assets?action=registerUpload', {
       method: 'POST',
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', 'X-Restli-Protocol-Version': '2.0.0' },
       body: JSON.stringify({
         registerUploadRequest: {
-          recipes: ['urn:li:digitalmediaRecipe:feedshare-image'],
+          recipes: [`urn:li:digitalmediaRecipe:feedshare-${media.kind.toLowerCase()}`],
           owner,
           serviceRelationships: [{ relationshipType: 'OWNER', identifier: 'urn:li:userGeneratedContent' }],
         },
       }),
-      signal: AbortSignal.timeout(20_000),
+      signal: limit(20_000),
     });
     const { value } = (await res.json()) as { value?: { asset?: string; uploadMechanism?: Record<string, { uploadUrl?: string }> } };
     const uploadUrl = new URL(value?.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest']?.uploadUrl ?? '');
@@ -141,22 +149,51 @@ async function uploadLinkedInImage(accessToken: string, owner: string, image: Li
     if (!res.ok || !value?.asset || uploadUrl.protocol !== 'https:' || !uploadUrl.hostname.endsWith('.linkedin.com')) throw new Error(`Register answered ${res.status}`);
     const sent = await fetch(uploadUrl, {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': image.type },
-      body: new Uint8Array(image.data),
-      signal: AbortSignal.timeout(60_000),
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': media.type },
+      body: new Uint8Array(media.data),
+      signal: limit(media.kind === 'VIDEO' ? 180_000 : 60_000),
     });
     if (!sent.ok) throw new Error(`Upload answered ${sent.status}`);
+    if (media.kind === 'VIDEO') await waitUntilReady(accessToken, value.asset, signal);
     return value.asset;
   } catch (err) {
-    console.error('LinkedIn picture upload failed', err instanceof Error ? err.message : err);
+    console.error(`LinkedIn ${WORD[media.kind]} upload failed`, err instanceof Error ? err.message : err);
     return null;
   }
 }
 
-export async function publishToLinkedIn(input: { accessToken: string; memberId: string; text: string; image?: LinkedInImage }): Promise<PublishResult> {
+/** Throws when LinkedIn cannot use the video or needs too long. */
+async function waitUntilReady(accessToken: string, asset: string, signal?: AbortSignal): Promise<void> {
+  const until = Date.now() + VIDEO_READY_MS;
+  const pause = parsePositiveInt(process.env.LINKEDIN_VIDEO_CHECK_SECONDS, 5, 1, 30) * 1000;
+  let unreadable = 0;
+  while (Date.now() < until) {
+    await sleep(pause, undefined, { signal });
+    let state: string | undefined;
+    try {
+      const res = await fetch(`https://api.linkedin.com/v2/assets/${encodeURIComponent(asset.split(':').pop()!)}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, 'X-Restli-Protocol-Version': '2.0.0' },
+        signal: AbortSignal.timeout(20_000),
+      });
+      const { recipes } = (res.ok ? await res.json() : {}) as { recipes?: Array<{ status?: string }> };
+      state = recipes?.[0]?.status;
+    } catch {
+      // counted below
+    }
+    if (state === 'AVAILABLE') return;
+    if (state && BROKEN.includes(state)) throw new Error(`LinkedIn could not use the video: ${state}`);
+    // Some apps may post but not read the state. LinkedIn's guide for them posts right after the upload, so does this.
+    if (!state && (unreadable += 1) >= 4) return;
+  }
+  throw new Error('LinkedIn needed too long to prepare the video');
+}
+
+/** `signal` stops the work before the post itself is sent. From then on it always runs to the end. */
+export async function publishToLinkedIn(input: { accessToken: string; memberId: string; text: string; media?: LinkedInMedia; signal?: AbortSignal }): Promise<PublishResult> {
   const author = `urn:li:person:${input.memberId}`;
-  const asset = input.image ? await uploadLinkedInImage(input.accessToken, author, input.image) : null;
-  if (input.image && !asset) return { ok: false, error: 'LinkedIn did not accept the picture, so nothing was posted. Try again, or reconnect LinkedIn.' };
+  const asset = input.media ? await uploadToLinkedIn(input.accessToken, author, input.media, input.signal) : null;
+  if (input.signal?.aborted) return { ok: false, interrupted: true, error: 'The server was restarted before anything was posted. Try again.' };
+  if (input.media && !asset) return { ok: false, error: `LinkedIn did not accept the ${WORD[input.media.kind]}, so nothing was posted. Try again, or reconnect LinkedIn.` };
   let res: Response;
   try {
     res = await fetch('https://api.linkedin.com/v2/ugcPosts', {
@@ -170,7 +207,7 @@ export async function publishToLinkedIn(input: { accessToken: string; memberId: 
         author,
         lifecycleState: 'PUBLISHED',
         specificContent: {
-          'com.linkedin.ugc.ShareContent': { shareCommentary: { text: input.text }, ...(asset ? { shareMediaCategory: 'IMAGE', media: [{ status: 'READY', media: asset }] } : { shareMediaCategory: 'NONE' }) },
+          'com.linkedin.ugc.ShareContent': { shareCommentary: { text: input.text }, ...(asset ? { shareMediaCategory: input.media!.kind, media: [{ status: 'READY', media: asset }] } : { shareMediaCategory: 'NONE' }) },
         },
         visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' },
       }),

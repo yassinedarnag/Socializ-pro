@@ -67,9 +67,11 @@ const fake = http.createServer((req, res) => {
     if (path.startsWith('/www.linkedin.com/oauth/v2/accessToken')) return send(200, { access_token: 'li-secret-token', expires_in: 5_184_000 });
     if (path.startsWith('/api.linkedin.com/v2/userinfo')) return send(200, { sub: 'member1', name: 'Test Member' });
     if (path.startsWith('/api.linkedin.com/v2/assets?action=registerUpload')) {
-      return send(200, { value: { asset: 'urn:li:digitalmediaAsset:pic1', uploadMechanism: { 'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest': { uploadUrl: uploadUrlFromLinkedIn } } } });
+      const asset = body.includes('feedshare-video') ? 'vid1' : 'pic1';
+      return send(200, { value: { asset: `urn:li:digitalmediaAsset:${asset}`, uploadMechanism: { 'com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest': { uploadUrl: uploadUrlFromLinkedIn } } } });
     }
     if (path.startsWith('/api.linkedin.com/mediaUpload/')) return send(mediaStatus, {});
+    if (path === '/api.linkedin.com/v2/assets/vid1') return videoStates[0] === 'forbidden' ? send(403, {}) : send(200, { recipes: [{ recipe: 'urn:li:digitalmediaRecipe:feedshare-video', status: videoStates.length > 1 ? videoStates.shift() : videoStates[0] }] });
     if (path.startsWith('/api.linkedin.com/v2/ugcPosts')) {
       // Slow enough for a double click to overlap.
       return setTimeout(() => send(linkedInStatus, linkedInStatus === 201 ? { id: `urn:li:share:${calls.length}` } : { message: 'nope' }), 300);
@@ -146,6 +148,8 @@ const media = { status: 200, delayMs: 0, made: 0, videoEnd: 'completed', videos:
 const SOCIAL_TOKEN_KEY = crypto.randomBytes(32).toString('base64');
 let aiAnswer: (system: string, user: string) => string | null = () => null;
 let mediaStatus = 201;
+/** What LinkedIn answers about a video, one after the other. */
+let videoStates = ['AVAILABLE'];
 let uploadUrlFromLinkedIn = 'https://api.linkedin.com/mediaUpload/pic1/0?ca=x';
 const linkedInPosts = () => calls.filter((c) => c.path.includes('/ugcPosts'));
 
@@ -213,6 +217,7 @@ async function spawnServer(port: number, extra: Record<string, string> = {}): Pr
       NODE_ENV: 'production',
       SEED_EXAMPLE_DATA: 'true', // the test for removing the examples needs them
       PORT: String(port),
+      LINKEDIN_VIDEO_CHECK_SECONDS: '1',
       IMAGE_GEN_BASE_URL: 'https://ai.example.com/v1',
       VIDEO_GEN_BASE_URL: 'https://ai.example.com/v1',
       IMAGE_EDIT_BASE_URL: 'https://ai.example.com/v1',
@@ -3026,6 +3031,115 @@ test('own pictures: changed with words, cut out, and made into a real video with
   assert.deepEqual(await used(), [12, 3, 1]);
   assert.equal((await api('DELETE', `/api/customer/media-jobs/${reel.id}`, {})).status, 200);
   assert.equal((await pool.query('SELECT 1 FROM media_assets WHERE workspace_id = $1', [u.ws])).rowCount, 0);
+});
+
+test('a video goes into a post, is approved, and is published to LinkedIn once', { skip }, async () => {
+  const u = await register('videoposter', { 'X-Forwarded-For': '203.0.113.74' });
+  const other = await stranger();
+  const api = (method: string, path: string, body?: object, who = u) => call(method, body ? path : `${path}?workspaceId=${u.ws}`, { token: who.token, body: body && { workspaceId: u.ws, ...body } });
+  const addVideo = async (ws: string, { type = 'video/mp4', bytes = 90_000, seconds = 12 } = {}) => {
+    const [id, job] = [`med-${crypto.randomBytes(6).toString('hex')}`, `mj-${crypto.randomBytes(10).toString('hex')}`];
+    await pool.query(`INSERT INTO media_assets (id, workspace_id, title, media_type, mime_type, file_bytes) VALUES ($1, $2, 'Roses', 'video', $3, $4)`, [id, ws, type, bytes]);
+    await pool.query('INSERT INTO media_files (asset_id, data) VALUES ($1, $2)', [id, Buffer.concat([Buffer.from(`file of ${id}`), Buffer.alloc(bytes)])]);
+    await pool.query(`INSERT INTO media_jobs (id, workspace_id, kind, prompt, style, shape, seconds, status, credits, result_id) VALUES ($1, $2, 'reel', 'Roses', '', 'square', $3, 'done', 3, $4)`, [job, ws, seconds, id]);
+    return { id, job };
+  };
+  const create = (body: object) => api('POST', '/api/customer/posts/quick-create', { platform: 'LinkedIn', caption: 'Roses today', useAi: false, ...body });
+  const [video, spare, foreign, short, webm, tiny] = [await addVideo(u.ws), await addVideo(u.ws), await addVideo(other.ws), await addVideo(u.ws, { seconds: 2 }), await addVideo(u.ws, { type: 'video/webm' }), await addVideo(u.ws, { bytes: 500 })];
+  const photo = `img-${crypto.randomBytes(16).toString('hex')}`;
+  await pool.query(`INSERT INTO brand_assets (id, workspace_id, name, type, width, height, bytes, hash, data, small_type, small) VALUES ($1, $2, 'x', 'image/png', 1, 1, 1, 'h', 'x', 'image/png', 'x')`, [photo, u.ws]);
+
+  // Only own videos, long enough, and never together with a picture.
+  const offered = (await api('GET', '/api/customer/videos')).body.videos;
+  assert.ok(offered.some((v: any) => v.id === video.id) && !offered.some((v: any) => v.id === foreign.id));
+  for (const [body, status] of [[{ videoId: foreign.id }, 404], [{ videoId: 'x' }, 404], [{ videoId: short.id }, 400], [{ videoId: video.id, imageId: photo }, 400]] as const) assert.equal((await create(body)).status, status, JSON.stringify(body));
+  assert.equal((await api('GET', `/api/customer/videos/${foreign.id}/file`)).status, 404);
+  assert.equal((await api('GET', `/api/customer/videos/${video.id}/file`, undefined, other)).status, 403);
+
+  const post = (await create({ videoId: video.id })).body.post;
+  const patch = async (body: object, id = post.id) => api('PATCH', `/api/customer/posts/${id}`, body);
+  const row = async (id = post.id) => (await pool.query('SELECT status, approved_at, video_id, image_id, publish_error, external_post_id FROM posts WHERE id = $1', [id])).rows[0];
+  const until = async (status: string, id = post.id) => {
+    for (let i = 0; i < 100; i += 1) {
+      const now = await row(id);
+      if (now.status === status) return now;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    throw new Error(`not ${status}: ${JSON.stringify(await row(id))}`);
+  };
+
+  // A picture takes the place of the video, and the other way round. Another video needs a new approval.
+  await patch({ imageId: photo });
+  assert.deepEqual([(await row()).image_id, (await row()).video_id], [photo, null]);
+  await patch({ videoId: video.id, status: 'scheduled' });
+  assert.deepEqual([(await row()).image_id, (await row()).video_id, Boolean((await row()).approved_at)], [null, video.id, true]);
+  await patch({ videoId: spare.id });
+  assert.deepEqual([(await row()).status, (await row()).approved_at], ['pending_review', null]);
+
+  // The private approval link shows exactly this video, and only while it waits there.
+  const { token: board } = (await api('POST', '/api/customer/approval-link', {})).body;
+  assert.equal((await call('GET', `/api/public/approval-board/${board}`)).body.posts[0].hasVideo, true);
+  const watch = (token: string, id: string) => fetch(`${BASE}/api/public/approval-board/${token}/posts/${id}/video`);
+  const shown = await watch(board, post.id);
+  assert.deepEqual([shown.status, shown.headers.get('content-type')], [200, 'video/mp4']);
+  assert.ok((await shown.text()).startsWith(`file of ${spare.id}`));
+  assert.equal((await watch('x'.repeat(board.length), post.id)).status, 404);
+  const secret = (await call('POST', '/api/customer/posts/quick-create', { token: other.token, body: { workspaceId: other.ws, platform: 'LinkedIn', caption: 'x', useAi: false, videoId: foreign.id } })).body.post;
+  assert.equal((await watch(board, secret.id)).status, 404, 'not a post of another business');
+
+  // Needed by a waiting post: it cannot be deleted.
+  const refused = await api('DELETE', `/api/customer/media-jobs/${spare.job}`, {});
+  assert.deepEqual([refused.status, /in your LinkedIn post/.test(refused.body.error)], [409, true]);
+
+  await connectLinkedIn(u);
+  const publish = (id = post.id) => api('POST', `/api/customer/posts/${id}/publish`, {});
+  for (const [bad, why] of [[webm, /only MP4/], [tiny, /too small/]] as const) {
+    await patch({ videoId: bad.id, status: 'scheduled' });
+    const answer = await publish();
+    assert.deepEqual([answer.status, why.test(answer.body.error), (await row()).status], [400, true, 'scheduled']);
+  }
+  await patch({ videoId: video.id, status: 'scheduled' });
+  const before = linkedInPosts().length;
+
+  // LinkedIn cannot use the file, or the upload fails: nothing is posted, and it can be tried again.
+  videoStates = ['PROCESSING', 'PROCESSING_FAILED'];
+  assert.equal((await publish()).status, 202);
+  assert.match((await until('failed')).publish_error, /did not accept the video, so nothing was posted/);
+  mediaStatus = 500;
+  await publish();
+  await until('failed');
+  mediaStatus = 201;
+  assert.equal(linkedInPosts().length, before);
+
+  // Two clicks: one post, and only after LinkedIn is ready.
+  videoStates = ['PROCESSING', 'PROCESSING', 'AVAILABLE'];
+  const clicks = await Promise.all([publish(), publish()]);
+  assert.deepEqual(clicks.map((c) => c.status).sort(), [202, 409]);
+  assert.equal((await patch({ caption: 'Changed on the way' })).status, 409);
+  const live = await until('published');
+  assert.ok(live.external_post_id);
+  assert.equal(linkedInPosts().length, before + 1);
+  const share = JSON.parse(linkedInPosts().at(-1)!.body).specificContent['com.linkedin.ugc.ShareContent'];
+  assert.deepEqual([share.shareMediaCategory, share.media], ['VIDEO', [{ status: 'READY', media: 'urn:li:digitalmediaAsset:vid1' }]]);
+  const sent = calls.filter((c) => c.path.includes('/mediaUpload/')).at(-1)!;
+  assert.ok(sent.body.startsWith(`file of ${video.id}`), 'the approved file itself was sent');
+  assert.deepEqual(videoStates, ['AVAILABLE']);
+
+  // Published: the file may go, and the post keeps its history.
+  assert.equal((await api('DELETE', `/api/customer/media-jobs/${video.job}`, {})).status, 200);
+  assert.equal((await pool.query('SELECT 1 FROM media_files WHERE asset_id = $1', [video.id])).rowCount, 0);
+  assert.equal((await row()).video_id, video.id);
+  assert.equal((await api('DELETE', `/api/customer/media-jobs/${spare.job}`, {})).status, 200);
+  assert.equal((await pool.query('SELECT 1 FROM media_assets WHERE id = $1', [spare.id])).rowCount, 0);
+
+  // A planned post goes out by itself, also when LinkedIn does not let this app read the state.
+  const next = await addVideo(u.ws);
+  videoStates = ['forbidden'];
+  const planned = (await create({ videoId: next.id, caption: 'Planned' })).body.post;
+  await patch({ status: 'scheduled', scheduledFor: new Date(Date.now() - 60_000).toISOString() }, planned.id);
+  await until('published', planned.id);
+  assert.equal(linkedInPosts().length, before + 2);
+  videoStates = ['AVAILABLE'];
 });
 
 test('two servers on one database: shared news, shared limits, and everything is done once', { skip }, async () => {

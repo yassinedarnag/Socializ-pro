@@ -70,7 +70,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] What If: after the first started plans, check that "Real" fills in from the first full month.
 - [ ] Forecast: two months after launch, open "Were earlier forecasts right?" for a few businesses. About 8 of 10 should be inside the range.
 - [ ] Page tests: check `TRUST_PROXY_HOPS`, start a test, and open the page from a few phones and computers. Both versions must appear.
-- [ ] Pictures: publish one post with a picture to a real LinkedIn account, and check that database backups still have enough room.
+- [ ] Pictures: publish one post with a picture and one with a video to a real LinkedIn account, and check that database backups still have enough room.
 - [ ] Competitors: watch two real competitors for two weeks, and compare the reported changes with their pages.
 - [ ] Online shop: export orders from your real shop as CSV, import them, compare one month with the shop's own report, then undo.
 - [ ] Reviews: copy a review link, send a review from a phone, answer it, and show it on a landing page.

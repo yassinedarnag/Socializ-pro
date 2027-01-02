@@ -375,6 +375,7 @@ export const posts = pgTable('posts', {
   publishedUrl: text('published_url'),
   publishError: text('publish_error'),
   imageId: text('image_id').references((): AnyPgColumn => brandAssets.id), // the approval covers this exact picture
+  videoId: text('video_id').references((): AnyPgColumn => mediaAssets.id), // instead of a picture; the approval covers it too
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

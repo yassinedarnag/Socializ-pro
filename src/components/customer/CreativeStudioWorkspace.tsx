@@ -24,6 +24,7 @@ interface CreativeStudioWorkspaceProps {
   onRefresh: () => Promise<void>;
   onCopy: (text: string) => Promise<void>;
   onOpenSection: (section: Section) => void;
+  onUseInPost: (videoId: string) => void;
 }
 
 const MODES = [
@@ -34,7 +35,7 @@ const MODES = [
   { id: 'storyboard', label: 'Video script', icon: Film },
 ] as const;
 
-export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, brandName, look, apiCall, notify, onRefresh, onCopy, onOpenSection }: CreativeStudioWorkspaceProps) {
+export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, brandName, look, apiCall, notify, onRefresh, onCopy, onOpenSection, onUseInPost }: CreativeStudioWorkspaceProps) {
   const [mode, setMode] = useState<(typeof MODES)[number]['id']>('library');
   const [busy, setBusy] = useState(false);
   const library = useLibrary(workspaceId, apiCall, liveRefreshTick);
@@ -129,8 +130,8 @@ export function CreativeStudioWorkspace({ workspaceId, role, liveRefreshTick, br
           <SuggestionList workspaceId={workspaceId} suggestions={library.data?.suggestions ?? []} canDecide={roleCan(role, 'results')} apiCall={apiCall} notify={notify} onChanged={library.load} onOpenSection={onOpenSection} />
         </>
       )}
-      {mode === 'video' && <ReelMaker workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} brand={{ name: brandName, ...look }} draft={reel} setDraft={setReel} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} />}
-      {mode === 'ai' && <AiMediaMaker start={aiStart} workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} />}
+      {mode === 'video' && <ReelMaker workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} brand={{ name: brandName, ...look }} draft={reel} setDraft={setReel} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} onUseInPost={onUseInPost} />}
+      {mode === 'ai' && <AiMediaMaker start={aiStart} workspaceId={workspaceId} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onUseInGraphic={addTextTo} onUseInPost={onUseInPost} />}
       {mode === 'graphic' && <GraphicMaker workspaceId={workspaceId} brandName={brandName} logoId={look.logoId} draft={draft} setDraft={setDraft} apiCall={apiCall} notify={notify} onRefresh={library.load} />}
 
       {/* MODE 2: Reel / Short-Video Storyboard */}

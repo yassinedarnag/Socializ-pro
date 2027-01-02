@@ -97,6 +97,8 @@ import {
 } from '../lib/aiRouter.ts';
 import { broadcastWorkspaceEvent, registerSseClient } from '../lib/realtimeBus.ts';
 import { readMediaFile, saveMedia } from '../services/mediaStore.ts';
+import { sendError } from './workspaceGuards.ts';
+import { deleteMediaAsset } from '../services/videoService.ts';
 import { getSafeConfigDiagnostics, getWebhookSigningSecret } from '../config/env.ts';
 import { nextCode } from '../services/recordCodes.ts';
 import { checkDatabaseHealth, getDatabaseTableStats } from '../db/helpers.ts';
@@ -816,8 +818,12 @@ export function registerEnterpriseRoutes(
   app.delete('/api/media-assets/:id', async (req: AuthReq, res: Response) => {
     const workspaceId = String(req.query.workspaceId || '').trim();
     if (!(await requireWs(req, res, workspaceId))) return;
-    await db.delete(mediaAssets).where(and(eq(mediaAssets.id, String(req.params.id)), eq(mediaAssets.workspaceId, workspaceId)));
-    return res.json({ ok: true });
+    try {
+      await deleteMediaAsset(workspaceId, String(req.params.id));
+      return res.json({ ok: true });
+    } catch (err) {
+      return sendError(res, err, 'Could not delete this file.');
+    }
   });
 
   app.post('/api/media/ocr', async (req: AuthReq, res: Response) => {

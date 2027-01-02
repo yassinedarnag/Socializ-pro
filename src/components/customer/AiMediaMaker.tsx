@@ -27,11 +27,12 @@ interface Props {
   apiCall: ApiCall;
   notify: Notify;
   onUseInGraphic: (pictureId: string) => void;
+  onUseInPost: (videoId: string) => void;
 }
 
 const IDEAS = ['Put it on a white marble table', 'Make it a warm evening with candle light', 'Put autumn leaves around it', 'Remove everything from the table except the product'];
 
-export function AiMediaMaker({ workspaceId, liveRefreshTick, start, apiCall, notify, onUseInGraphic }: Props) {
+export function AiMediaMaker({ workspaceId, liveRefreshTick, start, apiCall, notify, onUseInGraphic, onUseInPost }: Props) {
   const { data, error, open, load } = useMediaJobs(workspaceId, apiCall, liveRefreshTick);
   const [kind, setKind] = useState<AiKind>(start.kind);
   const [prompt, setPrompt] = useState('');
@@ -135,7 +136,7 @@ export function AiMediaMaker({ workspaceId, liveRefreshTick, start, apiCall, not
         )}
       </form>
       {jobs.length > 0 ? (
-        <MadeList title="Made with AI" note="Finished pictures are also in your picture library, ready for posts, landing pages and videos. Use clips as scenes under “Make a video”, or save them to your device." jobs={jobs} workspaceId={workspaceId} apiCall={apiCall} notify={notify} reload={load} onAgain={again} onUseInGraphic={onUseInGraphic} />
+        <MadeList title="Made with AI" note="Finished pictures are also in your picture library, ready for posts, landing pages and videos. Use clips in a post, as scenes under “Make a video”, or save them to your device." jobs={jobs} workspaceId={workspaceId} apiCall={apiCall} notify={notify} reload={load} onAgain={again} onUseInGraphic={onUseInGraphic} onUseInPost={onUseInPost} />
       ) : (
         data.available[kind] && <div className={`${cardCls} text-center text-sm text-slate-500`}>Nothing here yet.</div>
       )}

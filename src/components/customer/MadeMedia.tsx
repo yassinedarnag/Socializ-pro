@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, PencilRuler, Play, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import { PencilRuler, RefreshCw, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
 import { isPictureKind, type MediaKind, type MediaShape } from '../../utils/mediaPrompts.ts';
 import { pictureUrl } from '../../utils/pictures.ts';
 import type { ReelPlan } from '../../utils/reels.ts';
 import { cardCls, mutedCls, secondaryBtnCls } from './growthUi.ts';
 import type { ApiCall } from './pictureFiles.ts';
+import { VideoFile } from './VideoPicker.tsx';
 
 export interface MediaJob {
   id: string;
@@ -86,42 +87,12 @@ export function Options<T extends string | number>({ label, value, options, onCh
   );
 }
 
-/** Loaded only when someone wants to see it, because videos are large. */
 function MadeVideo({ job, workspaceId }: { job: MediaJob; workspaceId: string }) {
-  const [url, setUrl] = useState('');
-  const poster = job.plan?.scenes.find((s) => s.pictureId)?.pictureId ?? job.startPictureId;
-  const [ending, setEnding] = useState('mp4');
-  const [state, setState] = useState<'closed' | 'loading' | 'failed'>('closed');
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
-  const open = async () => {
-    setState('loading');
-    try {
-      const res = await authFetch(`/api/customer/media-jobs/${job.id}/file?workspaceId=${encodeURIComponent(workspaceId)}`);
-      if (!res.ok) throw new Error();
-      const file = await res.blob();
-      setEnding(file.type === 'video/webm' ? 'webm' : 'mp4');
-      setUrl(URL.createObjectURL(file));
-    } catch {
-      setState('failed');
-    }
-  };
-  if (url) {
-    return (
-      <div className="space-y-2">
-        <video controls autoPlay loop={!job.plan} muted={!job.plan?.voice} playsInline src={url} aria-label={job.prompt} className={`w-full ${RATIO[job.shape]} rounded-lg bg-slate-950 object-contain`} />
-        <a href={url} download={`${job.prompt.slice(0, 40).replace(/[^\p{L}\p{N} -]/gu, '').trim() || 'video'}.${ending}`} className={secondaryBtnCls}><Download className="h-3.5 w-3.5" /> Save to my device</a>
-      </div>
-    );
-  }
-  return (
-    <button type="button" disabled={state === 'loading'} onClick={() => void open()} style={poster ? { backgroundImage: `linear-gradient(rgb(2 6 23 / .45), rgb(2 6 23 / .45)), url(${pictureUrl(poster, true)})` } : undefined} className={`w-full ${RATIO[job.shape]} grid place-content-center justify-items-center gap-2 rounded-lg bg-slate-900 bg-cover bg-center text-slate-100 text-sm cursor-pointer`}>
-      <Play className="h-8 w-8" />
-      {state === 'loading' ? 'Opening…' : state === 'failed' ? 'Could not open it. Try again' : `Watch${job.bytes ? ` (${(job.bytes / 1024 / 1024).toFixed(1)} MB)` : ''}`}
-    </button>
-  );
+  const load = () => authFetch(`/api/customer/media-jobs/${job.id}/file?workspaceId=${encodeURIComponent(workspaceId)}`);
+  return <VideoFile load={load} name={job.prompt} posterId={job.plan?.scenes.find((s) => s.pictureId)?.pictureId ?? job.startPictureId} className={`${RATIO[job.shape]} rounded-lg`} hint={job.bytes ? `${(job.bytes / 1024 / 1024).toFixed(1)} MB` : undefined} withDownload />;
 }
 
-export function MadeList({ title, note, jobs, workspaceId, apiCall, notify, reload, onAgain, onUseInGraphic }: { title: string; note: string; jobs: MediaJob[]; workspaceId: string; apiCall: ApiCall; notify: Notify; reload: () => Promise<void>; onAgain: (job: MediaJob) => void; onUseInGraphic: (pictureId: string) => void }) {
+export function MadeList({ title, note, jobs, workspaceId, apiCall, notify, reload, onAgain, onUseInGraphic, onUseInPost }: { title: string; note: string; jobs: MediaJob[]; workspaceId: string; apiCall: ApiCall; notify: Notify; reload: () => Promise<void>; onAgain: (job: MediaJob) => void; onUseInGraphic: (pictureId: string) => void; onUseInPost: (videoId: string) => void }) {
   const remove = async (job: MediaJob) => {
     if (job.status === 'done' && !isPictureKind(job.kind) && !window.confirm('Delete this video for good?')) return;
     try {
@@ -160,6 +131,7 @@ export function MadeList({ title, note, jobs, workspaceId, apiCall, notify, relo
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {job.status === 'done' && job.resultExists && isPictureKind(job.kind) && <button type="button" onClick={() => onUseInGraphic(job.resultId!)} className={secondaryBtnCls}><PencilRuler className="h-3.5 w-3.5" /> Add text</button>}
+                  {job.status === 'done' && job.resultExists && !isPictureKind(job.kind) && (job.seconds ?? 3) >= 3 && <button type="button" onClick={() => onUseInPost(job.resultId!)} className={secondaryBtnCls}><Send className="h-3.5 w-3.5" /> Use in a post</button>}
                   {!isOpen(job) && <button type="button" onClick={() => onAgain(job)} className={secondaryBtnCls}><RefreshCw className="h-3.5 w-3.5" /> {job.kind === 'reel' ? 'Change and make again' : 'Use again'}</button>}
                   <button type="button" onClick={() => void remove(job)} className={secondaryBtnCls}>
                     {isOpen(job) ? <><X className="h-3.5 w-3.5" /> Stop</> : <><Trash2 className="h-3.5 w-3.5" /> {!isPictureKind(job.kind) && job.status === 'done' ? 'Delete' : 'Remove from list'}</>}

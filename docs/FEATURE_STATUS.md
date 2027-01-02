@@ -22,7 +22,7 @@ Estimates and projections are called estimates.
 | Landing pages and page tests | Works | No own domain. No tests of emails or posts |
 | Posts, ads, calendar, approval link, comments | Works | Without AI, simple texts from the customer's own words |
 | AI texts everywhere | Works, outside service not tested | Needs Gemini or another AI server. Credits are used only when the AI gave a usable text |
-| Publishing to LinkedIn | Works, outside service not tested | Personal profile only. Posts go out at 09:00 UTC on their day |
+| Publishing to LinkedIn | Works, outside service not tested | Text, a picture or a video. Personal profile only. Posts go out at 09:00 UTC on their day. A video takes a few minutes |
 | Publishing to Instagram, TikTok, X, Facebook, YouTube | Not available | Copy the post and share it by hand |
 | Email campaigns, review requests and points by email | Works, outside service not tested | Needs Resend and your own domain |
 | SMS and WhatsApp | Not available | |
@@ -33,12 +33,12 @@ Estimates and projections are called estimates.
 | Campaigns and ROI | Works with numbers typed in | No connection to Meta, Google or TikTok Ads |
 | Forecast and What If | Works | Simple statistics from own records, shown as a range. Needs 6 full months |
 | Picture library, graphics, video scripts | Works | |
-| Videos from own pictures, with words, logo and movement | Works | Full HD, made by the app itself. No music. Customers download them |
+| Videos from own pictures, with words, logo and movement | Works | Full HD, made by the app itself. No music. Goes to LinkedIn from the app; for other networks customers download it |
 | Voice in these videos | Needs a small server | Tested with the real open model (Kokoro). Started by `deploy/docker-compose.yml` |
 | Remove a background | Needs a small server | Tested with the real open model (rembg). Started by `deploy/docker-compose.yml` |
 | Change a picture with words | Needs a graphics card | Tested with the real open model (FLUX.2 klein 4B), slowly on a processor |
 | New AI pictures | Needs a graphics card | Tested with a real open model (Stable Diffusion XL). See [SCALING.md](SCALING.md) |
-| AI video clips, 3 or 5 seconds | Needs a graphics card | Only tested with a stand-in, because real models need a graphics card. Customers download them; publishing videos is not built |
+| AI video clips, 3 or 5 seconds | Needs a graphics card | Only tested with a stand-in, because real models need a graphics card. MP4 clips can be published to LinkedIn |
 | Team, roles, invitation links | Works | The customer sends the link; the app does not email it |
 | Plans, limits, card payments | Works, outside service not tested | Needs Stripe. Until then the plan buttons are off and say why |
 

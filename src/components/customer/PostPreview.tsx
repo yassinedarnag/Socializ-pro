@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Bookmark, Heart, ImageIcon, MessageCircle, Repeat2, Send, Share2, ThumbsUp } from 'lucide-react';
+import { loadVideoFile, VideoFile } from './VideoPicker.tsx';
 import { LogoPlate } from './LogoPlate.tsx';
 import { pictureUrl } from '../../utils/pictures.ts';
 import { buildPostText, foldText, rulesOf, splitPostText } from '../../utils/postPreview.ts';
@@ -56,10 +57,14 @@ interface PostPreviewProps {
   caption: string;
   hashtags: string;
   imageId: string | null;
+  /** Instead of a picture. Opening it needs `workspaceId`. */
+  videoId?: string | null;
+  workspaceId?: string;
 }
 
 /** The post on a phone. It shows no likes or comments, because there are none yet. */
-export function PostPreview({ platform, brand, caption, hashtags, imageId }: PostPreviewProps) {
+export function PostPreview({ platform, brand, caption, hashtags, imageId, videoId = null, workspaceId = '' }: PostPreviewProps) {
+  const video = (className: string) => videoId && <VideoFile key={videoId} load={loadVideoFile(workspaceId, videoId)} name="Video of this post" className={className} />;
   const text = buildPostText({ caption, hashtags });
   const name = platform === 'LinkedIn' ? (brand.linkedInName ?? brand.name) : brand.name;
   const body = text ? <Text key={platform} platform={platform} text={text} lead={platform === 'Instagram' ? name : undefined} /> : <p className="text-[13px] opacity-50">Your text appears here while you write.</p>;
@@ -86,15 +91,15 @@ export function PostPreview({ platform, brand, caption, hashtags, imageId }: Pos
           {platform === 'Instagram' ? (
             <>
               {header}
-              {imageId ? <Picture key={imageId} id={imageId} crop /> : missing}
+              {videoId ? video('aspect-[4/5]') : imageId ? <Picture key={imageId} id={imageId} crop /> : missing}
               <Actions between={false} items={[[Heart, ''], [MessageCircle, ''], [Send, ''], [Bookmark, '']]} />
               <div className="px-3 pb-5">{body}</div>
             </>
           ) : platform === 'TikTok' ? (
             <div className="relative aspect-[9/15] overflow-hidden">
-              {imageId ? <img src={pictureUrl(imageId)} alt="Picture of this post" className="absolute inset-0 h-full w-full object-contain" /> : <p className="absolute inset-x-0 top-1/3 text-center text-xs opacity-70">Your video</p>}
-              <div className="absolute inset-x-0 bottom-0 flex max-h-full items-end gap-3 bg-gradient-to-t from-black/90 to-transparent p-3 pt-16">
-                <div className="min-w-0 flex-1 space-y-1"><p className="truncate text-[13px] font-bold">{name}</p>{body}</div>
+              {videoId ? <div className="absolute inset-0">{video('h-full')}</div> : imageId ? <img src={pictureUrl(imageId)} alt="Picture of this post" className="absolute inset-0 h-full w-full object-contain" /> : <p className="absolute inset-x-0 top-1/3 text-center text-xs opacity-70">Your video</p>}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex max-h-full items-end gap-3 bg-gradient-to-t from-black/90 to-transparent p-3 pt-16">
+                <div className="pointer-events-auto min-w-0 flex-1 space-y-1"><p className="truncate text-[13px] font-bold">{name}</p>{body}</div>
                 <div aria-hidden="true" className="flex flex-col items-center gap-4"><Avatar brand={brand} /><Heart className="h-6 w-6" /><MessageCircle className="h-6 w-6" /><Share2 className="h-6 w-6" /></div>
               </div>
             </div>
@@ -104,6 +109,7 @@ export function PostPreview({ platform, brand, caption, hashtags, imageId }: Pos
               <div className="min-w-0 flex-1 space-y-2">
                 <p className="truncate text-[13px]"><strong>{name}</strong> <span className="opacity-60">· now</span></p>
                 {body}
+                {video('aspect-video rounded-2xl')}
                 {imageId && <Picture key={imageId} id={imageId} crop={false} className="rounded-2xl border border-black/10" />}
                 <div className="-mx-3"><Actions items={[[MessageCircle, ''], [Repeat2, ''], [Heart, ''], [Bookmark, '']]} /></div>
               </div>
@@ -112,6 +118,7 @@ export function PostPreview({ platform, brand, caption, hashtags, imageId }: Pos
             <>
               {header}
               <div className="px-3 pb-3">{body}</div>
+              {video('aspect-square')}
               {imageId && <Picture key={imageId} id={imageId} crop={false} />}
               <Actions items={platform === 'LinkedIn' ? [[ThumbsUp, 'Like'], [MessageCircle, 'Comment'], [Repeat2, 'Repost'], [Send, 'Send']] : platform === 'YouTube' ? [[ThumbsUp, ''], [MessageCircle, ''], [Share2, '']] : [[ThumbsUp, 'Like'], [MessageCircle, 'Comment'], [Share2, 'Share']]} />
             </>

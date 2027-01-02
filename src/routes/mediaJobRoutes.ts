@@ -1,7 +1,8 @@
-import type { Express } from 'express';
+import type { Express, Response } from 'express';
 import { HttpError } from '../middleware/security.ts';
 import { assertNonEmptyString } from '../middleware/validate.ts';
 import { addMediaJob, getMediaJobs, loadMadeVideo, removeMediaJob } from '../services/mediaJobService.ts';
+import { getVideos, loadVideo } from '../services/videoService.ts';
 import { CUTOUT_BACKGROUNDS, MAX_PROMPT, MEDIA_KINDS, MEDIA_SHAPES, MEDIA_STYLES, VIDEO_SECONDS } from '../utils/mediaPrompts.ts';
 import { readReelPlan } from '../utils/reels.ts';
 import { workspaceRoute, type RouteHelpers } from './workspaceGuards.ts';
@@ -10,6 +11,9 @@ function pick<T>(value: unknown, allowed: readonly T[], what: string): T {
   if (!allowed.includes(value as T)) throw new HttpError(400, `Choose ${what}.`);
   return value as T;
 }
+
+export const sendFile = (res: Response, { type, data }: { type: string; data: Buffer }) =>
+  res.set({ 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(data);
 
 /** Pictures and videos that are made for customers, by AI models or from their own pictures. */
 export function registerMediaJobRoutes(app: Express, helpers: RouteHelpers) {
@@ -52,8 +56,10 @@ export function registerMediaJobRoutes(app: Express, helpers: RouteHelpers) {
   app.get(
     `${base}/:id/file`,
     workspaceRoute('view', async (req, res, workspaceId) => {
-      const { type, data } = await loadMadeVideo(workspaceId, String(req.params.id));
-      res.set({ 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).send(data);
+      sendFile(res, await loadMadeVideo(workspaceId, String(req.params.id)));
     }),
   );
+  // Finished videos that can go into a post.
+  app.get('/api/customer/videos', workspaceRoute('view', async (_req, res, workspaceId) => res.json({ videos: await getVideos(workspaceId) })));
+  app.get('/api/customer/videos/:id/file', workspaceRoute('view', async (req, res, workspaceId) => void sendFile(res, await loadVideo(workspaceId, String(req.params.id)))));
 }

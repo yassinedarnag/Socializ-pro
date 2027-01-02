@@ -1,13 +1,15 @@
 import { and, asc, eq, gte, inArray, isNotNull, lt, lte } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { posts, socialConnections, workspaceSubscriptions } from '../db/schema.ts';
+import { mediaAssets, posts, socialConnections, workspaceSubscriptions } from '../db/schema.ts';
 import { parsePositiveInt } from '../config/env.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { HttpError } from '../middleware/security.ts';
 import { buildPostText } from '../utils/postPreview.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 import { loadPicture } from './creativeService.ts';
-import { decryptToken, isLinkedInConfigured, LINKEDIN_MAX_CHARS, publishToLinkedIn } from './linkedin.ts';
+import { decryptToken, isLinkedInConfigured, LINKEDIN_MAX_CHARS, publishToLinkedIn, type LinkedInMedia, type PublishResult } from './linkedin.ts';
+import { readMediaFile } from './mediaStore.ts';
+import { requireVideo } from './videoService.ts';
 
 const DEFAULT_PUBLISH_HOUR_UTC = 9;
 /** Older approved posts wait for a manual "Publish now", so reconnecting never releases a backlog. */
@@ -33,8 +35,9 @@ export function isDueForAutoPublish(scheduledFor: string, nowMs: number): boolea
 /**
  * Publishes one approved post. The status change to "publishing" is an atomic claim, so two
  * clicks, two servers, or a click racing the scheduler can never post the same thing twice.
+ * A video takes minutes, so with `inBackground` the answer comes as soon as the work has begun.
  */
-export async function publishPost(workspaceId: string, postId: string) {
+export async function publishPost(workspaceId: string, postId: string, { inBackground = false } = {}) {
   const wherePost = and(eq(posts.id, postId), eq(posts.workspaceId, workspaceId));
   const [post] = await db.select().from(posts).where(wherePost).limit(1);
   if (!post) throw new HttpError(404, 'Post not found.');
@@ -49,6 +52,7 @@ export async function publishPost(workspaceId: string, postId: string) {
     .limit(1);
   if (!connection) throw new HttpError(409, 'Connect LinkedIn before publishing.');
   if (connection.expiresAt.getTime() <= Date.now()) throw new HttpError(409, 'LinkedIn access has expired. Reconnect LinkedIn, then try again.');
+  if (post.videoId) await requireLinkedInVideo(workspaceId, post.videoId);
   const accessToken = decryptToken(connection.accessTokenEnc, workspaceId);
 
   const [claimed] = await db
@@ -58,24 +62,60 @@ export async function publishPost(workspaceId: string, postId: string) {
     .returning();
   if (!claimed) throw new HttpError(409, 'This post is already being published.');
 
-  // Send the claimed row, not the earlier read: it is exactly the approved text and picture.
-  const image = claimed.imageId ? await loadPicture(workspaceId, claimed.imageId) : undefined;
-  const result = image === null
-    ? { ok: false as const, error: 'The picture of this post no longer exists. Choose another one.' }
-    : await publishToLinkedIn({ accessToken, memberId: connection.externalId, text: buildPostText(claimed), image });
+  const work = send(claimed, { accessToken, memberId: connection.externalId });
+  onTheWay.add(work);
+  void work.catch((err) => console.error('The result of publishing could not be saved', { postId, err })).finally(() => onTheWay.delete(work));
+  return inBackground && claimed.videoId ? claimed : work;
+}
+
+/** Posts being handed to LinkedIn by this server. */
+const onTheWay = new Set<Promise<unknown>>();
+let stopping = new AbortController();
+
+async function requireLinkedInVideo(workspaceId: string, videoId: string) {
+  await requireVideo(workspaceId, videoId);
+  const [video] = await db.select({ type: mediaAssets.mimeType, bytes: mediaAssets.fileBytes }).from(mediaAssets).where(eq(mediaAssets.id, videoId));
+  if (video?.type !== 'video/mp4') throw new HttpError(400, 'LinkedIn takes only MP4 videos. Use this clip as a scene under “Make a video”, and choose the new video.');
+  if ((video.bytes ?? 0) < 75_000) throw new HttpError(400, 'This video is too small for LinkedIn. Make it a little longer, or add a picture to it.');
+}
+
+async function findMedia(post: typeof posts.$inferSelect): Promise<LinkedInMedia | null | undefined> {
+  if (post.videoId) {
+    const file = await readMediaFile(post.workspaceId, post.videoId);
+    return file && { kind: 'VIDEO', ...file };
+  }
+  if (!post.imageId) return undefined;
+  const picture = await loadPicture(post.workspaceId, post.imageId);
+  return picture && { kind: 'IMAGE', ...picture };
+}
+
+/** `post` is the claimed row, not an earlier read: exactly the approved text, picture and video. */
+async function send(post: typeof posts.$inferSelect, to: { accessToken: string; memberId: string }) {
+  let result: PublishResult;
+  try {
+    const media = await findMedia(post);
+    result = media === null
+      ? { ok: false, error: `The ${post.videoId ? 'video' : 'picture'} of this post no longer exists. Choose another one.` }
+      : await publishToLinkedIn({ ...to, text: buildPostText(post), media, signal: stopping.signal });
+  } catch (err) {
+    // publishToLinkedIn answers for everything after the post is sent, so nothing is live here.
+    console.error('Publishing failed', { postId: post.id, message: err instanceof Error ? err.message : err });
+    result = { ok: false, error: 'Publishing failed, and nothing was posted. Please try again.' };
+  }
   const [saved] = await db
     .update(posts)
     .set(
       result.ok
-        ? { status: 'published', publishMode: 'api_published', publishedAt: new Date(), externalPostId: result.externalPostId, publishedUrl: result.url }
-        : { status: 'failed', publishError: result.error },
+        ? { status: 'published', publishMode: 'api_published', publishedAt: new Date(), externalPostId: result.externalPostId, publishedUrl: result.url, publishError: null }
+        : // Still approved: a planned post goes out as soon as a server runs again.
+          { status: result.interrupted ? 'scheduled' : 'failed', publishError: result.error },
     )
-    .where(wherePost)
+    .where(and(eq(posts.id, post.id), eq(posts.workspaceId, post.workspaceId)))
     .returning();
   broadcastWorkspaceEvent({
     type: result.ok ? 'post_published' : 'post_failed',
-    workspaceId,
-    entityId: postId,
+    workspaceId: post.workspaceId,
+    entityId: post.id,
     summary: result.ok ? 'Published to LinkedIn.' : result.error,
   });
   return saved;
@@ -107,8 +147,10 @@ export async function publishDuePosts(now = new Date()): Promise<number> {
     .orderBy(asc(posts.scheduledFor));
 
   let published = 0;
-  for (const row of rows) {
-    if (!isDueForAutoPublish(row.scheduledFor, now.getTime()) || !evaluateEntitlement(row.sub, now).ok) continue;
+  const due = rows.filter((row) => isDueForAutoPublish(row.scheduledFor, now.getTime()) && evaluateEntitlement(row.sub, now).ok);
+  const publishNext = async (): Promise<void> => {
+    const row = stopping.signal.aborted ? undefined : due.shift();
+    if (!row) return;
     try {
       const saved = await publishPost(row.workspaceId, row.id);
       if (saved?.status === 'published') published += 1;
@@ -121,7 +163,10 @@ export async function publishDuePosts(now = new Date()): Promise<number> {
         .set({ status: 'failed', publishError: message })
         .where(and(eq(posts.id, row.id), eq(posts.status, 'scheduled')));
     }
-  }
+    return publishNext();
+  };
+  // A few at once, so one long video does not hold up the posts of other customers.
+  await Promise.all([publishNext(), publishNext(), publishNext()]);
   return published;
 }
 
@@ -129,6 +174,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 
 export function startPostPublisher(): void {
   if (timer) return;
+  stopping = new AbortController();
   let running = false;
   timer = setInterval(async () => {
     if (running) return;
@@ -144,7 +190,10 @@ export function startPostPublisher(): void {
   timer.unref();
 }
 
-export function stopPostPublisher(): void {
+/** Uploads stop, and their posts stay approved. A post that was already sent is waited for. */
+export async function stopPostPublisher(): Promise<void> {
   if (timer) clearInterval(timer);
   timer = null;
+  stopping.abort();
+  await Promise.allSettled(onTheWay);
 }

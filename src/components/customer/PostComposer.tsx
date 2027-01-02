@@ -4,9 +4,10 @@ import { scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
 import { buildPostText, checkPost, NETWORKS, postLength, rulesOf } from '../../utils/postPreview.ts';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 import { PicturePicker } from './PicturePicker.tsx';
+import { VideoPicker } from './VideoPicker.tsx';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 
-export const EMPTY_POST = { platform: 'Instagram', format: 'post', idea: '', caption: '', hashtags: '', imageId: null as string | null, date: '' };
+export const EMPTY_POST = { platform: 'Instagram', format: 'post', idea: '', caption: '', hashtags: '', imageId: null as string | null, videoId: null as string | null, date: '' };
 export type PostDraft = typeof EMPTY_POST;
 
 const FORMATS: Array<[string, string]> = [['post', 'Post'], ['carousel', 'Text for several pictures'], ['short_video', 'Video script'], ['ad_copy', 'Ad'], ['thread', 'Thread'], ['story', 'Story']];
@@ -66,7 +67,7 @@ export function PostComposer({ workspaceId, brand, draft, setDraft, creditsLeft,
     try {
       await apiCall('/api/customer/posts/quick-create', {
         method: 'POST',
-        body: JSON.stringify({ workspaceId, platform: draft.platform, format: draft.format, caption: draft.caption.trim(), hashtags: draft.hashtags.trim(), imageId: draft.imageId, scheduledFor: draft.date || undefined, useAi: false }),
+        body: JSON.stringify({ workspaceId, platform: draft.platform, format: draft.format, caption: draft.caption.trim(), hashtags: draft.hashtags.trim(), imageId: draft.imageId, videoId: draft.videoId, scheduledFor: draft.date || undefined, useAi: false }),
       });
       setDraft({ ...EMPTY_POST, platform: draft.platform });
       setBefore(null);
@@ -122,7 +123,8 @@ export function PostComposer({ workspaceId, brand, draft, setDraft, creditsLeft,
             Hashtags
             <input maxLength={400} value={draft.hashtags} onChange={(e) => set({ hashtags: e.target.value })} placeholder="#roses #garden" className={`${inputCls} mt-1.5 font-normal`} />
           </label>
-          <PicturePicker workspaceId={workspaceId} label="Picture" value={draft.imageId} apiCall={apiCall} onChange={(p) => set({ imageId: p?.id ?? null })} />
+          <PicturePicker workspaceId={workspaceId} label="Picture" value={draft.imageId} apiCall={apiCall} onChange={(p) => set({ imageId: p?.id ?? null, ...(p && { videoId: null }) })} />
+          <VideoPicker workspaceId={workspaceId} value={draft.videoId} apiCall={apiCall} onChange={(videoId) => set({ videoId, ...(videoId && { imageId: null }) })} />
           {(checks.length > 0 || tips.length > 0) && (
             <ul aria-label="Good to know" className="space-y-2 text-sm">
               {checks.map((c) => <li key={c.text} className={`flex gap-2 ${c.level === 'problem' ? 'font-semibold text-rose-700 dark:text-rose-300' : ''}`}><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /> {c.text}</li>)}
@@ -133,7 +135,7 @@ export function PostComposer({ workspaceId, brand, draft, setDraft, creditsLeft,
       </div>
 
       <div className="space-y-5 lg:sticky lg:top-5">
-        <PostPreview platform={draft.platform} brand={brand} caption={draft.caption} hashtags={draft.hashtags} imageId={draft.imageId} />
+        <PostPreview platform={draft.platform} brand={brand} caption={draft.caption} hashtags={draft.hashtags} imageId={draft.imageId} videoId={draft.videoId} workspaceId={workspaceId} />
         <section aria-label="Save" className={`${cardCls} space-y-3`}>
           {saved && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">

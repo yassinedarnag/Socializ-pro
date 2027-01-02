@@ -1,5 +1,5 @@
 import { useDialog } from '../useDialog.ts';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar as CalendarIcon,
   CheckCheck,
@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   Edit3,
+  Film,
   List,
   Trash2,
   X,
@@ -20,6 +21,7 @@ import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
 import { pictureUrl } from '../../utils/pictures.ts';
 import { PageLinkPicker } from './PageLinkPicker.tsx';
 import { PicturePicker } from './PicturePicker.tsx';
+import { VideoPicker } from './VideoPicker.tsx';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
 import { PostDiscussion } from './PostDiscussion.tsx';
 import { checkPost } from '../../utils/postPreview.ts';
@@ -39,6 +41,7 @@ export interface CustomerPost {
   publishedUrl: string | null;
   publishError: string | null;
   imageId: string | null;
+  videoId: string | null;
   createdAt: string;
 }
 
@@ -85,7 +88,16 @@ export function CalendarWorkspace({
   const [editPlatform, setEditPlatform] = useState('Instagram');
   const [editDate, setEditDate] = useState('');
   const [editImageId, setEditImageId] = useState<string | null>(null);
+  const [editVideoId, setEditVideoId] = useState<string | null>(null);
   const [editStatus, setEditStatus] = useState('draft');
+
+  // Live updates normally bring the news. This is the safety net while a video is on its way.
+  const sending = posts.some((p) => p.status === 'publishing');
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(() => void onRefresh(), 15_000);
+    return () => clearInterval(timer);
+  }, [sending, onRefresh]);
 
   const summary = useMemo(() => computePostStatusSummary(posts), [posts]);
 
@@ -142,6 +154,7 @@ export function CalendarWorkspace({
     setEditDate((p.scheduledFor || '').slice(0, 10));
     setEditStatus(p.status);
     setEditImageId(p.imageId);
+    setEditVideoId(p.videoId);
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -158,6 +171,7 @@ export function CalendarWorkspace({
           hashtags: editHashtags.trim(),
           scheduledFor: editDate,
           imageId: editImageId,
+          videoId: editVideoId,
           // "failed" and "publishing" are set by the publisher and cannot be sent back.
           ...(['failed', 'publishing'].includes(editStatus) ? {} : { status: editStatus }),
         }),
@@ -189,8 +203,8 @@ export function CalendarWorkspace({
     if (!window.confirm('Publish this post to LinkedIn now? Everyone will be able to see it.')) return;
     setBusy(true);
     try {
-      await apiCall(`/api/customer/posts/${postId}/publish`, { method: 'POST', body: JSON.stringify({ workspaceId }) });
-      notify('Published to LinkedIn.', 'success');
+      const { post } = await apiCall(`/api/customer/posts/${postId}/publish`, { method: 'POST', body: JSON.stringify({ workspaceId }) });
+      notify(post.status === 'publishing' ? 'Your video is on its way to LinkedIn. This can take a few minutes.' : 'Published to LinkedIn.', 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not publish this post.', 'error');
     } finally {
@@ -466,11 +480,12 @@ export function CalendarWorkspace({
                     <td className="py-3 px-4 max-w-md">
                       <div className="flex items-start gap-2">
                         {p.imageId && <img src={pictureUrl(p.imageId, true)} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded object-cover" />}
+                        {p.videoId && <span title="With a video" className="grid h-9 w-9 shrink-0 place-items-center rounded bg-slate-900 text-slate-100"><Film className="h-4 w-4" /><span className="sr-only">With a video</span></span>}
                         <div className="line-clamp-2 text-slate-800 dark:text-slate-200">{p.caption}</div>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-xs">
-                      <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>
+                      {p.status === 'publishing' && p.videoId ? <span className="whitespace-nowrap">Sending the video…</span> : <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>}
                       {p.publishError && <div className="mt-1 max-w-[14rem] text-rose-600 dark:text-rose-400">{p.publishError}</div>}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -579,7 +594,7 @@ export function CalendarWorkspace({
                   )}
                 </div>
                 <textarea rows={5} required value={editCaption} onChange={(e) => setEditCaption(e.target.value)} className={inputCls} />
-                {checkPost(editPlatform, { caption: editCaption, hashtags: editHashtags, imageId: editImageId }).map((c) => (
+                {checkPost(editPlatform, { caption: editCaption, hashtags: editHashtags, imageId: editImageId, videoId: editVideoId }).map((c) => (
                   <p key={c.text} className={`mt-1.5 text-xs ${c.level === 'problem' ? 'font-semibold text-rose-700 dark:text-rose-300' : 'text-slate-600 dark:text-slate-400'}`}>{c.text}</p>
                 ))}
               </div>
@@ -593,7 +608,8 @@ export function CalendarWorkspace({
                 <input value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} className={inputCls} placeholder="#growth #marketing" />
               </div>
 
-              {mayWrite && <PicturePicker workspaceId={workspaceId} label="Picture" value={editImageId} apiCall={apiCall} onChange={(p) => setEditImageId(p?.id ?? null)} />}
+              {mayWrite && <PicturePicker workspaceId={workspaceId} label="Picture" value={editImageId} apiCall={apiCall} onChange={(p) => { setEditImageId(p?.id ?? null); if (p) setEditVideoId(null); }} />}
+              {mayWrite && <VideoPicker workspaceId={workspaceId} value={editVideoId} apiCall={apiCall} onChange={(id) => { setEditVideoId(id); if (id) setEditImageId(null); }} />}
 
               {!mayApprove && mayWrite && editing.approvedAt && (
                 <p className="text-xs text-amber-600 dark:text-amber-400">This post is approved. If you change it, it goes back for review.</p>
@@ -629,7 +645,7 @@ export function CalendarWorkspace({
                 </div>
               </div>
             </form>
-            <PostPreview platform={editPlatform} brand={brand} caption={editCaption} hashtags={editHashtags} imageId={editImageId} />
+            <PostPreview platform={editPlatform} brand={brand} caption={editCaption} hashtags={editHashtags} imageId={editImageId} videoId={editVideoId} workspaceId={workspaceId} />
             <div className="min-w-0 lg:col-span-2">
               <PostDiscussion
                 workspaceId={workspaceId}

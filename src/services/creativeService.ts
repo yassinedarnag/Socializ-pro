@@ -173,7 +173,7 @@ export async function getCreativeFindings(workspaceId: string): Promise<Finding[
   const [kits, pages, upcomingPosts] = await Promise.all([
     db.select({ logoId: customerBrandKits.logoId }).from(customerBrandKits).where(eq(customerBrandKits.workspaceId, workspaceId)),
     db.select({ name: landingPages.name, live: landingPages.live }).from(landingPages).where(and(eq(landingPages.workspaceId, workspaceId), isNotNull(landingPages.live))),
-    db.select({ imageId: posts.imageId }).from(posts).where(and(eq(posts.workspaceId, workspaceId), inArray(posts.status, ['draft', 'pending_review', 'scheduled']), gte(posts.scheduledFor, today))),
+    db.select({ imageId: sql<string | null>`coalesce(${posts.imageId}, ${posts.videoId})` }).from(posts).where(and(eq(posts.workspaceId, workspaceId), inArray(posts.status, ['draft', 'pending_review', 'scheduled']), gte(posts.scheduledFor, today))),
   ]);
   return findPictureAdvice({ hasLogo: Boolean(kits[0]?.logoId), livePages: pages.map((p) => ({ name: p.name, imageId: p.live?.imageId, imageAlt: p.live?.imageAlt })), upcomingPosts });
 }
@@ -185,7 +185,7 @@ export async function getPictureResults(workspaceId: string) {
     .select({ id: posts.id, imageId: posts.imageId, visits: count(webVisits.id), requests: count(webVisits.submittedAt) })
     .from(posts)
     .leftJoin(webVisits, and(eq(webVisits.postId, posts.id), eq(webVisits.workspaceId, workspaceId)))
-    .where(and(eq(posts.workspaceId, workspaceId), eq(posts.status, 'published'), gte(posts.publishedAt, from)))
+    .where(and(eq(posts.workspaceId, workspaceId), eq(posts.status, 'published'), isNull(posts.videoId), gte(posts.publishedAt, from)))
     .groupBy(posts.id);
   return { days: RESULT_DAYS, ...comparePosts(rows.map((r) => ({ hasPicture: Boolean(r.imageId), visits: r.visits, requests: r.requests }))) };
 }

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
 import { pictureUrl } from '../../utils/pictures.ts';
+import { VideoFile } from './VideoPicker.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
 
 interface ApprovalPost {
@@ -13,6 +14,7 @@ interface ApprovalPost {
   status: string;
   imageId: string | null;
   imageAlt: string | null;
+  hasVideo: boolean;
 }
 
 interface BoardPayload {
@@ -162,6 +164,7 @@ export function PublicApprovalBoardPage({ token }: { token: string }) {
                   </div>
                   <p className="mt-2.5 text-sm text-slate-100 whitespace-pre-wrap leading-relaxed">{post.caption}</p>
                   {post.imageId && <img src={pictureUrl(post.imageId)} alt={post.imageAlt || 'Picture of this post'} loading="lazy" className="mt-3 w-full max-h-96 rounded-lg object-contain bg-slate-950" />}
+                  {post.hasVideo && <div className="mt-3"><VideoFile load={() => fetch(`/api/public/approval-board/${encodeURIComponent(token)}/posts/${encodeURIComponent(post.id)}/video`)} name="Video of this post" className="aspect-square rounded-lg" /></div>}
                   {post.hashtags && <p className="mt-2 text-xs text-sky-400">{post.hashtags}</p>}
                 </label>
               );

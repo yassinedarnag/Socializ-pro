@@ -131,7 +131,8 @@ Stripe's test card `4242 4242 4242 4242`. The plan changes within a few seconds.
 3. Add the redirect URL `APP_URL/return/linkedin`.
 4. Set `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET`.
 
-**Check:** as a customer, connect LinkedIn, publish one post, open it on LinkedIn, and delete it there.
+**Check:** as a customer, connect LinkedIn, publish one post and one video, open them on LinkedIn, and delete them there.
+If only the video is refused, look in the server log for "LinkedIn video upload failed": LinkedIn may not have allowed videos for your app.
 
 ## 8. Email
 

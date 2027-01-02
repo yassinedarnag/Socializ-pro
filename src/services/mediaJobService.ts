@@ -15,6 +15,7 @@ import { reelCredits, type ReelPlan } from '../utils/reels.ts';
 import { recordActivity } from './businessIntelligenceService.ts';
 import { addPicture, loadPicture, requirePicture } from './creativeService.ts';
 import { readMediaFile, saveMedia } from './mediaStore.ts';
+import { deleteMediaAsset } from './videoService.ts';
 import { getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
 type Job = typeof mediaJobs.$inferSelect;
@@ -102,9 +103,14 @@ export async function addMediaJob(workspaceId: string, input: { kind: MediaKind;
 
 /** Stops a job that is not ready, or removes a finished one. A finished picture stays in the library, a video is deleted. */
 export async function removeMediaJob(workspaceId: string, id: string) {
-  const [job] = await db.delete(mediaJobs).where(and(eq(mediaJobs.workspaceId, workspaceId), eq(mediaJobs.id, id))).returning();
-  if (!job) throw new HttpError(404, 'This was not found. It may have been removed already.');
-  if (!isPictureKind(job.kind) && job.resultId) await db.delete(mediaAssets).where(and(eq(mediaAssets.workspaceId, workspaceId), eq(mediaAssets.id, job.resultId)));
+  const where = and(eq(mediaJobs.workspaceId, workspaceId), eq(mediaJobs.id, id));
+  const gone = new HttpError(404, 'This was not found. It may have been removed already.');
+  const [made] = await db.select({ kind: mediaJobs.kind, resultId: mediaJobs.resultId }).from(mediaJobs).where(where);
+  if (!made) throw gone;
+  let job: Job | undefined;
+  if (!isPictureKind(made.kind) && made.resultId) await deleteMediaAsset(workspaceId, made.resultId, async (tx) => ([job] = await tx.delete(mediaJobs).where(where).returning()));
+  else [job] = await db.delete(mediaJobs).where(where).returning();
+  if (!job) throw gone;
   if (job.remoteId && OPEN.includes(job.status)) void dropVideo(job.remoteId);
   changed(workspaceId, id);
   return job;

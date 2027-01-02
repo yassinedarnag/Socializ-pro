@@ -25,6 +25,7 @@ interface Props {
   apiCall: ApiCall;
   notify: Notify;
   onUseInGraphic: (pictureId: string) => void;
+  onUseInPost: (videoId: string) => void;
 }
 
 const FRAME: Record<MediaShape, string> = { portrait: 'aspect-[9/16] max-w-[260px]', square: 'aspect-square max-w-[340px]', landscape: 'aspect-video' };
@@ -57,7 +58,7 @@ function Preview({ scene, ending, shape, brand, playing }: { scene: ReelScene | 
   );
 }
 
-export function ReelMaker({ workspaceId, liveRefreshTick, brand, draft, setDraft, apiCall, notify, onUseInGraphic }: Props) {
+export function ReelMaker({ workspaceId, liveRefreshTick, brand, draft, setDraft, apiCall, notify, onUseInGraphic, onUseInPost }: Props) {
   const { data, error, open, load } = useMediaJobs(workspaceId, apiCall, liveRefreshTick);
   const [at, setAt] = useState(0);
   const [adding, setAdding] = useState(false);
@@ -208,7 +209,7 @@ export function ReelMaker({ workspaceId, liveRefreshTick, brand, draft, setDraft
         </form>
       )}
       {reels.length > 0 && (
-        <MadeList title="Your videos" note="Save a video to your device and post it from there. Publishing videos from here is not possible yet. If you use AI pictures, clips or the AI voice, you must tell viewers in some countries." jobs={reels} workspaceId={workspaceId} apiCall={apiCall} notify={notify} reload={load} onUseInGraphic={onUseInGraphic}
+        <MadeList title="Your videos" note="LinkedIn: use a video in a post and publish it from here. Other networks: save it to your device and post it there. If you use AI pictures, clips or the AI voice, you must tell viewers in some countries." jobs={reels} workspaceId={workspaceId} apiCall={apiCall} notify={notify} reload={load} onUseInGraphic={onUseInGraphic} onUseInPost={onUseInPost}
           onAgain={(job) => { if (job.plan) { setDraft({ name: job.prompt, shape: job.shape, plan: job.plan }); setAt(0); window.scrollTo({ top: 0, behavior: 'smooth' }); } }} />
       )}
     </div>

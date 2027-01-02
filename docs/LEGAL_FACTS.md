@@ -37,7 +37,7 @@ You can also write private notes about a customer. The customer does not see the
 | Google sign-in (Firebase) | "Continue with Google" | The Google account |
 | Google Fonts | Every visit to the app | The visitor's IP address, because the letters are loaded from Google |
 | Stripe | Paying | Email, plan, workspace number. Card details are typed at Stripe |
-| LinkedIn | After a customer connects it | The approved post and its picture. The access key is stored encrypted |
+| LinkedIn | After a customer connects it | The approved post and its picture or video. The access key is stored encrypted |
 | Resend | Sending email | Address, subject and text |
 
 ## In the browser

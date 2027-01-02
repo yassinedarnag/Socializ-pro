@@ -50,7 +50,7 @@ export interface PostCheck {
   text: string;
 }
 
-export function checkPost(platform: string, post: { caption: string; hashtags: string; imageId: string | null }): PostCheck[] {
+export function checkPost(platform: string, post: { caption: string; hashtags: string; imageId: string | null; videoId?: string | null }): PostCheck[] {
   const rules = rulesOf(platform);
   const text = buildPostText(post);
   const out: PostCheck[] = [];
@@ -58,8 +58,8 @@ export function checkPost(platform: string, post: { caption: string; hashtags: s
   if (over > 0) out.push({ level: 'problem', text: `${over.toLocaleString('en-US')} characters too long for ${platform}.` });
   const tags = text.match(/(^|\s)#[^\s#]+/g)?.length ?? 0;
   if (platform === 'Instagram' && tags > 30) out.push({ level: 'problem', text: `Instagram allows 30 hashtags. You have ${tags}.` });
-  if (rules.needs === 'picture' && !post.imageId) out.push({ level: 'hint', text: `${platform} needs a picture or a video. Add one here, or when you post it.` });
-  if (rules.needs === 'video') out.push({ level: 'hint', text: `${platform} needs a video or photos. Add them when you post it there.` });
+  if (rules.needs === 'picture' && !post.imageId && !post.videoId) out.push({ level: 'hint', text: `${platform} needs a picture or a video. Add one here, or when you post it.` });
+  if (rules.needs === 'video' && !post.videoId) out.push({ level: 'hint', text: `${platform} needs a video or photos. Add them when you post it there.` });
   if (!rules.links && text.match(URL_RE)) out.push({ level: 'hint', text: `Nobody can tap a link in a text on ${platform}. Put it in your profile and write "link in bio".` });
   return out;
 }

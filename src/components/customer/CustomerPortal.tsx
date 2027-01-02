@@ -107,6 +107,7 @@ interface CustomerOverview {
     publishedUrl: string | null;
     publishError: string | null;
     imageId: string | null;
+    videoId: string | null;
     createdAt: string;
   }>;
   leads: Array<{
@@ -1075,6 +1076,12 @@ export function CustomerPortal({
                   onRefresh={loadOverview}
                   onCopy={copyCaption}
                   onOpenSection={setTab}
+                  onUseInPost={(videoId) => {
+                    // A text that was already started stays. LinkedIn is where the video can go out from here.
+                    setPostDraft((d) => ({ ...d, platform: d.caption.trim() || d.idea.trim() ? d.platform : 'LinkedIn', videoId, imageId: null }));
+                    setStudioMode('quick');
+                    setTab('studio');
+                  }}
                 />
               )}
 

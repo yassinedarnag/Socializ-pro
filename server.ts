@@ -4059,12 +4059,11 @@ Return ONLY raw JSON with no markdown fences.`,
     logger.info('Graceful shutdown initiated', { signal });
 
     stopBackgroundJobScheduler();
-    stopPostPublisher();
     stopHealthMonitor();
     stopCompetitorWatch();
     stopExperimentWatch();
     stopEmailSender();
-    const handedOver = Promise.all([stopMediaWorker(), stopSharedUpdates()]);
+    const handedOver = Promise.all([stopPostPublisher(), stopMediaWorker(), stopSharedUpdates()]);
     rateLimiter.stopCleanup();
     const closedSse = closeAllSseClients(signal);
     logger.info('Closed active SSE subscribers', { closedSse });
