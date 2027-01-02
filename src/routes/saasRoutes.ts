@@ -67,7 +67,8 @@ import { writePost } from '../services/postWriter.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { isPlatformStaffRole } from '../config/features.ts';
 import { HttpError, type RequestWithMeta } from '../middleware/security.ts';
-import { buildLinkedInAuthUrl, encryptToken, exchangeLinkedInCode, isValidState } from '../services/linkedin.ts';
+import { encryptToken, isValidState } from '../lib/socialTokens.ts';
+import { buildLinkedInAuthUrl, exchangeLinkedInCode } from '../services/linkedin.ts';
 import { newId, recordActivity } from '../services/businessIntelligenceService.ts';
 import { forgetEmailContact } from '../services/emailService.ts';
 import { captureFormLead } from '../services/websiteService.ts';
@@ -921,7 +922,7 @@ export function registerSaasRoutes(
       const [existing] = await db.select().from(posts).where(wherePost).limit(1);
       if (!existing) return res.status(404).json({ error: 'Post not found.' });
       if (existing.status === 'publishing' || existing.externalPostId) {
-        return res.status(409).json({ error: 'This post is already on LinkedIn or on its way, so it can no longer be changed here.' });
+        return res.status(409).json({ error: 'This post is already online or on its way, so it can no longer be changed here.' });
       }
       // A published post may keep a video that was deleted since.
       if (patch.videoId !== existing.videoId) await requireVideo(workspaceId, patch.videoId as string | null | undefined);
@@ -1301,7 +1302,7 @@ export function registerSaasRoutes(
     try {
       const code = assertNonEmptyString(req.body?.code, 'code', { maxLen: 2000 });
       const state = assertNonEmptyString(req.body?.state, 'state', { maxLen: 2000 });
-      if (!isValidState(state, req.user!.uid, workspaceId)) {
+      if (!isValidState('linkedin', state, req.user!.uid, workspaceId)) {
         return res.status(400).json({ error: 'This LinkedIn sign-in has expired. Please connect again.' });
       }
       const account = await exchangeLinkedInCode(code);
@@ -1337,11 +1338,11 @@ export function registerSaasRoutes(
     try {
       const post = await publishPost(workspaceId, String(req.params.id), { inBackground: true });
       if (post.status === 'publishing') {
-        await helpers.writeAudit(workspaceId, req, 'customer.post_publish_started', 'post', post.id, 'Started to publish a video to LinkedIn.');
+        await helpers.writeAudit(workspaceId, req, 'customer.post_publish_started', 'post', post.id, `Started to publish a post to ${post.platform}.`);
         return res.status(202).json({ post });
       }
       if (post.status !== 'published') return res.status(502).json({ error: post.publishError, post });
-      await helpers.writeAudit(workspaceId, req, 'customer.post_published', 'post', post.id, 'Published a post to LinkedIn.');
+      await helpers.writeAudit(workspaceId, req, 'customer.post_published', 'post', post.id, `Published a post to ${post.platform}.`);
       return res.json({ post });
     } catch (err) {
       return sendError(res, err, 'Could not publish this post.');

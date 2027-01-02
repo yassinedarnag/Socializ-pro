@@ -9,8 +9,8 @@ export interface PreviewBrand {
   name: string;
   logoId: string | null;
   color: string;
-  /** The LinkedIn account posts go out from. */
-  linkedInName: string | null;
+  /** Connected accounts posts go out from, by network in small letters. */
+  accountNames: Partial<Record<string, string>>;
 }
 
 function Avatar({ brand, className = 'h-9 w-9' }: { brand: PreviewBrand; className?: string }) {
@@ -64,13 +64,15 @@ interface PostPreviewProps {
   openVideo?: () => Promise<Response>;
   /** Someone decides about this post: the whole text is open, and nothing is said to the writer. */
   forReview?: boolean;
+  /** The app posts it by itself. */
+  auto?: boolean;
 }
 
 /** The post on a phone. It shows no likes or comments, because there are none yet. */
-export function PostPreview({ platform, brand, caption, hashtags, imageId, videoId = null, workspaceId = '', openVideo, forReview = false }: PostPreviewProps) {
+export function PostPreview({ platform, brand, caption, hashtags, imageId, videoId = null, workspaceId = '', openVideo, forReview = false, auto = false }: PostPreviewProps) {
   const video = (className: string) => videoId && <VideoFile key={videoId} load={openVideo ?? loadVideoFile(workspaceId, videoId)} name="Video of this post" className={className} />;
   const text = buildPostText({ caption, hashtags });
-  const name = platform === 'LinkedIn' ? (brand.linkedInName ?? brand.name) : brand.name;
+  const name = brand.accountNames[platform.toLowerCase()]?.replace(/^@/, '') ?? brand.name;
   const body = text ? <Text key={platform} whole={forReview} platform={platform} text={text} lead={platform === 'Instagram' ? name : undefined} /> : <p className="text-[13px] opacity-50">Your text appears here while you write.</p>;
   const header = (
     <div className="flex items-center gap-2.5 px-3 py-2.5">
@@ -130,7 +132,7 @@ export function PostPreview({ platform, brand, caption, hashtags, imageId, video
         </div>
       </div>
       <figcaption className="mt-3 text-center text-xs text-slate-600 dark:text-slate-400">
-        About how it looks on a phone. {!forReview && rulesOf(platform).fold !== null && 'People see the text up to “more” first. '}{forReview || platform === 'LinkedIn' ? '' : `You post it on ${platform} yourself.`}
+        About how it looks on a phone. {!forReview && rulesOf(platform).fold !== null && 'People see the text up to “more” first. '}{forReview || auto ? '' : `You post it on ${platform} yourself.`}
       </figcaption>
     </figure>
   );

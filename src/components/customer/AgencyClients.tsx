@@ -1,3 +1,4 @@
+import { AUTO_NETWORKS, liveNetworks, type Links } from '../../utils/socialAccounts.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowRight, Building2, Copy, Globe, Link2, ListPlus, RefreshCw, Trash2, X } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
@@ -16,7 +17,7 @@ interface Client {
   logoId: string | null;
   color: string | null;
   websiteUrl: string | null;
-  linkedin: 'none' | 'live' | 'expired';
+  links: Links;
   posts: { drafts: number; waiting: number; sentBack: number; approved: number; failed: number; published: number };
 }
 interface Intake {
@@ -208,7 +209,7 @@ export function AgencyClients({ workspaceId, role, linkBase, liveRefreshTick, ap
                 <AgencyMark brand={{ name: c.businessName, logoId: c.logoId, color: c.color ?? '#1c4b80' }} className="h-12 w-12" />
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-base font-semibold">{c.businessName}</h3>
-                  <p className={`truncate ${mutedCls}`}>{c.linkedin === 'live' ? 'LinkedIn connected' : c.linkedin === 'expired' ? 'LinkedIn has to be connected again' : 'LinkedIn not connected'}</p>
+                  <p className={`truncate ${mutedCls}`}>{Object.values(c.links).includes('expired') ? `Connect again: ${AUTO_NETWORKS.filter((n) => c.links[n] === 'expired').join(', ')}` : liveNetworks(c.links).length > 0 ? `Connected: ${liveNetworks(c.links).join(', ')}` : 'No network connected'}</p>
                 </div>
                 {role === 'owner' && <button type="button" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)} className="cursor-pointer p-2 text-slate-500 hover:text-rose-500"><Trash2 className="h-4 w-4" /></button>}
               </div>

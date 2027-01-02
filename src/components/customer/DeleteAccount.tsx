@@ -70,7 +70,7 @@ export function DeleteAccount({ apiCall }: { apiCall: (url: string, init?: Reque
               ))}
               {info.teams.map((t, i) => <li key={`t${i}`}>Your place in the team of <strong className="break-words">{t}</strong>. What you did there stays with them.</li>)}
             </ul>
-            {info.businesses.length > 0 && <p>Your landing pages go offline. Posts that are already on LinkedIn stay there.</p>}
+            {info.businesses.length > 0 && <p>Your landing pages go offline. Posts that are already on social networks stay there.</p>}
             {info.businesses.some((b) => b.paidPlan) && <p>There is no automatic refund. Need an invoice? Get it first with “Manage card, invoices or cancel”.</p>}
             {info.businesses.some((b) => b.leads > 0) && <p>Want to keep your leads? Download the list under Customers first.</p>}
           </div>

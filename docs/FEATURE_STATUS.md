@@ -27,12 +27,14 @@ Estimates and projections are called estimates.
 | Checks of a text: own rules, avoided words, promises, unknown numbers, and a score by AI | Works, outside service not tested | The rules work without AI; then there is no score. The score is an opinion, not a forecast. Not legal advice. Writes a weak AI text again once |
 | Good times to post, moving drafts | Works | From recorded visits through the customer's own links: 30 visits on 7 days at least. Until then a general start, labelled so. No statistics from the networks |
 | Repeating older posts that brought people | Works, outside service not tested | At least 30 days old, with 10 visits or one request. By hand or once a week, always as a draft |
-| Message inbox: sorting, urgent messages, drafted answers | Works, outside service not tested | Messages come from the website forms, by pasting, or from a tool (Zapier, Make) that sends them to a secret address. No direct connection to comments and messages of Instagram, Facebook, TikTok or LinkedIn. Without AI, fixed words sort in English, French and Arabic |
+| Message inbox: sorting, urgent messages, drafted answers | Works, outside service not tested | Messages come from the website forms, by pasting, from a connected Facebook Page and Instagram account, or from a tool (Zapier, Make) that sends them to a secret address. Nothing from TikTok or LinkedIn. Without AI, fixed words sort in English, French and Arabic |
 | Automatic answers | Works, outside service not tested | Off at first. Needs AI, and email or a connected tool to send. Never to urgent messages, once a day per person, 50 a day, always marked as automatic |
 | Publishing to LinkedIn | Works, outside service not tested | Text, a picture or a video. Personal profile only. Posts go out at the chosen time, or at 09:00 UTC when only a day is set. A video takes a few minutes |
+| Publishing to a Facebook Page and its Instagram account | Works, outside service not tested | Needs a Meta app; before Meta's approval only for people added to that app. A text (Facebook), one picture or one video. Instagram only for business and creator accounts linked to a Page. No series of pictures, stories or statistics |
+| Comments and messages from Facebook and Instagram | Works, outside service not tested | Needs its own approval from Meta. Answers to comments are public. Messages can be answered for 24 hours, a rule of Meta. Only new ones arrive, no older ones |
 | One post for several networks at once | Works | Each network gets its own copy and counts as one post of the plan |
 | Sharing to Instagram, TikTok, X, Facebook, YouTube from the phone | Works, real phone not tested | Opens the share window of the phone with the picture or video; the text is copied. The person finishes the post there and presses "I posted it". On a computer: save and copy |
-| Publishing to these networks without a person | Not available | Needs an approved app at each network |
+| Publishing to TikTok, X and YouTube without a person | Not available | Needs an approved app at each network |
 | AI writes in 11 languages and kinds of writing, with Moroccan Darija | Works, outside service not tested | The quality of Darija depends on the AI model: let someone who speaks it check. This is not the language of the menus, see the next row |
 | Menus and buttons in English, French and Arabic (right to left) | Works | For the customer's side and the login page. Every text on those screens has a translation, a test checks this. Still English: emails that the server sends, the legal pages, the history of the team, some longer notes from the server, and the owner's dashboard. The translations need a check by a native speaker |
 | The app on the home screen of a phone | Works, real phone not tested | Needs https and internet |
@@ -45,13 +47,13 @@ Estimates and projections are called estimates.
 | Campaigns and ROI | Works with numbers typed in | No connection to Meta, Google or TikTok Ads |
 | Forecast and What If | Works | Simple statistics from own records, shown as a range. Needs 6 full months |
 | Picture library, graphics, video scripts | Works | |
-| Videos from own pictures, with words, logo and movement | Works | Full HD, made by the app itself. No music. Goes to LinkedIn from the app; for other networks customers download it |
+| Videos from own pictures, with words, logo and movement | Works | Full HD, made by the app itself. No music. Goes to LinkedIn, Facebook and Instagram from the app; for other networks customers download it |
 | Voice in these videos | Needs a small server | Tested with the real open model (Kokoro). Started by `deploy/docker-compose.yml` |
 | Remove a background | Needs a small server | Tested with the real open model (rembg). Started by `deploy/docker-compose.yml` |
 | Change a picture with words | Needs a graphics card | Tested with the real open model (FLUX.2 klein 4B), slowly on a processor |
 | New AI pictures | Needs a graphics card | Tested with a real open model (Stable Diffusion XL). See [SCALING.md](SCALING.md) |
 | Uploading own videos, for posts and as scenes in a new video | Works | MP4, MOV, WebM; up to 2 minutes and 200 MB. Free of credits. Tested with files made by FFmpeg, not yet with files from real phones |
-| AI video clips, 3 or 5 seconds | Needs a graphics card | Only tested with a stand-in, because real models need a graphics card. MP4 clips can be published to LinkedIn |
+| AI video clips, 3 or 5 seconds | Needs a graphics card | Only tested with a stand-in, because real models need a graphics card. MP4 clips can be published to LinkedIn, Facebook and Instagram |
 | Team, roles, invitation links | Works | The customer sends the link; the app does not email it |
 | Agency: several clients on one plan, each in a workspace of its own | Works | Brand, AI voice, pictures, accounts, posts and customers are separate; posts, AI credits and seats are counted together. Plans include 1, 5 or 25 clients, the owner can change this |
 | New clients from a website, a list, or a form the client fills in | Works, outside service not tested | AI makes a proposal, a person checks it. Websites that show their text only with JavaScript, or block visitors like us, give little |
@@ -96,7 +98,7 @@ screens then say so and offer a button that removes them. Accounts made before J
 ## How it was tested
 
 - `npm test`: rules and calculations. `npm run test:integration`: the real server with a real database and stand-ins for
-  Stripe, LinkedIn, Resend and the AI.
+  Stripe, LinkedIn, Facebook, Instagram, Resend and the AI.
 - A browser opened every page of both sides and pressed every button it could, on a full and on an empty company. It left
   out buttons that delete, download or sign out; those have their own tests only in part.
 - Known security warnings in packages: one, moderate, in `esbuild`. It concerns only its development server, which this

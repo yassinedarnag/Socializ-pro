@@ -1,6 +1,6 @@
-import crypto from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { getPublicAppUrl, parsePositiveInt } from '../config/env.ts';
+import { createState, hasTokenKey } from '../lib/socialTokens.ts';
 import { HttpError } from '../middleware/security.ts';
 
 /**
@@ -8,80 +8,32 @@ import { HttpError } from '../middleware/security.ts';
  * OpenID Connect" and "Share on LinkedIn" (scope w_member_social).
  */
 const SCOPES = 'openid profile w_member_social';
-const STATE_TTL_MS = 15 * 60_000;
-export const LINKEDIN_MAX_CHARS = 3000;
-
-function encryptionKey(env: NodeJS.ProcessEnv = process.env): Buffer | null {
-  const key = Buffer.from((env.SOCIAL_TOKEN_KEY || '').trim(), 'base64');
-  return key.length === 32 ? key : null;
-}
 
 export function isLinkedInConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env.LINKEDIN_CLIENT_ID?.trim() && env.LINKEDIN_CLIENT_SECRET?.trim() && encryptionKey(env) && getPublicAppUrl(env));
+  return Boolean(env.LINKEDIN_CLIENT_ID?.trim() && env.LINKEDIN_CLIENT_SECRET?.trim() && hasTokenKey(env) && getPublicAppUrl(env));
 }
 
-function requireKey(): Buffer {
-  const key = encryptionKey();
-  if (!isLinkedInConfigured() || !key) throw new HttpError(503, 'LinkedIn publishing is not set up on this server yet.');
-  return key;
+function requireSetup(): void {
+  if (!isLinkedInConfigured()) throw new HttpError(503, 'LinkedIn publishing is not set up on this server yet.');
 }
 
 const redirectUri = () => `${getPublicAppUrl()}/return/linkedin`;
 
-/** AES-256-GCM. The workspace id is authenticated, so a token cannot be moved to another workspace. */
-export function encryptToken(token: string, workspaceId: string): string {
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', requireKey(), iv);
-  cipher.setAAD(Buffer.from(workspaceId));
-  const data = Buffer.concat([cipher.update(token, 'utf8'), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64');
-}
-
-export function decryptToken(stored: string, workspaceId: string): string {
-  const raw = Buffer.from(stored, 'base64');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', requireKey(), raw.subarray(0, 12), { authTagLength: 16 });
-  decipher.setAAD(Buffer.from(workspaceId));
-  decipher.setAuthTag(raw.subarray(12, 28));
-  return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString('utf8');
-}
-
-function signState(payload: string): string {
-  return crypto.createHmac('sha256', requireKey()).update(`linkedin-state:${payload}`).digest('base64url');
-}
-
-/** Binds the OAuth round trip to one signed-in user and workspace. */
-export function createState(uid: string, workspaceId: string, nowMs = Date.now()): string {
-  const payload = Buffer.from(
-    JSON.stringify({ uid, workspaceId, exp: nowMs + STATE_TTL_MS, n: crypto.randomBytes(8).toString('hex') }),
-  ).toString('base64url');
-  return `${payload}.${signState(payload)}`;
-}
-
-export function isValidState(state: string, uid: string, workspaceId: string, nowMs = Date.now()): boolean {
-  const [payload, signature] = state.split('.');
-  if (!payload || !signature) return false;
-  const expected = Buffer.from(signState(payload));
-  const given = Buffer.from(signature);
-  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return false;
-  const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { uid: string; workspaceId: string; exp: number };
-  return data.uid === uid && data.workspaceId === workspaceId && data.exp > nowMs;
-}
-
 export function buildLinkedInAuthUrl(uid: string, workspaceId: string): string {
-  requireKey();
+  requireSetup();
   const url = new URL('https://www.linkedin.com/oauth/v2/authorization');
   url.search = new URLSearchParams({
     response_type: 'code',
     client_id: process.env.LINKEDIN_CLIENT_ID!.trim(),
     redirect_uri: redirectUri(),
     scope: SCOPES,
-    state: createState(uid, workspaceId),
+    state: createState('linkedin', uid, workspaceId),
   }).toString();
   return url.toString();
 }
 
 export async function exchangeLinkedInCode(code: string) {
-  requireKey();
+  requireSetup();
   const tokenRes = await fetch('https://www.linkedin.com/oauth/v2/accessToken', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -114,9 +66,10 @@ export async function exchangeLinkedInCode(code: string) {
 
 export type PublishResult =
   | { ok: true; externalPostId: string; url: string }
-  | { ok: false; error: string; interrupted?: boolean };
+  /** interrupted: nothing was posted, try again later. expired: the account has to be connected again. */
+  | { ok: false; error: string; interrupted?: boolean; expired?: boolean };
 
-export interface LinkedInMedia {
+export interface PostMedia {
   kind: 'IMAGE' | 'VIDEO';
   type: string;
   data: Buffer;
@@ -128,7 +81,7 @@ const BROKEN = ['PROCESSING_FAILED', 'CLIENT_ERROR', 'SERVER_ERROR', 'INCOMPLETE
 const VIDEO_READY_MS = 3 * 60_000;
 
 /** Hands the file to LinkedIn before the post itself. Returns null when that fails: nothing is visible yet, so trying again is safe. */
-async function uploadToLinkedIn(accessToken: string, owner: string, media: LinkedInMedia, signal?: AbortSignal): Promise<string | null> {
+async function uploadToLinkedIn(accessToken: string, owner: string, media: PostMedia, signal?: AbortSignal): Promise<string | null> {
   const limit = (ms: number) => AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
   try {
     const res = await fetch('https://api.linkedin.com/v2/assets?action=registerUpload', {
@@ -189,7 +142,7 @@ async function waitUntilReady(accessToken: string, asset: string, signal?: Abort
 }
 
 /** `signal` stops the work before the post itself is sent. From then on it always runs to the end. */
-export async function publishToLinkedIn(input: { accessToken: string; memberId: string; text: string; media?: LinkedInMedia; signal?: AbortSignal }): Promise<PublishResult> {
+export async function publishToLinkedIn(input: { accessToken: string; memberId: string; text: string; media?: PostMedia; signal?: AbortSignal }): Promise<PublishResult> {
   const author = `urn:li:person:${input.memberId}`;
   const asset = input.media ? await uploadToLinkedIn(input.accessToken, author, input.media, input.signal) : null;
   if (input.signal?.aborted) return { ok: false, interrupted: true, error: 'The server was restarted before anything was posted. Try again.' };

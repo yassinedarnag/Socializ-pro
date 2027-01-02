@@ -52,7 +52,7 @@ export function ClientPortal({ workspaceId, workspaces, brand, userName, darkMod
           <p className="mt-1 text-sm">Hello {userName}. Look at each post, then approve it or ask for changes.</p>
         </div>
         <ReviewBoard load={load} send={send} video={(id) => authFetch(`${url}/posts/${encodeURIComponent(id)}/video${query}`)} onLoaded={setBoard} refresh={liveRefreshTick} />
-        <p className={mutedCls}>Approved LinkedIn posts go out by themselves on their day. The others are posted by your agency.</p>
+        <p className={mutedCls}>Approved posts go out on their day, by themselves where an account is connected. The others are posted by your agency.</p>
       </div>
     </div>
   );

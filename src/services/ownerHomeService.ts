@@ -1,4 +1,5 @@
 /** The start page of the platform owner: who needs help, who is new, and one page per customer. */
+import { AUTO_NETWORKS, connectionKey } from '../utils/socialAccounts.ts';
 import { and, count, desc, eq, like, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { auditLogs, clients, customerBrandKits, landingPages, localAuthAccounts, posts, socialConnections, users, workspaceMembers, workspaces, workspaceSubscriptions } from '../db/schema.ts';
@@ -38,7 +39,8 @@ export interface OwnerCustomerDetails extends OwnerCustomer {
   website: string;
   usage: { posts: number; postsLimit: number; aiCredits: number; aiCreditsLimit: number; aiCostUsd: number };
   counts: { leads: number; published: number; pagesOnline: number; team: number };
-  linkedIn: boolean;
+  /** Networks this customer connected. */
+  accounts: string[];
   failures: Array<{ id: string; caption: string; error: string }>;
   notes: string;
   history: Array<{ id: string; who: string; what: string; at: string }>;
@@ -112,7 +114,7 @@ export async function getOwnerCustomer(ownerUid: string, id: string): Promise<Ow
     db.select({ n: count() }).from(posts).where(and(inWs.posts, eq(posts.status, 'published'))),
     db.select({ n: count(landingPages.live) }).from(landingPages).where(eq(landingPages.workspaceId, id)),
     db.select({ uid: workspaceMembers.uid }).from(workspaceMembers).innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId)).where(and(eq(workspaceMembers.workspaceId, id), eq(workspaceMembers.status, 'active'), sql`${workspaceMembers.uid} IS DISTINCT FROM ${workspaces.ownerUid}`)),
-    db.select({ id: socialConnections.id }).from(socialConnections).where(eq(socialConnections.workspaceId, id)).limit(1),
+    db.select({ platform: socialConnections.platform }).from(socialConnections).where(eq(socialConnections.workspaceId, id)),
     db.select({ id: posts.id, caption: posts.caption, error: posts.publishError }).from(posts).where(and(inWs.posts, eq(posts.status, 'failed'))).orderBy(desc(posts.createdAt)).limit(5),
     db.select().from(auditLogs).where(and(eq(auditLogs.workspaceId, id), or(like(auditLogs.action, 'saas.%'), eq(auditLogs.action, 'customer.support_viewed')))).orderBy(desc(auditLogs.createdAt)).limit(10),
   ]);
@@ -123,7 +125,7 @@ export async function getOwnerCustomer(ownerUid: string, id: string): Promise<Ow
     website: kit?.website ?? '',
     usage: { posts: tenant.usage.postsCreated, postsLimit: tenant.usage.postsLimit, aiCredits: tenant.usage.aiCreditsUsed, aiCreditsLimit: tenant.usage.aiCreditsLimit, aiCostUsd: tenant.usage.aiCostUsd },
     counts: { leads: leads.n, published: published.n, pagesOnline: pages.n, team: members.length },
-    linkedIn: connections.length > 0,
+    accounts: AUTO_NETWORKS.filter((n) => connections.some((c) => c.platform === connectionKey(n))),
     failures: failures.map((f) => ({ id: f.id, caption: f.caption.slice(0, 120), error: f.error ?? '' })),
     notes: tenant.subscription.notes,
     history: history.map((h) => ({ id: h.id, who: h.actorName, what: h.details, at: h.createdAt.toISOString() })),

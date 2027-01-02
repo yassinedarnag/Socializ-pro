@@ -19,6 +19,7 @@ import { getReviewFindings } from './reviewService.ts';
 import { getSeoFindings } from './seoService.ts';
 import { getShopFindings } from './shopService.ts';
 import { getWebsiteFindings, listUndecided } from './websiteService.ts';
+import { readLinks } from '../utils/socialAccounts.ts';
 import { getWhatIf } from './whatIfService.ts';
 
 const HOME_METRICS = ['revenue', 'new_customers', 'new_leads'];
@@ -40,7 +41,7 @@ const upcomingOf = (today: string, rows: PostRow[]) => rows.filter((p) => p.sche
 
 export async function getHome(workspaceId: string, role: CustomerRole, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
-  const [facts, leads, postRows, [linkedin], actions, tests, forecast, whatIf, radar, health, guide, inbox, newIdeas, ...lists] = await Promise.all([
+  const [facts, leads, postRows, connections, actions, tests, forecast, whatIf, radar, health, guide, inbox, newIdeas, ...lists] = await Promise.all([
     computeBusinessFacts(workspaceId, requirePeriod(today.slice(0, 7), now), now),
     db.select({ name: clients.name, createdAt: clients.createdAt }).from(clients).where(and(eq(clients.workspaceId, workspaceId), eq(clients.pipelineStage, 'new_lead'))),
     db
@@ -48,7 +49,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
       .from(posts)
       .where(and(eq(posts.workspaceId, workspaceId), ne(posts.status, 'published'), or(gte(posts.scheduledFor, today), inArray(posts.status, ['pending_review', 'scheduled', 'failed']))))
       .orderBy(asc(posts.scheduledFor)),
-    db.select({ expiresAt: socialConnections.expiresAt }).from(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin'))),
+    db.select({ platform: socialConnections.platform, expiresAt: socialConnections.expiresAt }).from(socialConnections).where(eq(socialConnections.workspaceId, workspaceId)),
     db.select().from(businessActions).where(and(eq(businessActions.workspaceId, workspaceId), eq(businessActions.status, 'open'))).orderBy(asc(businessActions.createdAt)),
     orNull('experiments', getTests(workspaceId)),
     orNull('forecast', getForecast(workspaceId, now)),
@@ -67,6 +68,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     orNull('competitors', getCompetitorFindings(workspaceId)),
     orNull('creative', getCreativeFindings(workspaceId)),
   ]);
+  const links = readLinks(connections, now);
   const found: Finding[] = [
     ...facts.findings,
     ...lists.flatMap((l) => l ?? []),
@@ -83,7 +85,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
     return {
       period: facts.period, hasNumbers: false, metrics: [], trend: { revenue: [], new_customers: [], new_leads: [] }, pipeline: [], health: null, leadSources: [], newLeads: 0, inbox: null, guide: null,
       week: weekOf(today, postRows),
-      tasks: buildTodayTasks({ role, today, newLeads: [], posts: postRows, ideas: newIdeas?.[0].n, linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired', findings: [], behind: [], actions: [] }),
+      tasks: buildTodayTasks({ role, today, newLeads: [], posts: postRows, ideas: newIdeas?.[0].n, links, findings: [], behind: [], actions: [] }),
       upcoming: upcomingOf(today, postRows),
       ready: { experiments: false, forecast: false, whatif: false },
     };
@@ -105,7 +107,7 @@ export async function getHome(workspaceId: string, role: CustomerRole, now = new
       posts: postRows,
       inbox: inbox ?? undefined,
       ideas: newIdeas?.[0].n,
-      linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired',
+      links,
       findings,
       behind: facts.goals.filter((g) => g.status === 'behind').map((g) => g.metric),
       actions: actions.map((a) => ({ id: a.id, findingKey: a.findingKey, title: a.title, detail: a.detail, section: sectionOfAction(a.findingKey) })),

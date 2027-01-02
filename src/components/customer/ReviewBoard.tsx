@@ -22,7 +22,7 @@ export interface Board {
   businessName: string;
   primaryColor: string;
   logoId: string | null;
-  linkedInName: string | null;
+  accountNames: Record<string, string>;
   agency: ShownBrand | null;
   reviewer: { name: string | null; canApprove: boolean; until: string | null };
   posts: BoardPost[];
@@ -84,7 +84,7 @@ export function ReviewBoard({ load, send, video, onLoaded, refresh = 0 }: Review
   if (!board) return error ? <p role="alert" className={`${cardCls} text-sm`}>{error}</p> : <p role="status" className={`${cardCls} text-sm`}>Loading posts…</p>;
   const waiting = board.posts.filter((p) => p.status !== 'scheduled');
   const approved = board.posts.filter((p) => p.status === 'scheduled');
-  const brand = { name: board.businessName, logoId: board.logoId, color: board.primaryColor, linkedInName: board.linkedInName };
+  const brand = { name: board.businessName, logoId: board.logoId, color: board.primaryColor, accountNames: board.accountNames };
 
   const post = (p: BoardPost) => (
     <article key={p.id} aria-label={`${p.platform}, ${scheduleText(p.scheduledFor) || 'without a date'}`} className={`${cardCls} flex flex-col gap-4`}>

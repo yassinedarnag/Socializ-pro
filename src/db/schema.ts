@@ -1242,14 +1242,17 @@ export const socialConnections = pgTable('social_connections', {
   workspaceId: text('workspace_id')
     .references(() => workspaces.id, { onDelete: 'cascade' })
     .notNull(),
-  platform: text('platform').notNull(), // linkedin
-  externalId: text('external_id').notNull(),
+  platform: text('platform').notNull(), // linkedin | facebook | instagram | meta_pending (signed in, Page not chosen yet)
+  externalId: text('external_id').notNull(), // member, Page or Instagram account
   displayName: text('display_name').notNull().default(''),
   accessTokenEnc: text('access_token_enc').notNull(),
   expiresAt: timestamp('expires_at').notNull(),
+  pageId: text('page_id'), // Facebook Page behind a facebook or instagram connection
+  userRef: text('user_ref'), // the person at Facebook who connected it, as this app knows them
+  readsMessages: boolean('reads_messages').notNull().default(false), // comments and messages arrive in the inbox
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [index('social_connections_account').on(t.platform, t.externalId)]);
 
 // ---------------------------------------------------------------------------
 // Business intelligence layer: shared by every customer growth module.
@@ -2081,12 +2084,15 @@ export const inboxMessages = pgTable(
       .references(() => workspaces.id, { onDelete: 'cascade' })
       .notNull(),
     clientId: text('client_id').references(() => clients.id, { onDelete: 'cascade' }), // goes when the person's data is deleted
-    source: text('source').notNull(), // form | pasted | tool
+    source: text('source').notNull(), // form | pasted | tool | network
     channel: text('channel').notNull(),
     externalId: text('external_id'),
     author: text('author').notNull().default(''),
     contact: text('contact').notNull().default(''),
     link: text('link').notNull().default(''),
+    networkKind: text('network_kind').$type<'comment' | 'message'>(), // only for source network
+    personRef: text('person_ref').notNull().default(''), // who wrote it, as Meta knows them for this Page
+    postRef: text('post_ref').notNull().default(''), // the post under which the comment stands
     body: text('body').notNull(),
     intent: text('intent').$type<Intent>(), // empty: not sorted yet
     urgent: boolean('urgent').notNull().default(false),
@@ -2095,7 +2101,7 @@ export const inboxMessages = pgTable(
     reply: text('reply').notNull().default(''),
     replyBy: text('reply_by'), // ai | template | person
     status: text('status').notNull().default('open'), // open | sending | answered | closed
-    sentVia: text('sent_via'), // email | tool | person
+    sentVia: text('sent_via'), // email | tool | network | person
     emailId: text('email_id'), // the row in email_messages
     error: text('error').notNull().default(''),
     answeredAt: timestamp('answered_at', { withTimezone: true }),

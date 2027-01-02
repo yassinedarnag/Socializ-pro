@@ -5,7 +5,7 @@ import { buildTodayTasks, sectionOfAction, waitsForApproval, waitsForPosting, ty
 
 const today = '2026-07-16';
 const finding = (key: string, section: Section = 'leads', goalMetric: Finding['goalMetric'] = 'revenue'): Finding => ({ key, goalMetric, title: key, detail: 'x', section });
-const input = (over: Partial<TodayInput>): TodayInput => ({ role: 'owner', today, newLeads: [], posts: [], linkedin: 'none', findings: [], behind: [], actions: [], ...over });
+const input = (over: Partial<TodayInput>): TodayInput => ({ role: 'owner', today, newLeads: [], posts: [], links: {}, findings: [], behind: [], actions: [], ...over });
 const keys = (over: Partial<TodayInput>) => buildTodayTasks(input(over)).map((t) => t.key);
 const post = (status: string, scheduledFor: string, platform = 'Instagram') => ({ status, scheduledFor, platform });
 
@@ -27,10 +27,10 @@ test('people who wait come first, then own plans, then ideas', () => {
 test('posts: what needs approval, and what must be posted by hand', () => {
   assert.deepEqual(['2026-07-15', '2026-07-16', '2026-07-23', '2026-07-24', ''].map((d) => waitsForApproval(post('draft', d), today)), [false, true, true, false, false]);
   assert.equal(waitsForApproval(post('pending_review', ''), today), true);
-  assert.deepEqual(['2026-07-15T09:00', today, '2026-07-17', ''].map((d) => waitsForPosting(post('scheduled', d), today, 'live')), [true, true, false, false]);
-  assert.deepEqual((['live', 'expired', 'none'] as const).map((l) => waitsForPosting(post('scheduled', today, 'LinkedIn'), today, l)), [false, false, true]);
-  assert.deepEqual(keys({ linkedin: 'expired', posts: [post('scheduled', '2026-07-20', 'LinkedIn')] }), ['now:linkedin']);
-  assert.deepEqual(keys({ linkedin: 'expired' }), [], 'nothing planned, nothing blocked');
+  assert.deepEqual(['2026-07-15T09:00', today, '2026-07-17', ''].map((d) => waitsForPosting(post('scheduled', d), today, {})), [true, true, false, false]);
+  assert.deepEqual(([{ LinkedIn: 'live' }, { LinkedIn: 'expired' }, {}, { Facebook: 'live' }] as const).map((l) => waitsForPosting(post('scheduled', today, 'LinkedIn'), today, l)), [false, false, true, true]);
+  assert.deepEqual(keys({ links: { LinkedIn: 'expired' }, posts: [post('scheduled', '2026-07-20', 'LinkedIn')] }), ['now:linkedin']);
+  assert.deepEqual(keys({ links: { LinkedIn: 'expired' } }), [], 'nothing planned, nothing blocked');
 });
 
 test('ideas: one per module, goals that are behind first', () => {

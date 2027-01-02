@@ -6,6 +6,7 @@ import { getSharedGeminiClient } from '../lib/agentPlatform.ts';
 import { pickGeminiModelForTier } from '../utils/aiGuardrails.ts';
 import { getEmailMode } from './emailProvider.ts';
 import { isLinkedInConfigured } from './linkedin.ts';
+import { checkMetaApp, isMetaConfigured, isMetaInboxOn } from './meta.ts';
 import { checkStripeSetup, isStripeConfigured } from './stripeBilling.ts';
 
 /**
@@ -53,6 +54,11 @@ export function launchItems(env: NodeJS.ProcessEnv, visitor: { ip: string; forwa
   const linkedin = isLinkedInConfigured(env);
   add('linkedin', 'LinkedIn publishing', linkedin ? 'ready' : 'missing', linkedin ? 'The app details are set.' : 'Set LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET and SOCIAL_TOKEN_KEY. Until then customers copy and paste.');
 
+  const meta = isMetaConfigured(env);
+  add('meta', 'Facebook and Instagram publishing', meta ? 'look' : 'missing', meta
+    ? `The app details are set. Only people with a role in your Meta app can connect until Meta approved its permissions. Comments and messages: ${isMetaInboxOn(env) ? 'on' : 'off (META_INBOX and META_VERIFY_TOKEN)'}.`
+    : 'Set META_APP_ID, META_APP_SECRET and SOCIAL_TOKEN_KEY. Until then customers copy and paste.');
+
   const email = getEmailMode(env);
   if (email === 'live') add('email', 'Sending email', 'ready', 'Emails are really sent.');
   else if (email === 'test') add('email', 'Sending email', 'look', 'Test mode: nothing is sent. New-lead alerts and "Forgot password" do not work.');
@@ -99,6 +105,7 @@ async function checkMedia(): Promise<LiveResult[]> {
 /** Asks the outside services. Reads only, apart from two one-word AI requests. */
 export async function runLiveChecks(): Promise<LiveResult[]> {
   const stripe = checkStripeSetup().then((r) => ({ key: 'payments', label: 'Card payments', ...r }));
-  const [ai, payments, media] = await Promise.all([checkAi(), stripe, checkMedia()]);
-  return [ai, payments, ...media];
+  const meta = isMetaConfigured() ? checkMetaApp().then((r) => [{ key: 'meta', label: 'Facebook and Instagram', ...r }]) : [];
+  const [ai, payments, media, social] = await Promise.all([checkAi(), stripe, checkMedia(), meta]);
+  return [ai, payments, ...social, ...media];
 }

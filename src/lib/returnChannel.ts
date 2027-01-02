@@ -1,5 +1,5 @@
 /**
- * Stripe and LinkedIn open in a separate tab, because the sign-in session lives in this
+ * Stripe, LinkedIn and Facebook open in a separate tab, because the sign-in session lives in this
  * tab's memory and a full redirect would log the customer out. The page they come back to
  * reports the result to the original tab over a same-origin channel.
  */
@@ -7,7 +7,7 @@ const CHANNEL = 'growth-studio-return';
 
 export type ReturnMessage =
   | { type: 'billing'; result: string }
-  | { type: 'linkedin'; code: string; state: string; error: string };
+  | { type: 'linkedin' | 'meta'; code: string; state: string; error: string };
 
 export function sendReturnMessage(message: ReturnMessage): void {
   const channel = new BroadcastChannel(CHANNEL);

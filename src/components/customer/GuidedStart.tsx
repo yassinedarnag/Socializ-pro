@@ -1,3 +1,5 @@
+import { goesOutAlone, isAutoNetwork } from '../../utils/socialAccounts.ts';
+import { SocialConnections, type SocialStatus } from './SocialConnections.tsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Globe } from 'lucide-react';
 import type { GuideData } from '../../services/guideService.ts';
@@ -5,7 +7,6 @@ import { GUIDE_ORDER, nextGuideStep, type GuideStep } from '../../utils/guidedSt
 import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
 import type { PageContent } from '../../utils/landingPage.ts';
 import { LeadAlertCard } from './LeadAlertCard.tsx';
-import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
 import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
 export interface GuideKit {
@@ -25,7 +26,7 @@ interface GuidedStartProps {
   workspaceId: string;
   guide: GuideData;
   kit: GuideKit;
-  linkedin: LinkedInStatus;
+  social: SocialStatus;
   liveRefreshTick: number;
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
@@ -38,7 +39,7 @@ const STEP_LABEL: Record<GuideStep, string> = { brand: 'Your business', page: 'Y
 const PLATFORMS = ['LinkedIn', 'Instagram', 'Facebook', 'TikTok', 'X', 'YouTube'];
 const labelCls = 'block text-sm font-medium mb-1';
 
-export function GuidedStart({ workspaceId, guide, kit, linkedin, liveRefreshTick, apiCall, notify, onRefresh, onReload, onCopy }: GuidedStartProps) {
+export function GuidedStart({ workspaceId, guide, kit, social, liveRefreshTick, apiCall, notify, onRefresh, onReload, onCopy }: GuidedStartProps) {
   const [skipped, setSkipped] = useState<GuideStep[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -93,8 +94,8 @@ export function GuidedStart({ workspaceId, guide, kit, linkedin, liveRefreshTick
         {step === 'brand' && <BrandStep kit={kit} busy={busy} act={act} send={send} heading={heading} problem={problem} skip={skip} />}
         {step === 'page' && <PageStep page={guide.page} busy={busy} act={act} send={send} heading={heading} problem={problem} skip={skip} />}
         {step === 'post' && (
-          <PostStep key={guide.post?.id ?? 'new'} post={guide.post} hasPage={guide.steps.page} linkedin={linkedin} preferred={kit.preferredPlatforms[0]} busy={busy} act={act} send={send} heading={heading} problem={problem} skip={skip} onCopy={onCopy}>
-            <LinkedInConnection workspaceId={workspaceId} linkedin={linkedin} apiCall={apiCall} notify={notify} onRefresh={onRefresh} />
+          <PostStep key={guide.post?.id ?? 'new'} post={guide.post} hasPage={guide.steps.page} social={social} preferred={kit.preferredPlatforms[0]} busy={busy} act={act} send={send} heading={heading} problem={problem} skip={skip} onCopy={onCopy}>
+            <SocialConnections workspaceId={workspaceId} social={social} only={guide.post?.platform} apiCall={apiCall} notify={notify} onRefresh={onRefresh} />
           </PostStep>
         )}
         {step === null && (
@@ -294,18 +295,18 @@ function PageStep({ page, busy, act, send, heading, problem, skip }: StepProps &
   );
 }
 
-function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading, problem, skip, onCopy, children }: StepProps & {
+function PostStep({ post, hasPage, social, preferred, busy, act, send, heading, problem, skip, onCopy, children }: StepProps & {
   post: GuideData['post'];
   hasPage: boolean;
-  linkedin: LinkedInStatus;
+  social: SocialStatus;
   preferred: string | undefined;
   onCopy: (text: string) => Promise<void>;
   children: React.ReactNode;
 }) {
-  const [platform, setPlatform] = useState(post?.platform ?? (linkedin.connected ? 'LinkedIn' : preferred && PLATFORMS.includes(preferred) ? preferred : 'Facebook'));
+  const [platform, setPlatform] = useState(post?.platform ?? (social.links.LinkedIn === 'live' ? 'LinkedIn' : preferred && PLATFORMS.includes(preferred) ? preferred : 'Facebook'));
   const [caption, setCaption] = useState(post?.caption ?? '');
   const [hashtags, setHashtags] = useState(post?.hashtags ?? '');
-  const byApp = (name: string) => name === 'LinkedIn' && linkedin.connected;
+  const byApp = (name: string) => goesOutAlone(social.links, name);
 
   if (!post) {
     return (
@@ -327,6 +328,7 @@ function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading
     );
   }
 
+  const canConnect = isAutoNetwork(post.platform) && !byApp(post.platform) && (post.platform === 'LinkedIn' ? social.linkedin.available : social.meta.available);
   const url = `/api/customer/posts/${post.id}`;
   const text = [post.caption, post.hashtags].filter(Boolean).join('\n\n');
   if (post.status === 'scheduled' || post.status === 'failed') {
@@ -335,7 +337,7 @@ function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading
         {heading(`Post it on ${post.platform}`)}
         <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-100 dark:bg-slate-950 p-4 text-sm">{text}</p>
         {!problem && post.publishError && <p className="text-sm text-amber-700 dark:text-amber-400">{post.publishError}</p>}
-        {post.platform === 'LinkedIn' && linkedin.available && !linkedin.connected && children}
+        {canConnect && children}
         <p className="text-sm text-slate-600 dark:text-slate-300">
           {byApp(post.platform) ? 'We can publish it for you.' : `Copy the text, post it on ${post.platform}, then come back and press "I posted it".`}
           {post.platform === 'Instagram' && ' Instagram needs a picture with it.'}
@@ -344,7 +346,7 @@ function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading
         </p>
         {problem}
         <div className="flex flex-wrap gap-2">
-          {byApp(post.platform) && <button type="button" disabled={busy} onClick={() => void act(() => send('POST', `${url}/publish`, {}), 'Your post is on LinkedIn.')} className={primaryBtnCls}>{busy ? 'Publishing…' : 'Publish on LinkedIn now'}</button>}
+          {byApp(post.platform) && <button type="button" disabled={busy} onClick={() => void act(() => send('POST', `${url}/publish`, {}), `Your post is on ${post.platform}.`)} className={primaryBtnCls}>{busy ? 'Publishing…' : `Publish on ${post.platform} now`}</button>}
           <button type="button" onClick={() => void onCopy(text)} className={byApp(post.platform) ? secondaryBtnCls : primaryBtnCls}><Copy className="h-3.5 w-3.5" /> Copy text</button>
           <button type="button" disabled={busy} onClick={() => void act(() => send('PATCH', url, { status: 'published' }), 'Well done. Your first post is out.')} className={secondaryBtnCls}><Check className="h-3.5 w-3.5" /> I posted it</button>
           {skip}
@@ -359,7 +361,7 @@ function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading
     void act(async () => {
       await send('PATCH', url, { platform, caption: caption.trim(), hashtags: hashtags.trim(), status: 'scheduled' });
       if (now) await send('POST', `${url}/publish`, {});
-    }, now ? 'Your post is on LinkedIn.' : undefined);
+    }, now ? `Your post is on ${platform}.` : undefined);
   };
   return (
     <form onSubmit={approve} className="space-y-4">
@@ -380,7 +382,7 @@ function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading
       </div>
       {problem}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy} className={primaryBtnCls}>{busy ? 'One moment…' : byApp(platform) ? 'Publish on LinkedIn now' : 'This text is good'}</button>
+        <button type="submit" disabled={busy} className={primaryBtnCls}>{busy ? 'One moment…' : byApp(platform) ? `Publish on ${platform} now` : 'This text is good'}</button>
         {skip}
       </div>
     </form>

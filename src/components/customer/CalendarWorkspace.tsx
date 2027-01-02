@@ -33,6 +33,7 @@ import type { PostQuality } from '../../utils/postQuality.ts';
 import { PostCheck, QualityChip } from './QualityChip.tsx';
 import { PostDiscussion } from './PostDiscussion.tsx';
 import { checkPost } from '../../utils/postPreview.ts';
+import { goesOutAlone, liveNetworks, type Links } from '../../utils/socialAccounts.ts';
 import { buildCsv } from '../../utils/importExport.ts';
 import { canCheckWriting, scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
 
@@ -58,7 +59,8 @@ interface CalendarWorkspaceProps {
   workspaceId: string;
   brand: PreviewBrand;
   posts: CustomerPost[];
-  canPublishToLinkedIn: boolean;
+  /** Networks the app publishes to by itself. */
+  links: Links;
   /** Words this brand does not use. */
   avoid: readonly string[];
   role: CustomerRole;
@@ -75,7 +77,7 @@ export function CalendarWorkspace({
   workspaceId,
   brand,
   posts,
-  canPublishToLinkedIn,
+  links,
   avoid,
   role,
   apiCall,
@@ -106,7 +108,8 @@ export function CalendarWorkspace({
   const [editTime, setEditTime] = useState('');
   const [sharing, setSharing] = useState<CustomerPost | null>(null);
   /** Approved, and on a network this app cannot post to by itself. */
-  const byHand = (p: CustomerPost) => Boolean(p.approvedAt) && p.status === 'scheduled' && !(p.platform === 'LinkedIn' && canPublishToLinkedIn);
+  const byHand = (p: CustomerPost) => Boolean(p.approvedAt) && p.status === 'scheduled' && !goesOutAlone(links, p.platform);
+  const auto = liveNetworks(links);
   const todayKey = formatLocalDateKey(now.getFullYear(), now.getMonth(), now.getDate());
   const due = posts.filter((p) => byHand(p) && p.scheduledFor && p.scheduledFor.slice(0, 10) <= todayKey).sort((a, b) => b.scheduledFor.localeCompare(a.scheduledFor));
 
@@ -220,12 +223,12 @@ export function CalendarWorkspace({
     }
   };
 
-  const handlePublish = async (postId: string) => {
-    if (!window.confirm('Publish this post to LinkedIn now? Everyone will be able to see it.')) return;
+  const handlePublish = async ({ id: postId, platform }: CustomerPost) => {
+    if (!window.confirm(`Publish this post to ${platform} now? Everyone will be able to see it.`)) return;
     setBusy(true);
     try {
       const { post } = await apiCall(`/api/customer/posts/${postId}/publish`, { method: 'POST', body: JSON.stringify({ workspaceId }) });
-      notify(post.status === 'publishing' ? 'Your video is on its way to LinkedIn. This can take a few minutes.' : 'Published to LinkedIn.', 'success');
+      notify(post.status === 'publishing' ? `Your post is on its way to ${platform}. This can take a few minutes.` : `Published to ${platform}.`, 'success');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not publish this post.', 'error');
     } finally {
@@ -322,7 +325,8 @@ export function CalendarWorkspace({
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight">Content Calendar</h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {summary.total} total · {summary.draft} drafts · {summary.scheduled} scheduled · {summary.published} published. Approved LinkedIn posts go out by themselves. For the others, press “Post it” on your phone.
+            {summary.total} total · {summary.draft} drafts · {summary.scheduled} scheduled · {summary.published} published.
+            <span className="block">{auto.length > 0 ? `Approved posts for ${auto.join(', ')} go out by themselves. For the others, press “Post it” on your phone.` : 'Press “Post it” on your phone to share an approved post.'}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -552,7 +556,7 @@ export function CalendarWorkspace({
                       </div>
                     </td>
                     <td className="py-3 px-4 text-xs">
-                      {p.status === 'publishing' && p.videoId ? <span className="whitespace-nowrap">Sending the video…</span> : <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>}
+                      {p.status === 'publishing' ? <span className="whitespace-nowrap">{p.videoId ? 'Sending the video…' : 'Sending the post…'}</span> : <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>}
                       <QualityChip post={p} />
                       {p.publishError && <div className="mt-1 max-w-[14rem] text-rose-600 dark:text-rose-400">{p.publishError}</div>}
                     </td>
@@ -563,11 +567,11 @@ export function CalendarWorkspace({
                             View post
                           </a>
                         )}
-                        {mayApprove && canPublishToLinkedIn && p.platform === 'LinkedIn' && p.approvedAt && ['scheduled', 'failed'].includes(p.status) && (
+                        {mayApprove && goesOutAlone(links, p.platform) && p.approvedAt && ['scheduled', 'failed'].includes(p.status) && (
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => void handlePublish(p.id)}
+                            onClick={() => void handlePublish(p)}
                             className="text-xs font-semibold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer disabled:opacity-50"
                           >
                             {p.status === 'failed' ? 'Try again' : 'Publish now'}
@@ -737,7 +741,7 @@ export function CalendarWorkspace({
                 </div>
               </div>
             </form>
-            <PostPreview platform={editPlatform} brand={brand} caption={editCaption} hashtags={editHashtags} imageId={editImageId} videoId={editVideoId} workspaceId={workspaceId} />
+            <PostPreview auto={goesOutAlone(links, editPlatform)} platform={editPlatform} brand={brand} caption={editCaption} hashtags={editHashtags} imageId={editImageId} videoId={editVideoId} workspaceId={workspaceId} />
             <div className="min-w-0 space-y-4 lg:col-span-2">
               <PostCheck workspaceId={workspaceId} post={posts.find((p) => p.id === editing.id) ?? editing} mayCheck={mayWrite} apiCall={apiCall} notify={notify} onChecked={onRefresh} />
               <PostDiscussion

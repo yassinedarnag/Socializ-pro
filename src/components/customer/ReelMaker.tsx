@@ -238,7 +238,7 @@ export function ReelMaker({ workspaceId, liveRefreshTick, brand, draft, setDraft
         </form>
       )}
       {reels.length > 0 && (
-        <MadeList title="Your videos" note="LinkedIn: use a video in a post and publish it from here. Other networks: save it to your device and post it there. If you use AI pictures, clips or the AI voice, you must tell viewers in some countries." jobs={reels} workspaceId={workspaceId} apiCall={apiCall} notify={notify} reload={load} onUseInGraphic={onUseInGraphic} onUseInPost={onUseInPost}
+        <MadeList title="Your videos" note="LinkedIn, Facebook and Instagram: once connected, use a video in a post and publish it from here. Other networks: save it to your device and post it there. If you use AI pictures, clips or the AI voice, you must tell viewers in some countries." jobs={reels} workspaceId={workspaceId} apiCall={apiCall} notify={notify} reload={load} onUseInGraphic={onUseInGraphic} onUseInPost={onUseInPost}
           onAgain={(job) => { if (job.plan) { setDraft({ name: job.prompt, shape: job.shape, plan: job.plan }); setAt(0); window.scrollTo({ top: 0, behavior: 'smooth' }); } }} />
       )}
     </div>

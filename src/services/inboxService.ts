@@ -2,19 +2,22 @@ import crypto from 'node:crypto';
 import { and, asc, count, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { parsePositiveInt } from '../config/env.ts';
 import { db } from '../db/index.ts';
-import { autopilotSettings, clients, contactConsents, emailMessages, inboxMessages, workspaces } from '../db/schema.ts';
+import { autopilotSettings, clients, contactConsents, emailMessages, inboxMessages, socialConnections, workspaces } from '../db/schema.ts';
 import { fetchPublic } from '../lib/publicFetch.ts';
 import { broadcastWorkspaceEvent } from '../lib/realtimeBus.ts';
 import { withLease } from '../lib/sharedLease.ts';
 import { HttpError } from '../middleware/security.ts';
 import { CREDITS } from '../utils/autopilot.ts';
 import { describeVoice, findAvoided } from '../utils/brandVoice.ts';
+import type { MetaEvent } from '../utils/metaEvents.ts';
 import { guessIntent, INBOX_CHANNELS, INTENTS, isUrgent, MAX_MESSAGE, MAX_REPLY, splitPasted, templateReply, type Intent } from '../utils/inbox.ts';
 import { unknownNumbers } from '../utils/postQuality.ts';
 import { evaluateEntitlement, validatePublicWebsiteUrl } from '../utils/saasGrowthEngine.ts';
 import { newId, recordActivity } from './businessIntelligenceService.ts';
 import { getEmailMode } from './emailProvider.ts';
 import { queueLeadAlerts } from './leadAlertService.ts';
+import { ANSWER_MS, answerTalk, describeTalk, type Talk } from './meta.ts';
+import { getMetaKeys } from './metaAccounts.ts';
 import { askJson, getSettings, startWork, type AutopilotSettings } from './qualityService.ts';
 import { ensureWorkspaceSubscription, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 
@@ -74,10 +77,74 @@ export async function receiveFromTool(token: string, raw: Record<string, unknown
   return { status: saved ? 201 : 200, body: { ok: true, isNew: Boolean(saved) } };
 }
 
+/** What Meta sends for messages without words. */
+export const NO_WORDS = 'Sent a picture, a voice message or something else without text. Open the app of the network to see it.';
+
+/** Comments and messages of connected Facebook Pages and Instagram accounts. Meta may send the same one twice. */
+export async function receiveFromNetwork(events: MetaEvent[]): Promise<void> {
+  const places = new Map<string, Promise<{ workspaceId: string; name: string } | null>>();
+  const findPlace = async (network: MetaEvent['network'], account: string) => {
+    const [found] = await db
+      .select({ workspaceId: socialConnections.workspaceId, name: socialConnections.displayName })
+      .from(socialConnections)
+      .innerJoin(workspaces, and(eq(workspaces.id, socialConnections.workspaceId), eq(workspaces.status, 'active')))
+      .where(and(eq(socialConnections.platform, network.toLowerCase()), eq(socialConnections.externalId, account), eq(socialConnections.readsMessages, true)));
+    return found && evaluateEntitlement(await ensureWorkspaceSubscription(found.workspaceId)).ok ? found : null;
+  };
+  const touched = new Set<string>();
+  for (const e of events) {
+    const key = `${e.network}:${e.account}`;
+    if (!places.has(key)) places.set(key, findPlace(e.network, e.account));
+    const place = await places.get(key)!;
+    if (!place) continue;
+    const { workspaceId } = place;
+    const externalId = `meta:${e.id}`;
+    const same = and(eq(inboxMessages.workspaceId, workspaceId), eq(inboxMessages.externalId, externalId));
+    // Taken back by the person who wrote it: it goes here as well.
+    if (e.what === 'removed') await db.delete(inboxMessages).where(same);
+    else if (e.what === 'changed') {
+      const text = body(e.text);
+      if (text) await db.update(inboxMessages).set({ body: text, intent: null, claimedAt: null }).where(and(same, eq(inboxMessages.status, 'open'), sql`${inboxMessages.replyBy} is distinct from 'person'`));
+    } else {
+      if (e.network === 'Instagram' && e.author !== '' && e.author.toLowerCase() === place.name.toLowerCase()) continue;
+      const [{ n }] = await db.select({ n: count() }).from(inboxMessages).where(and(eq(inboxMessages.workspaceId, workspaceId), eq(inboxMessages.source, 'network'), gt(inboxMessages.createdAt, new Date(Date.now() - 86_400_000))));
+      if (n >= MAX_PER_DAY) {
+        console.error('Too many messages from a network today, not saved', { workspaceId });
+        continue;
+      }
+      const text = body(e.text);
+      await db
+        .insert(inboxMessages)
+        .values({ id: newId('inb'), workspaceId, source: 'network', channel: e.network, externalId, networkKind: e.kind, personRef: e.personId, postRef: e.postRef, author: line(e.author, 120), body: text || NO_WORDS, ...(text ? {} : { intent: 'other', sortedBy: 'rules' }) })
+        .onConflictDoNothing();
+    }
+    touched.add(workspaceId);
+  }
+  for (const id of touched) changed(id, id);
+}
+
+const talkOf = (m: Message): Talk => ({ network: m.channel as Talk['network'], kind: m.networkKind!, id: m.externalId!.replace(/^meta:/, ''), personId: m.personRef, postRef: m.postRef });
+/** Names and links, before people see the messages. */
+async function addDetails(workspaceId: string, messages: Message[]): Promise<void> {
+  const fresh = messages.filter((m) => m.source === 'network' && !m.link);
+  if (fresh.length === 0) return;
+  const keys = await getMetaKeys(workspaceId);
+  await Promise.all(fresh.map(async (m) => {
+    const key = keys[m.channel as Talk['network']];
+    if (!key) return;
+    const known = await describeTalk(talkOf(m), key.token, m.author === '');
+    if (Object.keys(known).length === 0) return;
+    const set = { ...(known.author && { author: line(known.author, 120) }), ...(known.link && { link: line(known.link, 500) }) };
+    Object.assign(m, set);
+    await db.update(inboxMessages).set(set).where(eq(inboxMessages.id, m.id));
+  }));
+}
+
 // ---- sorting ----
 
 /** Where an answer can really go from here. Null: the person copies it and answers in the app of the network. */
-function findWay(m: Pick<Message, 'source' | 'contact'>, settings: Pick<AutopilotSettings, 'replyUrl'>): 'email' | 'tool' | null {
+function findWay(m: Pick<Message, 'source' | 'contact' | 'channel' | 'networkKind' | 'createdAt'>, settings: Pick<AutopilotSettings, 'replyUrl'>, keys: Awaited<ReturnType<typeof getMetaKeys>>): 'email' | 'tool' | 'network' | null {
+  if (m.source === 'network') return keys[m.channel as Talk['network']]?.readsMessages && (m.networkKind === 'comment' || Date.now() - m.createdAt.getTime() < ANSWER_MS) ? 'network' : null;
   if (m.source === 'tool' && settings.replyUrl) return 'tool';
   return EMAIL_RE.test(m.contact) && getEmailMode() !== 'off' ? 'email' : null;
 }
@@ -89,6 +156,7 @@ interface Sorted {
   reply?: unknown;
 }
 async function sortMessages(workspaceId: string, messages: Message[]): Promise<void> {
+  await addDetails(workspaceId, messages);
   const w = await startWork(workspaceId);
   const kit = w.overview.brandKit;
   const paid = evaluateEntitlement(await ensureWorkspaceSubscription(workspaceId)).ok;
@@ -123,13 +191,13 @@ async function sortMessages(workspaceId: string, messages: Message[]): Promise<v
 
 /** An automatic answer: only where switched on, only what AI understood, never to something urgent, and once a day per person. */
 async function answerAlone(m: Message, settings: AutopilotSettings): Promise<void> {
-  if (!settings.autoReply || m.urgent || !['lead', 'support', 'feedback'].includes(m.intent!) || !findWay(m, settings)) return;
-  const person = m.contact || m.author;
+  if (!settings.autoReply || m.urgent || !['lead', 'support', 'feedback'].includes(m.intent!) || !findWay(m, settings, await getMetaKeys(m.workspaceId))) return;
+  const person = m.personRef || m.contact || m.author;
   if (!person) return;
   const today = and(eq(inboxMessages.workspaceId, m.workspaceId), eq(inboxMessages.autoReplied, true), gt(inboxMessages.answeredAt, new Date(Date.now() - 86_400_000)));
   const [[all], [same]] = await Promise.all([
     db.select({ n: count() }).from(inboxMessages).where(today),
-    db.select({ n: count() }).from(inboxMessages).where(and(today, sql`lower(coalesce(nullif(${inboxMessages.contact}, ''), ${inboxMessages.author})) = ${person.toLowerCase()}`)),
+    db.select({ n: count() }).from(inboxMessages).where(and(today, sql`lower(coalesce(nullif(${inboxMessages.personRef}, ''), nullif(${inboxMessages.contact}, ''), ${inboxMessages.author})) = ${person.toLowerCase()}`)),
   ]);
   if (all.n >= MAX_AUTO_PER_DAY || same.n > 0) return;
   await sendReply(m.workspaceId, m.id, `${m.reply}\n\n${settings.autoReplyNote || AUTO_NOTE}`, true).catch((err) => {
@@ -160,11 +228,13 @@ export async function sortNewMessages(): Promise<void> {
 
 // ---- answers go out ----
 
-export async function sendReply(workspaceId: string, id: string, text: string, auto = false): Promise<'email' | 'tool'> {
-  const settings = await getSettings(workspaceId);
+export async function sendReply(workspaceId: string, id: string, text: string, auto = false): Promise<'email' | 'tool' | 'network'> {
+  const [settings, keys] = await Promise.all([getSettings(workspaceId), getMetaKeys(workspaceId)]);
   const [m] = await db.select().from(inboxMessages).where(mine(workspaceId, id));
   if (!m) throw new HttpError(404, 'Message not found.');
-  const way = findWay(m, settings);
+  const way = findWay(m, settings, keys);
+  if (!way && m.source === 'network' && keys[m.channel as Talk['network']]) throw new HttpError(409, `${m.channel} lets a business answer only within 24 hours. Open ${m.channel} to answer there.`);
+  if (way === 'network' && m.channel === 'Instagram' && m.networkKind === 'message' && Buffer.byteLength(text) > 1000) throw new HttpError(400, 'This answer is too long for an Instagram message. Make it shorter.');
   if (!way) throw new HttpError(409, 'This message cannot be answered from here. Copy the text and answer in the app of the network.');
   if (way === 'email') {
     const [stopped] = await db.select({ status: contactConsents.status }).from(contactConsents).where(and(eq(contactConsents.workspaceId, workspaceId), eq(contactConsents.email, m.contact.toLowerCase()), inArray(contactConsents.status, ['bounced', 'complained'])));
@@ -184,7 +254,7 @@ export async function sendReply(workspaceId: string, id: string, text: string, a
   } else {
     const [took] = await db.update(inboxMessages).set({ status: 'sending', claimedAt: new Date() }).where(open).returning({ id: inboxMessages.id });
     if (!took) throw gone();
-    const problem = await fetchPublic(settings.replyUrl, { json: { id: m.externalId ?? m.id, channel: m.channel, author: m.author, contact: m.contact, link: m.link, message: m.body, reply: text, automatic: auto } }).then(
+    const problem = way === 'network' ? await answerTalk(talkOf(m), keys[m.channel as Talk['network']]!.token, text) : await fetchPublic(settings.replyUrl, { json: { id: m.externalId ?? m.id, channel: m.channel, author: m.author, contact: m.contact, link: m.link, message: m.body, reply: text, automatic: auto } }).then(
       (res) => (res.status >= 200 && res.status < 300 ? '' : `Your tool answered with the error ${res.status}. The answer was not sent.`),
       () => 'Your tool did not answer. Check there if the answer was sent.',
     );
@@ -253,7 +323,7 @@ export async function countOpen(workspaceId: string): Promise<{ open: number; ur
 }
 
 export async function getInbox(workspaceId: string) {
-  const settings = await getSettings(workspaceId);
+  const [settings, keys] = await Promise.all([getSettings(workspaceId), getMetaKeys(workspaceId)]);
   const rows = await db
     .select({ m: inboxMessages, email: emailMessages.status })
     .from(inboxMessages)
@@ -262,9 +332,9 @@ export async function getInbox(workspaceId: string) {
     .orderBy(desc(sql`${inboxMessages.status} IN ('open', 'sending')`), desc(inboxMessages.urgent), desc(inboxMessages.createdAt))
     .limit(200);
   return {
-    messages: rows.map(({ m: { externalId: _e, claimedAt: _c, emailId: _i, workspaceId: _w, ...m }, email }) => ({ ...m, email, way: findWay(m, settings) })),
+    messages: rows.map(({ m: { externalId: _e, personRef: _p, postRef: _r, claimedAt: _c, emailId: _i, workspaceId: _w, ...m }, email }) => ({ ...m, email, way: findWay(m, settings, keys) })),
     counts: await countOpen(workspaceId),
-    settings: { autoReply: settings.autoReply, autoReplyNote: settings.autoReplyNote || AUTO_NOTE, replyUrl: settings.replyUrl, connected: settings.inboxTokenHash !== null, emailMode: getEmailMode() },
+    settings: { autoReply: settings.autoReply, autoReplyNote: settings.autoReplyNote || AUTO_NOTE, replyUrl: settings.replyUrl, connected: settings.inboxTokenHash !== null, emailMode: getEmailMode(), networks: (['Facebook', 'Instagram'] as const).filter((n) => keys[n]?.readsMessages) },
   };
 }
 

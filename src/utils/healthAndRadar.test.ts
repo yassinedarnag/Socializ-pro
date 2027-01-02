@@ -11,12 +11,12 @@ const empty: BusinessRecords = { transactions: [], leads: [], stageEvents: [], p
 const lead = (id: string, stage: string, age: number, over = {}) => ({ id, name: id, leadSource: 'Web', pipelineStage: stage, monthlyValueUsd: 0, createdAt: ago(age), ...over });
 const sale = (amountUsd: number, age: number, clientId: string | null = null, kind = 'sale') => ({ clientId, kind, amountUsd, occurredOn: day(age) });
 const check = (r: Partial<BusinessRecords>, key: string, linkedIn: Date | null = null) =>
-  computeHealthChecks({ ...empty, ...r }, linkedIn, DEFAULT_HEALTH_LIMITS, now).find((c) => c.key === key)!;
+  computeHealthChecks({ ...empty, ...r }, linkedIn ? [{ name: 'Instagram', expiresAt: new Date(now.getTime() + 400 * 86_400_000) }, { name: 'LinkedIn', expiresAt: linkedIn }] : [], DEFAULT_HEALTH_LIMITS, now).find((c) => c.key === key)!;
 const status = (r: Partial<BusinessRecords>, key: string, linkedIn: Date | null = null) => check(r, key, linkedIn).status;
 
 describe('health checks', () => {
   it('says unknown, not good or bad, for an empty business', () => {
-    const all = computeHealthChecks(empty, null, DEFAULT_HEALTH_LIMITS, now);
+    const all = computeHealthChecks(empty, [], DEFAULT_HEALTH_LIMITS, now);
     assert.equal(all.length, 7);
     assert.ok(all.every((c) => c.status === 'unknown'));
   });

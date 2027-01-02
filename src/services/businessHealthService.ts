@@ -8,6 +8,7 @@ import { computeHealthChecks, findHealthChanges, gotWorse, plural, type HealthCh
 import { findOpportunities, measureOutcome } from '../utils/opportunityRadar.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
 import { saveForecast } from './forecastService.ts';
+import { AUTO_NETWORKS, connectionKey } from '../utils/socialAccounts.ts';
 import { getHealthLimits, loadRecords, newId, phraseFacts } from './businessIntelligenceService.ts';
 
 const DAY = 86_400_000;
@@ -16,15 +17,15 @@ const EXPLAIN_AI_CREDITS = 2;
 const RADAR_REST_DAYS = 30;
 
 export async function runChecks(workspaceId: string, now = new Date()) {
-  const [records, limits, [linkedin]] = await Promise.all([
+  const [records, limits, connections] = await Promise.all([
     loadRecords(workspaceId),
     getHealthLimits(workspaceId),
     db
-      .select({ expiresAt: socialConnections.expiresAt })
+      .select({ platform: socialConnections.platform, expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
-      .where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin'))),
+      .where(eq(socialConnections.workspaceId, workspaceId)),
   ]);
-  return { limits, checks: computeHealthChecks(records, linkedin?.expiresAt ?? null, limits, now) };
+  return { limits, checks: computeHealthChecks(records, AUTO_NETWORKS.flatMap((name) => connections.filter((c) => c.platform === connectionKey(name)).map(({ expiresAt }) => ({ name, expiresAt }))), limits, now) };
 }
 
 export async function getBusinessHealth(workspaceId: string) {

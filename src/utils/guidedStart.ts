@@ -1,4 +1,6 @@
 /** The guided start: three steps from an empty account to a page and a post. Pure rules, from the real records. */
+import { goesOutAlone, type Links } from './socialAccounts.ts';
+
 export interface GuidePage {
   live: boolean;
 }
@@ -13,12 +15,12 @@ export interface GuideSteps {
   post: boolean;
 }
 
-export function guideSteps(input: { brandSaved: boolean; pages: GuidePage[]; posts: GuidePost[]; linkedinLive: boolean }): GuideSteps {
+export function guideSteps(input: { brandSaved: boolean; pages: GuidePage[]; posts: GuidePost[]; links: Links }): GuideSteps {
   return {
     brand: input.brandSaved,
     page: input.pages.some((p) => p.live),
-    // Approved is not out yet, except on LinkedIn, where the app publishes by itself.
-    post: input.posts.some((p) => p.status === 'published' || (input.linkedinLive && p.platform === 'LinkedIn' && ['scheduled', 'publishing'].includes(p.status))),
+    // Approved is not out yet, except where the app publishes by itself.
+    post: input.posts.some((p) => p.status === 'published' || (goesOutAlone(input.links, p.platform) && ['scheduled', 'publishing'].includes(p.status))),
   };
 }
 

@@ -133,6 +133,7 @@ import { startExperimentWatch, stopExperimentWatch } from './src/services/experi
 import { registerCreativeRoutes, registerPublicPictureRoutes } from './src/routes/creativeRoutes.ts';
 import { registerCompetitorRoutes } from './src/routes/competitorRoutes.ts';
 import { registerAutopilotRoutes, registerInboxReceiverRoute } from './src/routes/autopilotRoutes.ts';
+import { registerMetaPublicRoutes, registerMetaRoutes } from './src/routes/metaRoutes.ts';
 import { startAutopilot, stopAutopilot } from './src/services/autopilotService.ts';
 import { startInboxSorter, stopInboxSorter } from './src/services/inboxService.ts';
 import { startCompetitorWatch, stopCompetitorWatch } from './src/services/competitorService.ts';
@@ -327,6 +328,7 @@ async function startServer() {
   registerStripeWebhookRoute(app);
 
   registerInboxReceiverRoute(app, applyRateLimit);
+  registerMetaPublicRoutes(app, applyRateLimit);
 
   // Public email/username + password authentication routes (Google Sign-In remains optional)
   await registerPublicAuthRoutes(app, applyRateLimit);
@@ -4025,6 +4027,7 @@ Return ONLY raw JSON with no markdown fences.`,
   registerAgencyRoutes(app, customerHelpers);
   registerWhatIfRoutes(app, customerHelpers);
   registerAutopilotRoutes(app, customerHelpers);
+  registerMetaRoutes(app, customerHelpers);
 
   // Catch-all 404 for unknown API paths
   app.use('/api', (_req: Request, res: Response) => {

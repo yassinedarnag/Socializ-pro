@@ -10,13 +10,14 @@ import { HttpError } from '../middleware/security.ts';
 import { usesOnlyKnownNumbers } from '../utils/businessIntelligence.ts';
 import { firstPostText, guideSteps, withPageLink } from '../utils/guidedStart.ts';
 import { languageRule } from '../utils/languages.ts';
+import { readLinks } from '../utils/socialAccounts.ts';
 import { ensureCustomerBrandKit, getCustomerPortalOverview, recordWorkspaceUsageDelta } from './saasPlatformService.ts';
 import { publicPageUrl } from './seoService.ts';
 
 const POST_AI_CREDITS = 4;
 
 export async function getGuide(workspaceId: string, now = new Date()) {
-  const [kit, pages, postRows, [linkedin]] = await Promise.all([
+  const [kit, pages, postRows, connections] = await Promise.all([
     ensureCustomerBrandKit(workspaceId),
     db
       .select({ id: landingPages.id, name: landingPages.name, slug: landingPages.slug, version: landingPages.version, draft: landingPages.draft, publishedAt: landingPages.publishedAt, live: landingPages.live })
@@ -28,12 +29,12 @@ export async function getGuide(workspaceId: string, now = new Date()) {
       .from(posts)
       .where(eq(posts.workspaceId, workspaceId))
       .orderBy(desc(posts.createdAt)),
-    db.select({ expiresAt: socialConnections.expiresAt }).from(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin'))),
+    db.select({ platform: socialConnections.platform, expiresAt: socialConnections.expiresAt }).from(socialConnections).where(eq(socialConnections.workspaceId, workspaceId)),
   ]);
   const page = pages.find((p) => p.live) ?? pages[0];
   return {
     open: kit.guideClosedAt === null,
-    steps: guideSteps({ brandSaved: kit.onboardingCompleted, pages: pages.map((p) => ({ live: p.live !== null })), posts: postRows, linkedinLive: Boolean(linkedin && linkedin.expiresAt > now) }),
+    steps: guideSteps({ brandSaved: kit.onboardingCompleted, pages: pages.map((p) => ({ live: p.live !== null })), posts: postRows, links: readLinks(connections, now) }),
     /** The page and post someone was working on, so they can go on after a break. */
     page: page ? { id: page.id, name: page.name, slug: page.slug, version: page.version, draft: page.draft, isLive: page.live !== null } : null,
     post: postRows.find((p) => ['draft', 'pending_review', 'scheduled', 'failed'].includes(p.status)) ?? null,

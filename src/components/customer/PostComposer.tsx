@@ -1,3 +1,4 @@
+import { goesOutAlone, type Links } from '../../utils/socialAccounts.ts';
 import React, { useState } from 'react';
 import { AlertTriangle, CalendarDays, Check, Lightbulb, Sparkles, Undo2 } from 'lucide-react';
 import { canCheckWriting, scoreConversionCopy } from '../../utils/marketingGrowthKit.ts';
@@ -16,6 +17,7 @@ export type PostDraft = typeof EMPTY_POST;
 const FORMATS: Array<[string, string]> = [['post', 'Post'], ['carousel', 'Text for several pictures'], ['short_video', 'Video script'], ['ad_copy', 'Ad'], ['thread', 'Thread'], ['story', 'Story']];
 
 interface PostComposerProps {
+  links: Links;
   workspaceId: string;
   brand: PreviewBrand;
   /** What the customer chose in the Brand Kit. */
@@ -37,7 +39,7 @@ interface PostComposerProps {
 }
 
 /** Write a post, or let AI write it, and see it as it will look. Nothing is kept before "Save". */
-export function PostComposer({ workspaceId, brand, language, draft, setDraft, avoid, mayDesign, creditsLeft, postsLeft, planBusy, apiCall, notify, onRefresh, onGeneratePlan, onOpenCalendar }: PostComposerProps) {
+export function PostComposer({ workspaceId, links, brand, language, draft, setDraft, avoid, mayDesign, creditsLeft, postsLeft, planBusy, apiCall, notify, onRefresh, onGeneratePlan, onOpenCalendar }: PostComposerProps) {
   const [busy, setBusy] = useState<'write' | 'save' | null>(null);
   const [before, setBefore] = useState<Pick<PostDraft, 'caption' | 'hashtags'> | null>(null);
   const [source, setSource] = useState<'ai' | 'template' | null>(null);
@@ -169,7 +171,7 @@ export function PostComposer({ workspaceId, brand, language, draft, setDraft, av
             ))}
           </div>
         )}
-        <PostPreview platform={draft.platform} brand={brand} caption={draft.caption} hashtags={draft.hashtags} imageId={draft.imageId} videoId={draft.videoId} workspaceId={workspaceId} />
+        <PostPreview auto={goesOutAlone(links, draft.platform)} platform={draft.platform} brand={brand} caption={draft.caption} hashtags={draft.hashtags} imageId={draft.imageId} videoId={draft.videoId} workspaceId={workspaceId} />
         <section aria-label="Save" className={`${cardCls} space-y-3`}>
           {saved && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold">

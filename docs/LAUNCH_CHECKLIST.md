@@ -1,6 +1,6 @@
 # Launch checklist: first 5–10 customers
 
-The product is the customer marketing portal: sign up → pay → generate a post → approve it → publish it to LinkedIn.
+The product is the customer marketing portal: sign up → pay → generate a post → approve it → publish it to LinkedIn, Facebook or Instagram.
 Podcasts, 3D generation, the AI council, model training and HR are switched off by `LABS_ENABLED` in
 `src/config/features.ts`. Leave them off until real customers ask for them.
 
@@ -35,8 +35,13 @@ Back up first, then run `npm run db:migrate`. It only adds columns and tables. F
 3. Add the redirect URL `APP_URL/return/linkedin`.
 4. Set `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` and `SOCIAL_TOKEN_KEY` (`openssl rand -base64 32`).
 
-What it does: text posts on a person's own profile. No company pages, images or other networks.
+What it does: posts with a text, a picture or a video on a person's own profile. No company pages.
 Access lasts about 60 days, then the customer has to reconnect.
+
+## 4b. Facebook and Instagram
+
+Not required for a start: until Meta approves your app, only people you add to the app at Meta can connect. Steps and the
+texts for the application are in [META_REVIEW.md](META_REVIEW.md).
 
 ## Email marketing (optional)
 
@@ -70,6 +75,7 @@ Automated tests use fake Stripe and LinkedIn servers, so these steps have to be 
 - [ ] What If: after the first started plans, check that "Real" fills in from the first full month.
 - [ ] Forecast: two months after launch, open "Were earlier forecasts right?" for a few businesses. About 8 of 10 should be inside the range.
 - [ ] Page tests: check `TRUST_PROXY_HOPS`, start a test, and open the page from a few phones and computers. Both versions must appear.
+- [ ] Facebook and Instagram, with your own Page added as a tester: a text, a picture and a video to each, then a comment and a message from a second account, answered in the Message Inbox.
 - [ ] Sharing: on an iPhone and an Android phone, share one post with a picture and one with a video to Instagram.
 - [ ] Languages: let someone who speaks it read five AI posts in Darija, Arabic and French.
 - [ ] Own videos: upload one from an iPhone and one from an Android phone, and check that they are upright and the colors look right.

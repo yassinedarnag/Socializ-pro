@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { AUTO_NETWORKS, connectionKey, goesOutAlone, readLinks } from '../utils/socialAccounts.ts';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
@@ -114,7 +115,7 @@ async function listDataSources(workspaceId: string) {
       .where(and(eq(table.workspaceId, workspaceId), table === emailMessages ? and(isNotNull(emailMessages.sentAt), inArray(emailMessages.kind, ['campaign', 'confirm'])) : undefined));
     return row;
   };
-  const [tx, leads, campaigns, content, visits, emails, reviews, orders, checks, rivals, linkedin] = await Promise.all([
+  const [tx, leads, campaigns, content, visits, emails, reviews, orders, checks, rivals, connections] = await Promise.all([
     last(businessTransactions),
     last(clients),
     last(customerCampaignMetrics),
@@ -126,9 +127,9 @@ async function listDataSources(workspaceId: string) {
     last(siteChecks),
     last(competitorSnapshots),
     db
-      .select({ expiresAt: socialConnections.expiresAt })
+      .select({ platform: socialConnections.platform, expiresAt: socialConnections.expiresAt })
       .from(socialConnections)
-      .where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin'))),
+      .where(eq(socialConnections.workspaceId, workspaceId)),
   ]);
   const own = (key: string, label: string, row: { n: number; at: string | null }, how: string) => ({
     key,
@@ -139,15 +140,16 @@ async function listDataSources(workspaceId: string) {
     how,
   });
   const missing = (key: string, label: string, how: string) => ({ key, label, status: 'not_connected' as const, records: 0, lastRecordOn: null, how });
-  const linkedinLive = linkedin[0] && linkedin[0].expiresAt > new Date();
+  const links = readLinks(connections, new Date());
   return [
     own('sales', 'Sales and refunds', tx, 'You enter them, win a lead, or import orders. Also used for Loyalty'),
     own('leads', 'Leads', leads, 'Public form, or entered by you'),
     own('campaigns', 'Campaign spend', campaigns, 'You enter it'),
     own('content', 'Posts', content, 'Content calendar'),
-    linkedinLive
-      ? { key: 'linkedin', label: 'LinkedIn publishing', status: 'in_use' as const, records: 0, lastRecordOn: null, how: 'Publishes posts. Does not read likes or views.' }
-      : missing('linkedin', 'LinkedIn publishing', 'Connect it in the Content Calendar'),
+    ...AUTO_NETWORKS.map((name) =>
+      goesOutAlone(links, name)
+        ? { key: connectionKey(name), label: `${name} publishing`, status: 'in_use' as const, records: 0, lastRecordOn: null, how: 'Publishes posts. Does not read likes or views.' }
+        : missing(connectionKey(name), `${name} publishing`, 'Connect it in the Content Calendar')),
     own('visits', 'Landing page visits and forms', visits, 'Counted on your landing pages, without cookies'),
     own('email', 'Marketing emails', emails, 'Emails handed to the email service. Tests do not count'),
     own('reviews', 'Reviews', reviews, 'Your own review form, or entered by you'),

@@ -19,6 +19,8 @@ import {
 } from '../db/schema.ts';
 import { generateSmartCompletionWithFallback } from '../lib/agentPlatform.ts';
 import { isLinkedInConfigured } from './linkedin.ts';
+import { metaStatus } from './metaAccounts.ts';
+import { readLinks } from '../utils/socialAccounts.ts';
 import { fetchPublic } from '../lib/publicFetch.ts';
 import { HttpError } from '../middleware/security.ts';
 import {
@@ -368,7 +370,7 @@ export async function getCustomerPortalOverview(workspaceId: string) {
     db.select().from(customerCampaignMetrics).where(eq(customerCampaignMetrics.workspaceId, workspaceId)).orderBy(desc(customerCampaignMetrics.createdAt)),
     // Named columns only: the row also holds an access token.
     db
-      .select({ platform: socialConnections.platform, displayName: socialConnections.displayName, expiresAt: socialConnections.expiresAt })
+      .select({ platform: socialConnections.platform, displayName: socialConnections.displayName, expiresAt: socialConnections.expiresAt, readsMessages: socialConnections.readsMessages })
       .from(socialConnections)
       .where(eq(socialConnections.workspaceId, workspaceId)),
     db.select({ id: landingPages.id }).from(landingPages).where(and(eq(landingPages.workspaceId, workspaceId), isNotNull(landingPages.live))).limit(1),
@@ -380,14 +382,16 @@ export async function getCustomerPortalOverview(workspaceId: string) {
   const creditQuota = evaluateQuotaUsage(usage.aiCreditsUsed, currentPlan?.maxAiCreditsPerMonth ?? 300);
 
   const linkedin = connections.find((c) => c.platform === 'linkedin');
+  const meta = metaStatus(connections);
+  const connected = Boolean(linkedin || meta.facebook || meta.instagram);
   const entitlement = evaluateEntitlement(sub);
 
   const checklist = [
     { id: 'brand', label: 'Tell us about your business in the Brand Kit', done: brandKit.onboardingCompleted, section: 'brand' },
     { id: 'page', label: 'Put your first landing page online', done: livePages.length > 0, section: 'pages' },
     { id: 'plan', label: 'Create your first 3 posts', done: postRows.length >= 3, section: 'studio' },
-    // Without the app's own LinkedIn keys this step could never be finished.
-    ...(linkedin || isLinkedInConfigured() ? [{ id: 'linkedin', label: 'Connect LinkedIn', done: Boolean(linkedin), section: 'calendar' }] : []),
+    // Without the app's own keys at a network this step could never be finished.
+    ...(connected || isLinkedInConfigured() || meta.available ? [{ id: 'linkedin', label: meta.available ? 'Connect your social accounts' : 'Connect LinkedIn', done: connected, section: 'calendar' }] : []),
     { id: 'calendar', label: 'Approve your first post', done: postRows.some((p) => p.status === 'scheduled' || p.status === 'published'), section: 'calendar' },
     { id: 'leads', label: 'Add your first lead', done: leadRows.length > 0, section: 'leads' },
     { id: 'roi', label: 'Enter what you spend on ads', done: metricRows.length > 0, section: 'roi' },
@@ -417,6 +421,8 @@ export async function getCustomerPortalOverview(workspaceId: string) {
       displayName: linkedin?.displayName ?? null,
       expiresAt: linkedin?.expiresAt.toISOString() ?? null,
     },
+    meta,
+    links: readLinks(connections, new Date()),
     plans,
     quotas: {
       periodYm: usage.periodYm,

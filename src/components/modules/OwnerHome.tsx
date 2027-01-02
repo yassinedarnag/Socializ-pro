@@ -232,7 +232,7 @@ function CustomerPage({ id, apiCall, notify, onLookInside, onOpenPlans, onOpenMe
     ['Posts this month', `${c.usage.posts} of ${c.usage.postsLimit}`],
     ['AI credits this month', `${c.usage.aiCredits} of ${c.usage.aiCreditsLimit}`],
     ['Posts in total', `${c.posts}, ${c.counts.published} published`],
-    ['LinkedIn', c.linkedIn ? 'Connected' : 'Not connected'],
+    ['Connected networks', c.accounts.join(', ') || 'None'],
     ['Leads', c.counts.leads],
     ['Landing pages online', c.counts.pagesOnline],
     ['Team members', c.counts.team],

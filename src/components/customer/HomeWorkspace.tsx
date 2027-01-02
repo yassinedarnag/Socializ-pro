@@ -1,3 +1,4 @@
+import type { SocialStatus } from './SocialConnections.tsx';
 import { splitSchedule } from '../../utils/postTime.ts';
 import { dateLocale, language } from '../../i18n/index.ts';
 import React, { useState } from 'react';
@@ -9,7 +10,6 @@ import { TrendScreen } from './Charts3d.tsx';
 import { GoalsCard, HealthCard, LeadPanels, MonthCards } from './HomeCards.tsx';
 import { HomeExample } from './HomeExample.tsx';
 import { GuidedStart, type GuideKit } from './GuidedStart.tsx';
-import type { LinkedInStatus } from './LinkedInConnection.tsx';
 import { AreaTile, areaOf, Icon3d, type CustomerTab } from './CustomerMenu.tsx';
 import { cardCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './growthUi.ts';
 
@@ -26,7 +26,7 @@ interface HomeWorkspaceProps {
   apiCall: (url: string, init?: RequestInit) => Promise<any>;
   notify: (msg: string, tone?: 'success' | 'error' | 'info') => void;
   brandKit: GuideKit;
-  linkedin: LinkedInStatus;
+  social: SocialStatus;
   liveRefreshTick: number;
   onReload: () => Promise<void>;
   onRefresh: () => Promise<void>;
@@ -46,7 +46,7 @@ const dayLetters = (day: string) => {
   return language() === 'ar' ? name('narrow') : name('short').slice(0, 2);
 };
 
-export function HomeWorkspace({ workspaceId, role, businessName, firstName, home, error, checklist, hasPosts, planBusy, apiCall, notify, brandKit, linkedin, liveRefreshTick, onReload, onRefresh, onCopy, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
+export function HomeWorkspace({ workspaceId, role, businessName, firstName, home, error, checklist, hasPosts, planBusy, apiCall, notify, brandKit, social, liveRefreshTick, onReload, onRefresh, onCopy, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [example, setExample] = useState(() => localStorage.getItem(`mv_example_${workspaceId}`) !== 'hidden');
@@ -137,7 +137,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
       {!home && !error && <div role="status" className={`${cardCls} text-sm text-slate-500`}>Looking for what matters today…</div>}
 
       {guide?.open && (
-        <GuidedStart workspaceId={workspaceId} guide={guide} kit={brandKit} linkedin={linkedin} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onRefresh={onRefresh} onReload={onReload} onCopy={onCopy} />
+        <GuidedStart workspaceId={workspaceId} guide={guide} kit={brandKit} social={social} liveRefreshTick={liveRefreshTick} apiCall={apiCall} notify={notify} onRefresh={onRefresh} onReload={onReload} onCopy={onCopy} />
       )}
       {home && !guiding && !noNumbers && (
         <MonthCards data={home} onOpen={onOpenSection}>

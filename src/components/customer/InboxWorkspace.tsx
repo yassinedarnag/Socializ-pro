@@ -8,7 +8,8 @@ import { cardCls, inputCls, mutedCls, primaryBtnCls, secondaryBtnCls } from './g
 
 interface Message {
   id: string;
-  source: 'form' | 'pasted' | 'tool';
+  source: 'form' | 'pasted' | 'tool' | 'network';
+  networkKind: 'comment' | 'message' | null;
   channel: string;
   author: string;
   contact: string;
@@ -21,18 +22,18 @@ interface Message {
   reply: string;
   replyBy: 'ai' | 'template' | 'person' | null;
   status: 'open' | 'sending' | 'answered' | 'closed';
-  sentVia: 'email' | 'tool' | 'person' | null;
+  sentVia: 'email' | 'tool' | 'network' | 'person' | null;
   autoReplied: boolean;
   error: string;
   clientId: string | null;
   createdAt: string;
   email: string | null;
-  way: 'email' | 'tool' | null;
+  way: 'email' | 'tool' | 'network' | null;
 }
 interface Data {
   messages: Message[];
   counts: { open: number; urgent: number };
-  settings: { autoReply: boolean; autoReplyNote: string; replyUrl: string; connected: boolean; emailMode: 'live' | 'test' | 'off' };
+  settings: { autoReply: boolean; autoReplyNote: string; replyUrl: string; connected: boolean; emailMode: 'live' | 'test' | 'off'; networks: string[] };
 }
 interface InboxWorkspaceProps {
   workspaceId: string;
@@ -58,7 +59,7 @@ const FILTERS = [
   { id: 'spam', label: 'Spam' },
 ] as const;
 type Filter = (typeof FILTERS)[number]['id'];
-const SOURCE = { form: 'Form on your website', pasted: 'Pasted by hand', tool: 'Connected tool' } as const;
+const SOURCE = { form: 'Form on your website', pasted: 'Pasted by hand', tool: 'Connected tool', network: 'Message' } as const;
 const SORTED = { ai: 'Sorted by AI', rules: 'Sorted by simple words, without AI', person: 'Sorted by your team' } as const;
 const isOpen = (m: Message) => m.status === 'open' || m.status === 'sending';
 const shows = (f: Filter, m: Message) => (f === 'spam' ? m.intent === 'spam' : m.intent !== 'spam' && (f === 'done' ? !isOpen(m) : isOpen(m) && (f === 'open' || m.urgent)));
@@ -141,7 +142,7 @@ export function InboxWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
       {shown.length === 0 && (
         <div className={`${cardCls} space-y-2 text-center text-sm text-slate-500`}>
           <p>{data.messages.length === 0 ? 'No messages yet. Messages from the forms on your pages appear here by themselves.' : 'Nothing here.'}</p>
-          {data.messages.length === 0 && <p className={mutedCls}>Instagram, Facebook and TikTok give comments and messages only to apps they approved. Until then, paste them here or connect a tool such as Zapier or Make.</p>}
+          {data.messages.length === 0 && <p className={mutedCls}>{data.settings.networks.length > 0 ? `New comments and messages from ${data.settings.networks.join(' and ')} appear here as well.` : 'Comments and messages from social networks arrive only from connected accounts. Until then, paste them here or connect a tool such as Zapier or Make.'}</p>}
         </div>
       )}
       {shown.map((m) => <MessageCard key={m.id} m={m} mayAnswer={mayAnswer} busy={busy} run={run} send={send} notify={notify} onCopy={onCopy} onOpenLead={() => onOpenSection('leads')} />)}
@@ -166,7 +167,7 @@ function MessageCard({ m, mayAnswer, busy, run, send, notify, onCopy, onOpenLead
   const answer = () =>
     void run(m.id, async () => {
       const r = await send(`/${m.id}/reply`, 'POST', { text: reply.trim() });
-      notify(r.way === 'email' ? 'Your answer is on its way by email.' : 'Your tool has the answer.', 'success');
+      notify(r.way === 'email' ? 'Your answer is on its way by email.' : r.way === 'network' ? `Your answer is on ${m.channel}.` : 'Your tool has the answer.', 'success');
     });
   const change = (patch: object) => void run(m.id, async () => void (await send(`/${m.id}`, 'PATCH', patch)));
   const byHand = () =>
@@ -192,7 +193,7 @@ function MessageCard({ m, mayAnswer, busy, run, send, notify, onCopy, onOpenLead
             <span dir="auto">{m.author || m.contact || 'Someone'}</span>
             {m.author && m.contact && <span dir="ltr" className={`font-normal ${mutedCls}`}>{m.contact}</span>}
           </p>
-          <p className={mutedCls}><span>{m.channel}</span>{' · '}<span>{SOURCE[m.source]}</span>{' · '}<span dir="auto">{new Date(m.createdAt).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' })}</span></p>
+          <p className={mutedCls}><span>{m.channel}</span>{' · '}<span>{m.networkKind === 'comment' ? 'Public comment' : SOURCE[m.source]}</span>{' · '}<span dir="auto">{new Date(m.createdAt).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' })}</span></p>
         </div>
         {m.intent === null ? <span role="status" className={mutedCls}>Being sorted…</span> : (
           <select aria-label="What this person wants" disabled={!mayAnswer || off} value={m.intent} onChange={(e) => change({ intent: e.target.value })} className="field min-h-9 px-2.5 text-[13px]">
@@ -209,20 +210,21 @@ function MessageCard({ m, mayAnswer, busy, run, send, notify, onCopy, onOpenLead
             <textarea dir="auto" rows={3} maxLength={MAX_REPLY} readOnly={!mayAnswer} value={reply} onChange={(e) => setTyped(e.target.value)} className={`${inputCls} mt-1.5 font-normal`} />
           </label>
           {typed === null && m.replyBy !== 'person' && reply && <p className={mutedCls}>{m.replyBy === 'ai' ? 'Written by AI from your Brand Kit. Read it before you send it.' : 'A simple text that promises nothing. Make it your own.'}</p>}
+          {m.source === 'network' && m.networkKind === 'message' && !m.way && <p className={mutedCls}>{`${m.channel} lets a business answer only within 24 hours. Open ${m.channel} to answer there.`}</p>}
           {m.error && <p role="alert" className="text-sm font-semibold text-rose-700 dark:text-rose-300">{m.error}</p>}
         </div>
       )}
       {!open && m.reply && m.status === 'answered' && m.sentVia !== 'person' && <p dir="auto" className="rounded-xl bg-slate-100 p-3.5 text-sm whitespace-pre-wrap dark:bg-slate-800/60">{m.reply}</p>}
       {m.status === 'answered' && (
         <p className={mutedCls}>
-          <span>{m.sentVia === 'person' ? 'Answered by your team in the app of the network' : m.sentVia === 'tool' ? 'Answered through your tool' : m.email === 'sent' || m.email === 'delivered' ? 'Answered by email' : m.email === 'failed' || m.email === 'bounced' || m.email === 'complained' || m.email === 'skipped' ? 'The email could not be delivered' : m.email === 'test' ? 'Test mode: the email was not sent' : 'The email is waiting to be sent'}</span>
+          <span>{m.sentVia === 'person' ? 'Answered by your team in the app of the network' : m.sentVia === 'network' ? `Answered on ${m.channel}` : m.sentVia === 'tool' ? 'Answered through your tool' : m.email === 'sent' || m.email === 'delivered' ? 'Answered by email' : m.email === 'failed' || m.email === 'bounced' || m.email === 'complained' || m.email === 'skipped' ? 'The email could not be delivered' : m.email === 'test' ? 'Test mode: the email was not sent' : 'The email is waiting to be sent'}</span>
           {m.autoReplied && <>{' · '}<span>Automatic answer</span></>}
         </p>
       )}
       {mayAnswer && (
         <div className="flex flex-wrap items-center gap-2">
           {open && m.intent && m.intent !== 'spam' && (m.way ? (
-            <button type="button" disabled={off || !reply.trim()} onClick={answer} className={primaryBtnCls}><Send className="h-3.5 w-3.5 rtl:-scale-x-100" /> {m.status === 'sending' ? 'Sending…' : m.way === 'email' ? 'Send by email' : 'Send through your tool'}</button>
+            <button type="button" disabled={off || !reply.trim()} onClick={answer} className={primaryBtnCls}><Send className="h-3.5 w-3.5 rtl:-scale-x-100" /> {m.status === 'sending' ? 'Sending…' : m.way === 'email' ? 'Send by email' : m.way === 'network' ? (m.networkKind === 'comment' ? 'Answer publicly' : `Send on ${m.channel}`) : 'Send through your tool'}</button>
           ) : (
             <button type="button" disabled={off || !reply.trim()} onClick={byHand} className={primaryBtnCls}><Copy className="h-3.5 w-3.5" /> {m.link ? 'Copy and open' : 'Copy the answer'}</button>
           ))}
@@ -310,7 +312,7 @@ function InboxSettings({ settings, maySave, busy, run, send, notify, onCopy }: W
           </label>
           <label className="flex cursor-pointer items-start gap-3 text-sm">
             <input type="checkbox" checked={form.autoReply} onChange={(e) => setForm({ ...form, autoReply: e.target.checked })} className="mt-0.5 h-5 w-5 shrink-0 accent-orange-600" />
-            <span><span className="block font-semibold">Answer automatically</span><span className={mutedCls}>AI answers people who want to buy, need help or give an opinion, at most once a day each. Urgent messages always wait for a person.</span></span>
+            <span><span className="block font-semibold">Answer automatically</span><span className={mutedCls}>AI answers people who want to buy, need help or give an opinion, at most once a day each. Urgent messages always wait for a person. Answers to comments can be seen by everyone.</span></span>
           </label>
           {form.autoReply && (
             <label className="block text-sm font-semibold">

@@ -271,7 +271,7 @@ export function TeamWorkspace({ workspaceId, linkBase, hasClients, role, liveRef
             </button>
           </div>
           <p className={mutedCls}>
-            Without a name, and without an end date. Anyone with this link can see and approve your drafts and scheduled posts, and approved LinkedIn posts are published on their date. Share it only with people you trust to decide.
+            Without a name, and without an end date. Anyone with this link can see and approve your drafts and scheduled posts, and approved posts are published on their date where an account is connected. Share it only with people you trust to decide.
             If someone who saw this link leaves the team, replace it.
           </p>
         </section>

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import dns from 'node:dns';
+import { readLinks } from '../utils/socialAccounts.ts';
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { roleCan } from '../config/customerRoles.ts';
 import { getPublicAppUrl } from '../config/env.ts';
@@ -74,7 +75,7 @@ export async function getAgency(agencyId: string, now = new Date()) {
           .from(posts)
           .where(inArray(posts.workspaceId, ids))
           .groupBy(posts.workspaceId),
-    ids.length === 0 ? [] : db.select({ workspaceId: socialConnections.workspaceId, expiresAt: socialConnections.expiresAt }).from(socialConnections).where(and(inArray(socialConnections.workspaceId, ids), eq(socialConnections.platform, 'linkedin'))),
+    ids.length === 0 ? [] : db.select({ workspaceId: socialConnections.workspaceId, platform: socialConnections.platform, expiresAt: socialConnections.expiresAt }).from(socialConnections).where(inArray(socialConnections.workspaceId, ids)),
     db
       .select({ id: clientIntakes.id, name: clientIntakes.name, websiteUrl: clientIntakes.websiteUrl, status: clientIntakes.status, expiresAt: clientIntakes.expiresAt, answers: clientIntakes.answers, proposal: clientIntakes.proposal, note: clientIntakes.note, createdAt: clientIntakes.createdAt })
       .from(clientIntakes)
@@ -86,8 +87,7 @@ export async function getAgency(agencyId: string, now = new Date()) {
     limits,
     clients: rows.map((r) => {
       const { workspaceId: _ws, ...posts } = work.find((w) => w.workspaceId === r.id) ?? { workspaceId: r.id, drafts: 0, waiting: 0, sentBack: 0, approved: 0, failed: 0, published: 0 };
-      const linkedin = links.find((l) => l.workspaceId === r.id);
-      return { ...r, businessName: r.businessName || r.name, posts, linkedin: !linkedin ? 'none' : linkedin.expiresAt > now ? 'live' : 'expired' };
+      return { ...r, businessName: r.businessName || r.name, posts, links: readLinks(links.filter((l) => l.workspaceId === r.id), now) };
     }),
     intakes: intakes.map((i) => ({ ...i, expired: i.status === 'waiting' && (!i.expiresAt || i.expiresAt <= now) })),
   };

@@ -4,6 +4,7 @@
  *  - chosen: an action this team added itself and has not finished.
  *  - idea:   a suggestion of a module. At most one per module, so no module fills the list.
  */
+import { AUTO_NETWORKS, connectionKey, goesOutAlone, linkOf, type Links } from './socialAccounts.ts';
 import { roleCan, type CustomerPermission, type CustomerRole } from '../config/customerRoles.ts';
 import { plural } from './businessHealth.ts';
 import type { Finding, GoalMetric, Section } from './businessIntelligence.ts';
@@ -53,7 +54,8 @@ export interface TodayInput {
   today: string; // YYYY-MM-DD
   newLeads: Array<{ name: string; days: number }>;
   posts: PostState[];
-  linkedin: 'live' | 'expired' | 'none';
+  /** Connected networks. */
+  links: Links;
   /** Messages without an answer. */
   inbox?: { open: number; urgent: number };
   /** Ideas of AI nobody looked at yet. */
@@ -73,9 +75,9 @@ export const waitsForApproval = (p: PostState, today: string) => {
   return p.status === 'pending_review' || (p.status === 'draft' && day !== null && day >= today && day <= soon);
 };
 /** Approved and due, on a network this app cannot publish to by itself. */
-export const waitsForPosting = (p: PostState, today: string, linkedin: TodayInput['linkedin']) => {
+export const waitsForPosting = (p: PostState, today: string, links: Links) => {
   const day = dayOf(p);
-  return p.status === 'scheduled' && day !== null && day <= today && (p.platform !== 'LinkedIn' || linkedin === 'none');
+  return p.status === 'scheduled' && day !== null && day <= today && linkOf(links, p.platform) === undefined;
 };
 
 /** Already covered by a "now" task, or shown on the home page as a number. */
@@ -91,7 +93,7 @@ const orderOf = (key: string) => {
 const MAX_IDEAS = 5;
 
 export function buildTodayTasks(input: TodayInput): TodayTask[] {
-  const { role, today, newLeads, posts, linkedin, findings, behind, actions } = input;
+  const { role, today, newLeads, posts, links, findings, behind, actions } = input;
   const can = (p: CustomerPermission) => roleCan(role, p);
   const count = (test: (p: PostState) => boolean) => posts.filter(test).length;
   const now: TodayTask[] = [];
@@ -111,9 +113,14 @@ export function buildTodayTasks(input: TodayInput): TodayTask[] {
   if (low && can('leads')) add('now:reviews', low.title, low.detail, low.section);
   const failed = count((p) => p.status === 'failed');
   if (failed > 0 && can('approve')) add('now:failed', `Fix ${plural(failed, 'post')} that did not publish`, 'The calendar shows the reason for each one.', 'calendar');
-  const blocked = count((p) => p.platform === 'LinkedIn' && p.status === 'scheduled');
-  if (linkedin === 'expired' && blocked > 0 && can('settings')) add('now:linkedin', 'Connect LinkedIn again', `The access has expired, so ${plural(blocked, 'planned post')} cannot go out.`, 'calendar');
-  const byHand = count((p) => waitsForPosting(p, today, linkedin));
+  for (const network of AUTO_NETWORKS) {
+    const blocked = count((p) => p.platform === network && p.status === 'scheduled');
+    if (links[network] === 'expired' && blocked > 0 && can('settings')) add(`now:${connectionKey(network)}`, `Connect ${network} again`, `The access has expired, so ${plural(blocked, 'planned post')} cannot go out.`, 'calendar');
+  }
+  // Due before the account was connected, or while the app was off for long. It may be out already, so a person decides.
+  const missed = count((p) => p.status === 'scheduled' && goesOutAlone(links, p.platform) && dayOf(p) !== null && dayOf(p)! < today);
+  if (missed > 0 && can('approve')) add('now:missed', `Look at ${plural(missed, 'post')} whose day has passed`, 'Press “Publish now”, or mark it as published if it is already out.', 'calendar');
+  const byHand = count((p) => waitsForPosting(p, today, links));
   if (byHand > 0 && can('approve')) add('now:post', `Post ${plural(byHand, 'approved post')} yourself`, 'Open the calendar on your phone and press “Post it”.', 'calendar');
   const approve = count((p) => waitsForApproval(p, today));
   if (approve > 0 && can('approve')) add('now:approve', `Check and approve ${plural(approve, 'post')}`, 'Planned for the next 7 days, or sent to you for review.', 'calendar');

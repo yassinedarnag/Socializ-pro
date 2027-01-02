@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { AUTO_NETWORKS, connectionKey } from '../utils/socialAccounts.ts';
 import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { auditLogs, brandAssets, customerBrandKits, postComments, posts, reviewLinks, socialConnections, workspaces } from '../db/schema.ts';
@@ -47,7 +48,7 @@ const stampOf = (p: Pick<typeof posts.$inferSelect, 'platform' | 'caption' | 'ha
 export async function getBoard(reviewer: Reviewer) {
   const { workspaceId } = reviewer;
   if (reviewer.uid.startsWith('link:') && reviewer.uid !== 'link:shared') await db.update(reviewLinks).set({ lastOpenedAt: new Date() }).where(eq(reviewLinks.id, reviewer.uid.slice(5)));
-  const [[ws], rows, [linkedin], agency] = await Promise.all([
+  const [[ws], rows, accounts, agency] = await Promise.all([
     db
       .select({ name: workspaces.name, businessName: customerBrandKits.businessName, color: customerBrandKits.primaryColor, logoId: customerBrandKits.logoId })
       .from(workspaces)
@@ -60,7 +61,7 @@ export async function getBoard(reviewer: Reviewer) {
       .where(and(eq(posts.workspaceId, workspaceId), inArray(posts.status, reviewer.statuses)))
       .orderBy(desc(posts.createdAt))
       .limit(60),
-    db.select({ name: socialConnections.displayName }).from(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), eq(socialConnections.platform, 'linkedin'))),
+    db.select({ platform: socialConnections.platform, name: socialConnections.displayName }).from(socialConnections).where(and(eq(socialConnections.workspaceId, workspaceId), inArray(socialConnections.platform, AUTO_NETWORKS.map(connectionKey)))),
     getAgencyBrand(workspaceId),
   ]);
   const ids = rows.map((r) => r.post.id);
@@ -70,7 +71,7 @@ export async function getBoard(reviewer: Reviewer) {
     businessName: ws.businessName || ws.name,
     primaryColor: /^#[0-9a-fA-F]{6}$/.test(ws.color || '') ? ws.color! : '#f97316',
     logoId: ws.logoId,
-    linkedInName: linkedin?.name ?? null,
+    accountNames: Object.fromEntries(accounts.map((a) => [a.platform, a.name])),
     agency: agency && { name: agency.name, logoId: agency.logoId, color: agency.color },
     reviewer: { name: reviewer.uid === 'link:shared' ? null : reviewer.name, canApprove: reviewer.canApprove, until: reviewer.until },
     posts: rows.map(({ post: p, imageAlt }) => ({

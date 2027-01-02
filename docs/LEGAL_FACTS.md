@@ -27,6 +27,12 @@ You can look, not change, and the visit is written into the history of that busi
 **What you see about each customer:** name, email, when they joined, when they last opened the app, their plan and how much they use.
 You can also write private notes about a customer. The customer does not see them in the app. They are deleted together with the business.
 
+From a connected Facebook Page and Instagram account the app stores, when this is switched on: public comments and private
+messages that **other people** write to the customer, with their name, their number at Meta and the address of the post. If
+AI is set up, the text goes to Google Gemini for sorting and a first answer. Messages that the person takes back are
+deleted here too. Disconnecting deletes the access keys; the comments and messages stay until the customer deletes them.
+When someone asks Facebook to delete their data, the connection and everything that came through it is deleted.
+
 ## Which companies receive data
 
 | Company | When | What |
@@ -38,6 +44,7 @@ You can also write private notes about a customer. The customer does not see the
 | Google Fonts | Every visit to the app | The visitor's IP address, because the letters are loaded from Google |
 | Stripe | Paying | Email, plan, workspace number. Card details are typed at Stripe |
 | LinkedIn | After a customer connects it | The approved post and its picture or video. The access key is stored encrypted |
+| Meta (Facebook, Instagram) | After a customer connects a Page | The approved post and its picture or video, and the answers to comments and messages. The access key is stored encrypted |
 | Resend | Sending email | Address, subject and text |
 
 ## In the browser

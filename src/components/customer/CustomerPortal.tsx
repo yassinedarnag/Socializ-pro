@@ -1,3 +1,6 @@
+import type { MetaStatus } from '../../services/metaAccounts.ts';
+import { goesOutAlone, type Links } from '../../utils/socialAccounts.ts';
+import { SocialConnections } from './SocialConnections.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   PenTool,
@@ -37,7 +40,7 @@ import { WhatIfWorkspace } from './WhatIfWorkspace.tsx';
 import { ForecastWorkspace } from './ForecastWorkspace.tsx';
 import { HealthRadarWorkspace } from './HealthRadarWorkspace.tsx';
 import { BusinessReviewWorkspace } from './BusinessReviewWorkspace.tsx';
-import { LinkedInConnection, type LinkedInStatus } from './LinkedInConnection.tsx';
+import type { LinkedInStatus } from './LinkedInConnection.tsx';
 import { MultiverseLogo } from '../MultiverseBranding.tsx';
 import { canCheckWriting, scoreConversionCopy, type AdVariation, type RepurposedDraft, type UtmBuildResult } from '../../utils/marketingGrowthKit.ts';
 import { CalendarWorkspace } from './CalendarWorkspace.tsx';
@@ -84,6 +87,8 @@ interface CustomerOverview {
   workspace: { id: string; name: string; industry: string; currency: string; type: string };
   subscription: { id: string; status: string; billingCycle: string; currentPeriodEnd: string; plan: PlanRow; canManageBilling: boolean; canPay: boolean; blockedReason: string | null };
   linkedin: LinkedInStatus;
+  meta: MetaStatus;
+  links: Links;
   plans: PlanRow[];
   quotas: {
     periodYm: string;
@@ -554,7 +559,11 @@ export function CustomerPortal({
     name: overview?.brandKit.businessName || overview?.workspace.name || 'Your business',
     logoId: overview?.brandKit.logoId ?? null,
     color: overview?.brandKit.primaryColor || '#1c4b80',
-    linkedInName: (overview?.linkedin.connected && overview.linkedin.displayName) || null,
+    accountNames: {
+      ...(overview?.linkedin.connected && overview.linkedin.displayName ? { linkedin: overview.linkedin.displayName } : {}),
+      ...(overview?.meta.facebook?.live ? { facebook: overview.meta.facebook.displayName } : {}),
+      ...(overview?.meta.instagram?.live ? { instagram: overview.meta.instagram.displayName } : {}),
+    },
   };
 
   const avoid = parseVoice(overview?.brandKit.voiceProfile).avoid;
@@ -778,7 +787,7 @@ export function CustomerPortal({
                   apiCall={apiCall}
                   notify={notify}
                   brandKit={overview.brandKit}
-                  linkedin={overview.linkedin}
+                  social={overview}
                   liveRefreshTick={liveRefreshTick}
                   onReload={loadHome}
                   onRefresh={loadOverview}
@@ -941,6 +950,7 @@ export function CustomerPortal({
 
                   {studioMode === 'quick' && (
                     <PostComposer
+                      links={overview.links}
                       workspaceId={workspaceId}
                       brand={previewBrand}
                       language={overview.brandKit.contentLanguage}
@@ -1002,7 +1012,7 @@ export function CustomerPortal({
                                   </button>
                                 </div>
                               </div>
-                              <PostPreview platform={d.platform} brand={previewBrand} caption={d.caption} hashtags={d.hashtags} imageId={null} />
+                              <PostPreview auto={goesOutAlone(overview.links, d.platform)} platform={d.platform} brand={previewBrand} caption={d.caption} hashtags={d.hashtags} imageId={null} />
                             </div>
                           ))}
                         </div>
@@ -1166,14 +1176,14 @@ export function CustomerPortal({
               {tab === 'calendar' && (
                 <div className="space-y-5">
                   {may('settings') && (
-                    <LinkedInConnection workspaceId={workspaceId} linkedin={overview.linkedin} apiCall={apiCall} notify={notify} onRefresh={loadOverview} />
+                    <SocialConnections workspaceId={workspaceId} social={overview} apiCall={apiCall} notify={notify} onRefresh={loadOverview} />
                   )}
                   <CalendarWorkspace
                     workspaceId={workspaceId}
                     brand={previewBrand}
                     posts={overview.posts}
                     avoid={avoid}
-                    canPublishToLinkedIn={overview.linkedin.connected}
+                    links={overview.links}
                     role={role}
                     apiCall={apiCall}
                     notify={notify}

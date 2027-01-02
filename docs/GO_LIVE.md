@@ -19,6 +19,7 @@ your screen can differ from the ones here.
 | Google AI Studio | AI writing | Step 5 |
 | Stripe | Card payments. **Check now that Stripe supports your country** | Step 6 |
 | LinkedIn developer account | Publishing. Needs a LinkedIn company page | Step 7 |
+| Meta developer account | Facebook and Instagram. Needs a registered business and some weeks for the review | Step 7b, can wait |
 | Resend | "Forgot password", new-lead alerts and email marketing | Step 8 |
 
 Use a paid plan for the app and the database. On free plans an app usually goes to sleep, and then planned posts and
@@ -64,7 +65,7 @@ If you already have a database with customers, make a backup before every step 2
    | `APP_URL` | the `https://` address the host gives you, without a `/` at the end |
    | `TRUST_PROXY_HOPS` | `1` for now. Step 4 checks it |
    | `OWNER_SETUP_TOKEN` | a long random text, at least 30 characters. Keep it for step 4 |
-   | `SOCIAL_TOKEN_KEY` | the result of `openssl rand -base64 32`. Keep a copy in a password manager. If it is lost, every customer has to connect LinkedIn again |
+   | `SOCIAL_TOKEN_KEY` | the result of `openssl rand -base64 32`. Keep a copy in a password manager. If it is lost, every customer has to connect LinkedIn, Facebook and Instagram again |
 
 5. Start the deploy.
 
@@ -76,7 +77,7 @@ If you already have a database with customers, make a backup before every step 2
 1. Add your domain, for example `app.yourdomain.com`, in the settings of the web service. Make the DNS entry it shows you.
 2. When the address opens with a lock in the browser, change `APP_URL` to it and deploy again.
 
-Do this before steps 6–8. Payments, LinkedIn and email all store this address, and a later change means doing them again.
+Do this before steps 6–8. Payments, LinkedIn, Facebook and email all store this address, and a later change means doing them again.
 
 **Check:** `https://app.yourdomain.com` shows the sign-in page.
 
@@ -134,6 +135,10 @@ Stripe's test card `4242 4242 4242 4242`. The plan changes within a few seconds.
 **Check:** as a customer, connect LinkedIn, publish one post and one video, open them on LinkedIn, and delete them there.
 If only the video is refused, look in the server log for "LinkedIn video upload failed": LinkedIn may not have allowed videos for your app.
 
+## 7b. Facebook and Instagram (can wait)
+
+Follow [META_REVIEW.md](META_REVIEW.md). Without this step customers still share these posts from their phone.
+
 ## 8. Email
 
 1. At Resend, add a domain only for this, for example `mail.yourdomain.com`, and make the DNS entries it shows you.
@@ -184,5 +189,7 @@ version normally keeps working.
 | The page opens, but `/api/health` shows `"ok":false` | The database is not reachable. Look at its status at the host |
 | A customer paid, but the plan did not change | Open the webhook at Stripe and look at its last deliveries. "Invalid signature" means that `STRIPE_WEBHOOK_SECRET` is from another webhook or from test mode |
 | LinkedIn says the redirect does not match | The redirect URL must be exactly `APP_URL/return/linkedin` |
+| Facebook says the address is not allowed | The redirect address must be exactly `APP_URL/return/meta` |
+| Customers see "no Facebook Page" although they have one | They left the Page out in Facebook's window, or your app is not approved yet and they are not a tester |
 | Posts sound the same and simple | AI is not answering. Press **Test AI and payments now** |
 | Many people get "Too many requests" | `TRUST_PROXY_HOPS` is wrong. See step 4 |

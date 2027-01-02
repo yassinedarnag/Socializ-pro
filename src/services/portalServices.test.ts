@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { describe, it } from 'node:test';
-import { createState, decryptToken, encryptToken, isValidState } from './linkedin.ts';
+import { createState, decryptToken, encryptToken, isValidState } from '../lib/socialTokens.ts';
 import { isDueForAutoPublish } from './postPublisher.ts';
 import { mapStripeStatus, verifyStripeSignature } from './stripeBilling.ts';
 import { evaluateEntitlement } from '../utils/saasGrowthEngine.ts';
@@ -53,13 +53,14 @@ describe('linkedin', () => {
 
   it('ties the sign-in to one user, workspace and time window', () => {
     const now = Date.now();
-    const state = createState('u1', 'ws-a', now);
-    assert.equal(isValidState(state, 'u1', 'ws-a', now), true);
-    assert.equal(isValidState(state, 'u2', 'ws-a', now), false);
-    assert.equal(isValidState(state, 'u1', 'ws-b', now), false);
-    assert.equal(isValidState(state, 'u1', 'ws-a', now + 16 * 60_000), false);
-    assert.equal(isValidState(`${state}x`, 'u1', 'ws-a', now), false);
-    assert.equal(isValidState('junk', 'u1', 'ws-a', now), false);
+    const state = createState('linkedin', 'u1', 'ws-a', now);
+    assert.equal(isValidState('linkedin', state, 'u1', 'ws-a', now), true);
+    assert.equal(isValidState('linkedin', state, 'u2', 'ws-a', now), false);
+    assert.equal(isValidState('linkedin', state, 'u1', 'ws-b', now), false);
+    assert.equal(isValidState('linkedin', state, 'u1', 'ws-a', now + 16 * 60_000), false);
+    assert.equal(isValidState('linkedin', `${state}x`, 'u1', 'ws-a', now), false);
+    assert.equal(isValidState('meta', state, 'u1', 'ws-a', now), false);
+    assert.equal(isValidState('linkedin', 'junk', 'u1', 'ws-a', now), false);
   });
 
   it('publishes on the day, and never releases an old backlog', () => {

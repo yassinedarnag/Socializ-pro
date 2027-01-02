@@ -69,7 +69,8 @@ const TREND_RULE = 'Watch: down 10% or more. Problem: down 30% or more.';
 
 export function computeHealthChecks(
   records: BusinessRecords,
-  linkedInExpiresAt: Date | null,
+  /** Connected accounts that publish. */
+  accounts: Array<{ name: string; expiresAt: Date }>,
   limits: HealthLimits,
   now: Date,
 ): HealthCheck[] {
@@ -162,19 +163,21 @@ export function computeHealthChecks(
     );
   }
   {
-    const base = { key: 'publishing', label: 'Publishing works', goalMetric: 'posts_published' as const, section: 'calendar' as const, rule: 'Problem: any post failed, or the LinkedIn connection expired. Watch: it expires within 7 days.' };
+    const base = { key: 'publishing', label: 'Publishing works', goalMetric: 'posts_published' as const, section: 'calendar' as const, rule: 'Problem: any post failed, or a connected account expired. Watch: one expires within 7 days.' };
     const failed = records.posts.filter((p) => p.status === 'failed').length;
-    const daysLeft = linkedInExpiresAt ? (linkedInExpiresAt.getTime() - now.getTime()) / DAY : null;
+    // The account that ends first decides.
+    const [first] = [...accounts].sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+    const daysLeft = first ? (first.expiresAt.getTime() - now.getTime()) / DAY : null;
     checks.push(
       failed > 0
         ? { ...base, status: 'problem', evidence: `${plural(failed, 'post')} did not publish.` }
         : daysLeft === null
-          ? { ...base, status: 'unknown', evidence: 'LinkedIn is not connected.' }
+          ? { ...base, status: 'unknown', evidence: 'No account is connected.' }
           : daysLeft <= 0
-            ? { ...base, status: 'problem', evidence: 'The LinkedIn connection expired. Connect it again.' }
+            ? { ...base, status: 'problem', evidence: `The connection to ${first!.name} expired. Connect it again.` }
             : daysLeft <= 7
-              ? { ...base, status: 'watch', evidence: `The LinkedIn connection expires in ${plural(Math.ceil(daysLeft), 'day')}.` }
-              : { ...base, status: 'good', evidence: 'LinkedIn is connected and no post failed.' },
+              ? { ...base, status: 'watch', evidence: `The connection to ${first!.name} expires in ${plural(Math.ceil(daysLeft), 'day')}.` }
+              : { ...base, status: 'good', evidence: 'Your accounts are connected and no post failed.' },
     );
   }
   {

@@ -1,5 +1,5 @@
 /**
- * Runs the real server against a real PostgreSQL database, with fake Stripe, LinkedIn and Resend servers.
+ * Runs the real server against a real PostgreSQL database, with fake Stripe, LinkedIn, Meta and Resend servers.
  *
  * Needs an empty database with the schema pushed, and the usual SQL_* variables. SQL_DB_NAME
  * must contain "test", so this can never write to a live database by accident.
@@ -64,6 +64,7 @@ const fake = http.createServer((req, res) => {
       }
       return send(200, sub);
     }
+    if (path.startsWith('/graph')) return answerMeta(req.method!, path, body, send);
     if (path.startsWith('/www.linkedin.com/oauth/v2/accessToken')) return send(200, { access_token: 'li-secret-token', expires_in: 5_184_000 });
     if (path.startsWith('/api.linkedin.com/v2/userinfo')) return send(200, { sub: 'member1', name: 'Test Member' });
     if (path.startsWith('/api.linkedin.com/v2/assets?action=registerUpload')) {
@@ -154,6 +155,43 @@ let mediaStatus = 201;
 /** What LinkedIn answers about a video, one after the other. */
 let videoStates = ['AVAILABLE'];
 let uploadUrlFromLinkedIn = 'https://api.linkedin.com/mediaUpload/pic1/0?ca=x';
+/** Facebook and Instagram, as far as the app uses them. */
+const META = { META_APP_ID: 'meta-app', META_APP_SECRET: 'meta-secret', META_INBOX: 'on', META_VERIFY_TOKEN: 'meta-verify', META_CHECK_SECONDS: '1' };
+const META_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'pages_manage_metadata', 'pages_read_user_content', 'pages_manage_engagement', 'pages_messaging', 'instagram_manage_comments', 'instagram_manage_messages'];
+const meta = {
+  pages: [] as Array<{ id: string; name: string; access_token: string; tasks?: string[]; instagram_business_account?: { id: string; username: string } }>,
+  scopes: META_SCOPES,
+  /** What Instagram says about a prepared post, one after the other. */
+  states: ['IN_PROGRESS', 'FINISHED'],
+  /** An answer for the next request whose address ends like this. */
+  fail: null as { at: string; status: number; body: object } | null,
+};
+const metaCalls = (end: string, method = 'POST') => calls.filter((c) => c.path.startsWith('/graph') && c.method === method && c.path.split('?')[0].endsWith(end));
+function answerMeta(method: string, path: string, body: string, send: (status: number, data: unknown) => void) {
+  const url = new URL(`http://x${path}`);
+  const name = url.pathname.replace(/^\/graph(-video)?\.facebook\.com\/v[\d.]+\//, '');
+  if (meta.fail && name.endsWith(meta.fail.at)) {
+    const { status, body: answer } = meta.fail;
+    meta.fail = null;
+    return send(status, answer);
+  }
+  if (name === 'oauth/access_token') return send(200, { access_token: body.includes('fb_exchange_token') ? 'meta-long-user' : 'meta-short-user' });
+  if (name === 'me/accounts') return url.searchParams.get('access_token') === 'meta-long-user' ? send(200, { data: meta.pages }) : send(400, { error: { code: 190, message: 'bad token' } });
+  if (name === 'debug_token') return send(200, { data: { is_valid: true, scopes: meta.scopes, user_id: 'fb-person', expires_at: 0, data_access_expires_at: Math.floor(Date.now() / 1000) + 90 * 86_400 } });
+  if (name === 'meta-app') return send(200, { name: 'Test app' });
+  if (name.endsWith('/subscribed_apps')) return send(200, { success: true });
+  if (name.endsWith('/photos')) return send(200, { id: 'photo1' });
+  if (name.endsWith('/feed')) return setTimeout(() => send(200, { id: `page_${calls.length}` }), 200);
+  if (name.endsWith('/videos')) return send(200, { id: 'fbvideo1' });
+  if (name === 'fbvideo1') return send(200, { status: { video_status: 'ready' }, permalink_url: '/reel/fbvideo1/' });
+  if (name.endsWith('/media')) return send(200, { id: 'container1' });
+  if (name === 'container1') return send(200, { status_code: meta.states.length > 1 ? meta.states.shift() : meta.states[0] });
+  if (name.endsWith('/media_publish')) return send(200, { id: 'igpost1' });
+  if (name === 'igpost1' || name === 'igmedia9') return send(200, { permalink: `https://www.instagram.com/p/${name}/` });
+  if (name === 'person7') return send(200, { name: 'Nadia', username: 'nadia' });
+  if (/\/(replies|comments|messages)$/.test(name)) return send(200, { id: 'answer1' });
+  return send(404, { error: { code: 100, message: `unknown ${method} ${name}` } });
+}
 const linkedInPosts = () => calls.filter((c) => c.path.includes('/ugcPosts'));
 
 // ---- helpers ----
@@ -381,7 +419,7 @@ test('an owner can still be created after customers sign up, but only with the t
   assert.deepEqual((await mine()).reasons.map((r: any) => r.kind), ['post_failed', 'trial_ending']);
   assert.equal((await call('PUT', `${paths[1]}/notes`, { token, body: { notes: '  Called on Monday ' } })).status, 200);
   const page = (await call('GET', paths[1], { token })).body;
-  assert.deepEqual([page.signIn, page.notes, page.failures[0].error, page.linkedIn, page.counts.team], ['password', 'Called on Monday', 'LinkedIn said no', false, 0]);
+  assert.deepEqual([page.signIn, page.notes, page.failures[0].error, page.accounts, page.counts.team], ['password', 'Called on Monday', 'LinkedIn said no', [], 0]);
   assert.ok(!/hash|token/i.test(Object.keys(page).join()));
   for (const path of ['overview', 'home', 'usage', 'account']) assert.ok(!JSON.stringify((await call('GET', `/api/customer/${path}?workspaceId=${earlyAccount.ws}`, { token: earlyAccount.token })).body).includes('Called on Monday'), path);
   assert.equal((await call('GET', '/api/owner/customers/nope', { token })).status, 404);
@@ -3856,4 +3894,292 @@ test('message inbox: sorted, answered by email and through a tool, automatic ans
   await pool.query('DELETE FROM clients WHERE id = $1', [nadia.id]);
   assert.ok(!(await box()).messages.some((x: any) => x.body.includes('combien')));
   aiAnswer = () => null;
+});
+
+async function waitFor(what: string, done: () => Promise<boolean>) {
+  for (let i = 0; i < 100; i++) {
+    if (await done()) return;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  assert.fail(`Waited too long for ${what}`);
+}
+async function connectMeta(u: { token: string; ws: string }) {
+  const start = await call('POST', '/api/customer/meta/start', { token: u.token, body: { workspaceId: u.ws } });
+  assert.equal(start.status, 200);
+  const url = new URL(start.body.url);
+  assert.deepEqual([url.hostname, url.searchParams.get('redirect_uri')], ['www.facebook.com', 'https://app.example.com/return/meta']);
+  const state = url.searchParams.get('state')!;
+  return { state, scope: url.searchParams.get('scope')!, done: await call('POST', '/api/customer/meta/complete', { token: u.token, body: { workspaceId: u.ws, code: 'code', state } }) };
+}
+const fbPage = (id: string, username?: string) => ({ id, name: `Page ${id}`, access_token: `key-of-${id}`, tasks: ['CREATE_CONTENT'], ...(username && { instagram_business_account: { id: `ig-${id}`, username } }) });
+async function restart(extra: Record<string, string> = {}) {
+  server.kill('SIGKILL');
+  await new Promise((r) => server.once('exit', r));
+  await startServer(extra);
+}
+
+test('Facebook and Instagram: connecting, and publishing approved posts once', { skip }, async () => {
+  const u = await register('meta');
+  const other = await register('meta-other');
+  // Not set up: nothing is offered.
+  if (!(await call('GET', `/api/customer/overview?workspaceId=${u.ws}`, { token: u.token })).body.meta) assert.fail('no status');
+  await restart(META);
+  const api = (method: string, path: string, body: object = {}) => call(method, path, { token: u.token, ...(method === 'GET' ? {} : { body: { workspaceId: u.ws, ...body } }) });
+  const status = async (x = u) => (await call('GET', `/api/customer/overview?workspaceId=${x.ws}`, { token: x.token })).body;
+  const sql = async (text: string, args: unknown[] = []) => (await pool.query(text, args)).rows;
+  const [p1, p2] = [`p1${run}`, `p2${run}`];
+
+  // No Page, no permission to post, a foreign sign-in.
+  meta.pages = [];
+  assert.match((await connectMeta(u)).done.body.error, /no Facebook Page/);
+  meta.pages = [{ ...fbPage(p1), tasks: ['ANALYZE'] }];
+  assert.match((await connectMeta(u)).done.body.error, /no Facebook Page/);
+  meta.pages = [fbPage(p1, 'atlas')];
+  meta.scopes = ['pages_show_list', 'instagram_basic'];
+  assert.match((await connectMeta(u)).done.body.error, /Posting was not allowed/);
+  meta.scopes = META_SCOPES;
+  const { state, scope } = await connectMeta(u);
+  assert.ok(scope.includes('instagram_content_publish') && scope.includes('pages_messaging'));
+  assert.equal((await call('POST', '/api/customer/meta/complete', { token: other.token, body: { workspaceId: other.ws, code: 'c', state } })).status, 400);
+  assert.equal((await call('POST', '/api/customer/meta/start', { token: other.token, body: { workspaceId: u.ws } })).status, 403);
+  let s = await status();
+  assert.deepEqual([s.links, s.meta.facebook.displayName, s.meta.instagram.displayName, s.meta.instagram.readsMessages], [{ Facebook: 'live', Instagram: 'live' }, `Page ${p1}`, '@atlas', true]);
+  assert.ok(Math.abs(new Date(s.meta.facebook.expiresAt).getTime() - Date.now() - 90 * 86_400_000) < 60_000);
+  assert.ok(!JSON.stringify(s).includes('key-of'));
+  assert.ok((await sql('SELECT access_token_enc FROM social_connections WHERE workspace_id = $1', [u.ws])).every((r: any) => !r.access_token_enc.includes('key-of')));
+
+  // Several Pages: the customer chooses. The Page then belongs to this business only.
+  meta.pages = [fbPage(p1, 'atlas'), fbPage(p2)];
+  const choice = (await connectMeta(other)).done.body.choose;
+  assert.deepEqual(choice, [{ id: p1, name: `Page ${p1}`, instagram: '@atlas' }, { id: p2, name: `Page ${p2}`, instagram: null }]);
+  const choose = (pageId: string) => call('POST', '/api/customer/meta/choose', { token: other.token, body: { workspaceId: other.ws, pageId } });
+  assert.equal((await choose('someone-elses-page')).status, 404);
+  assert.deepEqual((await choose(p1)).body.connected, { facebook: `Page ${p1}`, instagram: '@atlas', readsMessages: true });
+  assert.deepEqual([(await status()).links, (await status(other)).links], [{}, { Facebook: 'live', Instagram: 'live' }]);
+  assert.equal((await choose(p1)).status, 409, 'a sign-in is used once');
+  assert.equal((await sql(`SELECT 1 FROM social_connections WHERE platform = 'meta_pending' AND workspace_id = $1`, [other.ws])).length, 0);
+  meta.pages = [fbPage(p1, 'atlas')];
+  await connectMeta(u);
+  assert.deepEqual([(await status()).links, (await status(other)).links], [{ Facebook: 'live', Instagram: 'live' }, {}]);
+
+  // Facebook: text.
+  const create = async (platform: string, extra = {}) => {
+    const made = await api('POST', '/api/customer/posts/quick-create', { platform, caption: 'Fresh bread', hashtags: '#bread', useAi: false, ...extra });
+    assert.equal(made.status, 201, made.body.error);
+    return made.body.post;
+  };
+  const approve = (id: string) => api('PATCH', `/api/customer/posts/${id}`, { status: 'scheduled' });
+  const publish = (id: string) => api('POST', `/api/customer/posts/${id}/publish`);
+  const row = async (id: string) => (await sql('SELECT status, publish_error, published_url FROM posts WHERE id = $1', [id]))[0] as any;
+  const text = await create('Facebook');
+  assert.equal((await publish(text.id)).status, 409, 'not approved');
+  await approve(text.id);
+  const clicks = await Promise.all([publish(text.id), publish(text.id)]);
+  assert.deepEqual(clicks.map((c) => c.status).sort(), [200, 409]);
+  assert.equal(metaCalls(`${p1}/feed`).length, 1);
+  const sent = new URLSearchParams(metaCalls(`${p1}/feed`)[0].body);
+  assert.match(sent.get('message')!, /^Fresh bread\n\n#bread/);
+  assert.equal(sent.get('appsecret_proof'), crypto.createHmac('sha256', 'meta-secret').update(`key-of-${p1}`).digest('hex'));
+  assert.match((await row(text.id)).published_url, /^https:\/\/www\.facebook\.com\/page_/);
+
+  // A picture: uploaded hidden first. When that fails nothing is posted.
+  const png = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 4, background: { r: 200, g: 90, b: 20, alpha: 0.5 } } }).png().toBuffer();
+  const addPicture = async (w: number, h: number) => {
+    const id = `img-${crypto.randomBytes(16).toString('hex')}`;
+    const data = await png(w, h);
+    await pool.query(`INSERT INTO brand_assets (id, workspace_id, name, type, data, small, small_type, width, height, bytes, hash) VALUES ($1, $2, 'P', 'image/png', $3, $3, 'image/png', $4, $5, 1, $1)`, [id, u.ws, data, w, h]);
+    return id;
+  };
+  const square = await addPicture(600, 600);
+  const photo = await create('Facebook', { imageId: square });
+  await approve(photo.id);
+  meta.fail = { at: '/photos', status: 500, body: {} };
+  const broken = await publish(photo.id);
+  assert.deepEqual([broken.status, /nothing was posted/.test(broken.body.error), metaCalls(`${p1}/feed`).length], [502, true, 1]);
+  assert.equal((await publish(photo.id)).status, 200);
+  assert.match(metaCalls('/photos').at(-1)!.body, /name="published"\r\n\r\nfalse[\s\S]*image\/jpeg/);
+  assert.equal(new URLSearchParams(metaCalls(`${p1}/feed`).at(-1)!.body).get('attached_media'), '[{"media_fbid":"photo1"}]');
+  // No clear answer after the post itself: never "nothing was posted".
+  const unclear = await create('Facebook');
+  await approve(unclear.id);
+  meta.fail = { at: '/feed', status: 500, body: { error: { code: 1, message: 'x' } } };
+  assert.match((await publish(unclear.id)).body.error, /may be live/);
+
+  // Instagram: what it cannot take is said before anything is sent.
+  const bare = await create('Instagram');
+  await approve(bare.id);
+  assert.match((await publish(bare.id)).body.error, /needs a picture/);
+  const tall = await create('Instagram', { imageId: await addPicture(400, 900) });
+  await approve(tall.id);
+  assert.match((await publish(tall.id)).body.error, /too tall/);
+  assert.equal(metaCalls('/media').length, 0);
+
+  const insta = await create('Instagram', { imageId: square });
+  await approve(insta.id);
+  meta.states = ['IN_PROGRESS', 'IN_PROGRESS', 'FINISHED'];
+  assert.equal((await publish(insta.id)).status, 202);
+  await waitFor('the picture to be handed over', async () => metaCalls('/media').length === 1);
+  const asked = new URLSearchParams(metaCalls('/media')[0].body);
+  const file = new URL(asked.get('image_url')!);
+  assert.deepEqual([file.origin, asked.get('caption')], ['https://app.example.com', 'Fresh bread\n\n#bread']);
+  const fetched = await fetch(`${BASE}${file.pathname}`);
+  assert.deepEqual([fetched.status, fetched.headers.get('content-type'), (await sharp(Buffer.from(await fetched.arrayBuffer())).metadata()).format], [200, 'image/jpeg', 'jpeg']);
+  assert.equal(metaCalls('/media_publish').length, 0, 'not before Instagram is ready');
+  await waitFor('Instagram', async () => (await row(insta.id)).status === 'published');
+  assert.deepEqual([metaCalls('/media_publish').length, (await row(insta.id)).published_url], [1, 'https://www.instagram.com/p/igpost1/']);
+  // The address of the file ends with the publishing, and cannot be made up.
+  assert.deepEqual([(await fetch(`${BASE}${file.pathname}`)).status, (await fetch(`${BASE}${file.pathname.slice(0, -2)}xx`)).status], [404, 404]);
+  assert.equal((await api('PATCH', `/api/customer/posts/${insta.id}`, { caption: 'Other' })).status, 409);
+
+  const refused = await create('Instagram', { imageId: square });
+  await approve(refused.id);
+  meta.states = ['ERROR'];
+  await publish(refused.id);
+  await waitFor('the refusal', async () => (await row(refused.id)).status === 'failed');
+  assert.match((await row(refused.id)).publish_error, /could not use the picture, so nothing was posted/);
+
+  // Videos.
+  const video = `med-${crypto.randomBytes(6).toString('hex')}`;
+  await pool.query(`INSERT INTO media_assets (id, workspace_id, title, media_type, mime_type, file_bytes) VALUES ($1, $2, 'V', 'video', 'video/mp4', 90000)`, [video, u.ws]);
+  await pool.query('INSERT INTO media_files (asset_id, data) VALUES ($1, $2)', [video, Buffer.alloc(90_000, 1)]);
+  await pool.query(`INSERT INTO media_jobs (id, workspace_id, kind, prompt, style, shape, seconds, status, credits, result_id) VALUES ($1, $2, 'reel', 'V', '', 'square', 12, 'done', 3, $3)`, [`mj-${crypto.randomBytes(10).toString('hex')}`, u.ws, video]);
+  meta.states = ['FINISHED'];
+  for (const platform of ['Facebook', 'Instagram']) {
+    const post = await create(platform, { videoId: video });
+    await approve(post.id);
+    assert.equal((await publish(post.id)).status, 202);
+    await waitFor(`the video on ${platform}`, async () => (await row(post.id)).status === 'published');
+  }
+  assert.equal(metaCalls('/videos').length, 1);
+  assert.match(metaCalls('/videos')[0].path, /^\/graph-video\.facebook\.com\//);
+  assert.equal(new URLSearchParams(metaCalls('/media').at(-1)!.body).get('media_type'), 'REELS');
+
+  // By itself: what becomes due after connecting. What was due before may have been posted by hand.
+  const soon = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const [before, due] = [await create('Facebook', { scheduledFor: soon(-3_600_000) }), await create('Facebook', { scheduledFor: soon(2_000) })];
+  const feeds = metaCalls(`${p1}/feed`).length;
+  await approve(before.id);
+  await approve(due.id);
+  await waitFor('the planned post', async () => (await row(due.id)).status === 'published');
+  assert.deepEqual([(await row(before.id)).status, metaCalls(`${p1}/feed`).length], ['scheduled', feeds + 1]);
+
+  // The key stopped working: shown as expired, and the home page asks to connect again.
+  await pool.query(`UPDATE posts SET scheduled_for = $2 WHERE id = $1`, [before.id, soon(86_400_000)]);
+  const last = await create('Facebook');
+  await approve(last.id);
+  meta.fail = { at: '/feed', status: 400, body: { error: { code: 190, message: 'expired' } } };
+  assert.match((await publish(last.id)).body.error, /Connect Facebook again/);
+  s = await status();
+  assert.deepEqual(s.links, { Facebook: 'expired', Instagram: 'expired' });
+  const home = (await call('GET', `/api/customer/home?workspaceId=${u.ws}`, { token: u.token })).body;
+  assert.ok(home.tasks.some((t: any) => t.key === 'now:facebook'));
+  await connectMeta(u);
+  assert.deepEqual((await status()).links, { Facebook: 'live', Instagram: 'live' });
+
+  // Disconnecting, here and at Facebook.
+  assert.equal((await call('DELETE', `/api/customer/meta?workspaceId=${u.ws}`, { token: u.token })).status, 200);
+  assert.deepEqual([(await status()).links, metaCalls(`${p1}/subscribed_apps`, 'DELETE').length], [{}, 1]);
+  await connectMeta(u);
+  const signed = (data: object, secret = 'meta-secret') => {
+    const payload = Buffer.from(JSON.stringify(data)).toString('base64url');
+    return `signed_request=${crypto.createHmac('sha256', secret).update(payload).digest('base64url')}.${payload}`;
+  };
+  const tell = (path: string, body: string) => fetch(`${BASE}/api/webhooks/meta/${path}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body });
+  assert.equal((await tell('removed', signed({ user_id: 'fb-person' }, 'wrong'))).status, 400);
+  assert.deepEqual((await status()).links, { Facebook: 'live', Instagram: 'live' });
+  assert.equal((await tell('removed', signed({ user_id: 'fb-person' }))).status, 200);
+  assert.deepEqual((await status()).links, {});
+  await connectMeta(u);
+  const gone = await tell('delete-data', signed({ user_id: 'fb-person' }));
+  const answer = (await gone.json()) as { url: string; confirmation_code: string };
+  assert.deepEqual([gone.status, answer.url, /^[\w-]+$/.test(answer.confirmation_code), (await status()).links], [200, 'https://app.example.com/return/facebook-data', true, {}]);
+  assert.ok(!/key-of-|meta-secret|meta-long-user/.test(serverLog), 'no keys in the log');
+});
+
+test('comments and messages from Facebook and Instagram: sorted, answered there, and removed when taken back', { skip }, async () => {
+  await restart(META);
+  const u = await register('meta-inbox');
+  const page = `p3${run}`;
+  meta.pages = [fbPage(page, 'atlas')];
+  await connectMeta(u);
+  const hook = (body: object, secret = 'meta-secret') => {
+    const raw = JSON.stringify(body);
+    return fetch(`${BASE}/api/webhooks/meta`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hub-signature-256': `sha256=${crypto.createHmac('sha256', secret).update(raw).digest('hex')}` }, body: raw });
+  };
+  const verify = (token: string) => fetch(`${BASE}/api/webhooks/meta?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=12345`);
+  assert.deepEqual([(await verify('wrong')).status, await (await verify('meta-verify')).text()], [403, '12345']);
+
+  const comment = (id: string, text: string, from = { id: 'person7', username: 'nadia' }, account = `ig-${page}`) => ({ object: 'instagram', entry: [{ id: account, changes: [{ field: 'comments', value: { id, text, from, media: { id: 'igmedia9' } } }] }] });
+  const message = (object: string, account: string, mid: string, text: string | undefined, extra = {}) => ({ object, entry: [{ id: account, messaging: [{ sender: { id: 'person7' }, recipient: { id: account }, message: { mid, ...(text && { text }), ...extra } }] }] });
+  assert.equal((await hook(comment('c0', 'Fake'), 'wrong')).status, 400);
+  const first = comment('c1', 'How much is the cake?');
+  for (const body of [
+    first,
+    first, // Meta may send things twice
+    comment('c2', 'Thank you!', { id: `ig-${page}`, username: 'atlas' }), // our own answer
+    comment('c3', 'For someone else', undefined, 'ig-unknown'),
+    message('instagram', `ig-${page}`, 'm1', 'I was hurt by broken glass, I call my lawyer'),
+    message('instagram', `ig-${page}`, 'm2', undefined, { attachments: [{ type: 'image' }] }),
+    message('instagram', `ig-${page}`, 'm3', 'Echo', { is_echo: true }),
+    message('page', page, 'm4', 'Are you open on Sunday?'),
+    { object: 'page', entry: [{ id: page, changes: [{ field: 'feed', value: { item: 'comment', verb: 'add', comment_id: 'fc1', post_id: 'x_1', message: 'Lovely!', from: { id: 'person8', name: 'Karim' } } }, { field: 'feed', value: { item: 'reaction', verb: 'add' } }] }] },
+  ]) assert.equal((await hook(body)).status, 200);
+
+  const inbox = async () => (await call('GET', `/api/customer/inbox?workspaceId=${u.ws}`, { token: u.token })).body;
+  const list = async () => (await inbox()).messages as any[];
+  await waitFor('sorting', async () => (await list()).length === 5 && (await list()).every((m) => m.intent));
+  const find = async (text: string) => (await list()).find((m) => m.body.startsWith(text))!;
+  const cake = await find('How much');
+  assert.deepEqual([cake.channel, cake.author, cake.networkKind, cake.way, cake.link, cake.intent], ['Instagram', '@nadia', 'comment', 'network', 'https://www.instagram.com/p/igmedia9/', 'lead']);
+  const hurt = await find('I was hurt');
+  assert.deepEqual([hurt.urgent, hurt.author, hurt.way], [true, '@nadia', 'network']);
+  const silent = await find('Sent a picture');
+  assert.deepEqual([silent.intent, silent.reply], ['other', '']);
+  assert.ok(!JSON.stringify(await inbox()).includes('person7'));
+  assert.deepEqual((await inbox()).settings.networks, ['Facebook', 'Instagram']);
+
+  // Answers go to the right place.
+  const api = (method: string, path: string, body: object = {}) => call(method, `/api/customer/inbox${path}`, { token: u.token, body: { workspaceId: u.ws, ...body } });
+  const reply = (id: string, text: string) => api('POST', `/${id}/reply`, { text });
+  assert.deepEqual([(await reply(cake.id, 'From 20 dirhams')).body.way, (await reply(cake.id, 'Again')).status], ['network', 409]);
+  assert.equal(new URLSearchParams(metaCalls('c1/replies')[0].body).get('message'), 'From 20 dirhams');
+  assert.equal(metaCalls('c1/replies').length, 1);
+  await reply((await find('Lovely')).id, 'Thank you Karim');
+  assert.equal(metaCalls('fc1/comments').length, 1);
+  assert.match((await reply(hurt.id, 'a'.repeat(1200))).body.error, /too long/);
+  meta.fail = { at: 'me/messages', status: 400, body: { error: { code: 10, message: 'no' } } };
+  assert.match((await reply(hurt.id, 'We call you')).body.error, /did not take this answer/);
+  assert.deepEqual([(await find('I was hurt')).status, (await find('I was hurt')).reply], ['open', 'We call you']);
+  assert.equal((await reply(hurt.id, 'We call you')).status, 200);
+  const dm = JSON.parse(metaCalls('me/messages').at(-1)!.body);
+  assert.deepEqual([dm.recipient, dm.message], [{ id: 'person7' }, { text: 'We call you' }]);
+
+  // Automatic answers say so, go to one person once a day, and never to something urgent.
+  await useStandInAi(u.ws);
+  aiAnswer = (_system, user) => JSON.stringify({ messages: JSON.parse(user).messages.map(() => ({ intent: 'lead', urgent: false, reason: 'asks', reply: 'Hello, someone will answer soon.' })) });
+  assert.equal((await api('PATCH', '/settings', { autoReply: true, autoReplyNote: '', replyUrl: '' })).status, 200);
+  const sara = { id: 'person9', username: 'sara' };
+  for (const [id, text] of [['a1', 'Can I book a table?'], ['a2', 'And on Monday?'], ['a3', 'Poisoning! I call my lawyer']]) {
+    await hook(comment(id, text, id === 'a3' ? { id: 'person10', username: 'omar' } : sara));
+    if (id === 'a1') await waitFor('the automatic answer', async () => (await find('Can I book')).status === 'answered');
+  }
+  await waitFor('sorting', async () => (await list()).every((m) => m.intent));
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.equal(new URLSearchParams(metaCalls('a1/replies')[0].body).get('message'), 'Hello, someone will answer soon.\n\nThis is an automatic answer. A person will read your message too.');
+  assert.deepEqual([metaCalls('a1/replies').length, metaCalls('a2/replies').length, metaCalls('a3/replies').length], [1, 0, 0]);
+  for (const text of ['Can I book', 'And on Monday', 'Poisoning']) await api('DELETE', `/${(await find(text)).id}?workspaceId=${u.ws}`);
+
+  // After 24 hours Meta takes no answer, so none is offered.
+  const sunday = await find('Are you open');
+  await pool.query(`UPDATE inbox_messages SET created_at = now() - interval '25 hours' WHERE id = $1`, [sunday.id]);
+  assert.equal((await find('Are you open')).way, null);
+  assert.match((await reply(sunday.id, 'Yes')).body.error, /within 24 hours/);
+
+  // Taken back by the person, and after disconnecting nothing arrives.
+  await hook(message('instagram', `ig-${page}`, 'm2', undefined, { is_deleted: true }));
+  await hook({ object: 'page', entry: [{ id: page, changes: [{ field: 'feed', value: { item: 'comment', verb: 'remove', comment_id: 'fc1', from: { id: 'person8' } } }] }] });
+  assert.equal((await list()).length, 3);
+  await call('DELETE', `/api/customer/meta?workspaceId=${u.ws}`, { token: u.token });
+  await hook(comment('c9', 'Still there?'));
+  assert.equal((await list()).length, 3);
 });
