@@ -12,6 +12,7 @@ import { setLocalSession, signInWithGoogle, type LocalSessionUser } from '../lib
 import { ForgotPasswordPage } from './PasswordPages.tsx';
 import { LegalLinks } from './LegalLinks.tsx';
 import { MultiverseLogo } from './MultiverseBranding.tsx';
+import { LanguagePicker } from '../i18n/LanguagePicker.tsx';
 
 export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
   const [identifier, setIdentifier] = useState('');
@@ -141,6 +142,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
 
   return (
     <div className="dark portal min-h-screen flex items-center justify-center p-6 relative overflow-hidden">
+      <LanguagePicker className="absolute top-3 end-4 z-10 text-slate-200" />
       <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 panel !rounded-[28px] !p-0 overflow-hidden">
         {/* Left Brand Panel */}
         <div className="order-2 lg:order-1 lg:col-span-7 p-8 sm:p-10 flex flex-col justify-between relative auth-scene lg:min-h-[36rem]">
@@ -286,7 +288,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                 {setupRequired ? 'Owner Email' : authMode === 'signup' ? 'Work Email' : 'Email or Username'}
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <Mail className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                 <input
                   id="login-identifier"
                   name="identifier"
@@ -296,7 +298,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder={setupRequired ? 'you@company.com' : 'Email or username'}
                   required
-                  className="w-full field pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 "
+                  className="w-full field ps-9 pe-3 py-2.5 text-sm text-white placeholder-slate-500 "
                 />
               </div>
             </div>
@@ -311,7 +313,7 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                 )}
               </div>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+                <Lock className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
                 <input
                   id="login-password"
                   name="password"
@@ -321,13 +323,13 @@ export function AuthGate({ errorMessage }: { errorMessage?: string | null }) {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
                   required
-                  className="w-full field pl-9 pr-10 py-2.5 text-sm text-white placeholder-slate-500 "
+                  className="w-full field ps-9 pe-10 py-2.5 text-sm text-white placeholder-slate-500 "
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-300 cursor-pointer"
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-300 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>

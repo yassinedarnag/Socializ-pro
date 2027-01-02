@@ -99,7 +99,7 @@ interface CustomerMenuProps {
   onSelect: (tab: CustomerTab) => void;
 }
 
-const rowCls = 'w-full flex items-center gap-2.5 rounded-xl text-left text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
+const rowCls = 'w-full flex items-center gap-2.5 rounded-xl text-start text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-orange-500';
 const idleCls = 'text-slate-600 dark:text-slate-300 hover:bg-white/10';
 
 export function CustomerMenu({ tab, ready, newLeads, newAnswers, onSelect }: CustomerMenuProps) {
@@ -111,17 +111,17 @@ export function CustomerMenu({ tab, ready, newLeads, newAnswers, onSelect }: Cus
   }, [tab]);
 
   const badge = newLeads > 0 && (
-    <span className="ml-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">
+    <span className="ms-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">
       {newLeads > 99 ? '99+' : newLeads}
       <span className="sr-only"> new {newLeads === 1 ? 'lead' : 'leads'}</span>
     </span>
   );
   const item = ({ id, label }: Item, nested = true) => (
-    <button key={id} data-area={areaOf(id)} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 pl-6 pr-1' : 'py-2 px-2.5'} ${tab === id ? 'seg-on' : idleCls}`}>
+    <button key={id} data-area={areaOf(id)} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => onSelect(id)} className={`${rowCls} ${nested ? 'py-2 ps-6 pe-1' : 'py-2 px-2.5'} ${tab === id ? 'seg-on' : idleCls}`}>
       <Icon3d name={iconOf(id)} className={nested ? 'h-5 w-5' : 'h-8 w-8'} />
       <span className="truncate">{label}</span>
       {id === 'leads' && tab !== 'leads' && badge}
-      {id === 'help' && newAnswers > 0 && <span className="ml-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">{newAnswers}<span className="sr-only"> new {newAnswers === 1 ? 'answer' : 'answers'}</span></span>}
+      {id === 'help' && newAnswers > 0 && <span className="ms-auto rounded-full bg-red-600 px-1.5 text-xs font-semibold leading-5 text-white tabular-nums">{newAnswers}<span className="sr-only"> new {newAnswers === 1 ? 'answer' : 'answers'}</span></span>}
     </button>
   );
 
@@ -137,14 +137,14 @@ export function CustomerMenu({ tab, ready, newLeads, newAnswers, onSelect }: Cus
               <Icon3d name={GROUP_ICON[g.id]!} className="h-8 w-8" />
               <span className="truncate">{g.label}</span>
               {g.id === 'customers' && !expanded && badge}
-              <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${g.id === 'customers' && !expanded && newLeads > 0 ? '' : 'ml-auto'} ${expanded ? 'rotate-180' : ''}`} />
+              <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${g.id === 'customers' && !expanded && newLeads > 0 ? '' : 'ms-auto'} ${expanded ? 'rotate-180' : ''}`} />
             </button>
             {expanded && (
               <div id={`menu-${g.id}`} role="group" aria-label={g.label} className="mt-1 space-y-0.5">
                 {g.items.filter((i) => !later.includes(i)).map((i) => item(i))}
                 {later.length > 0 && (
                   <>
-                    <button type="button" aria-expanded={showLater === g.id} onClick={() => setShowLater(showLater === g.id ? null : g.id)} className={`${rowCls} py-1.5 pl-5 pr-1 !text-xs ${idleCls}`}>
+                    <button type="button" aria-expanded={showLater === g.id} onClick={() => setShowLater(showLater === g.id ? null : g.id)} className={`${rowCls} py-1.5 ps-5 pe-1 !text-xs ${idleCls}`}>
                       {showLater === g.id ? 'Show less' : `${later.length} more, once you have more data`}
                     </button>
                     {showLater === g.id && later.map((i) => item(i))}

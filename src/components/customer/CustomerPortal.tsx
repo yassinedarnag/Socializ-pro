@@ -48,6 +48,7 @@ import { CreativeStudioWorkspace } from './CreativeStudioWorkspace.tsx';
 import { PageTestsWorkspace } from './PageTestsWorkspace.tsx';
 import { LogoPlate } from './LogoPlate.tsx';
 import { EMPTY_POST, PostComposer } from './PostComposer.tsx';
+import { LanguagePicker } from '../../i18n/LanguagePicker.tsx';
 import { CONTENT_LANGUAGES } from '../../utils/languages.ts';
 import { scheduleText } from '../../utils/postTime.ts';
 import { PostPreview, type PreviewBrand } from './PostPreview.tsx';
@@ -533,7 +534,7 @@ export function CustomerPortal({
         type="button"
         onClick={() => setMobileNavOpen(false)}
         aria-label="Close menu"
-        className="lg:hidden absolute right-3 top-3 p-2 text-slate-300 hover:text-white"
+        className="lg:hidden absolute end-3 top-3 p-2 text-slate-300 hover:text-white"
       >
         <X className="h-4 w-4" />
       </button>
@@ -598,10 +599,11 @@ export function CustomerPortal({
         )}
 
         <div className="flex items-center justify-between pt-1">
-          <span className="pl-1 text-xs text-slate-300 truncate max-w-[140px]">
+          <span className="ps-1 text-xs text-slate-300 truncate max-w-[140px]">
             {user.displayName || user.email}
           </span>
           <div className="flex items-center gap-1">
+            <LanguagePicker unsaved={Boolean(postDraft.caption.trim() || postDraft.idea.trim())} className="text-slate-300" />
             <button
               type="button"
               onClick={onToggleTheme}
@@ -626,7 +628,7 @@ export function CustomerPortal({
 
   return (
     <div data-area={areaOf(tab)} className="portal min-h-screen flex text-slate-900 dark:text-slate-100">
-      <aside className="hidden lg:block w-64 2xl:w-72 shrink-0 sticky top-0 h-screen p-3 pr-0">{renderSidebar()}</aside>
+      <aside className="hidden lg:block w-64 2xl:w-72 shrink-0 sticky top-0 h-screen p-3 pe-0">{renderSidebar()}</aside>
 
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
@@ -663,7 +665,7 @@ export function CustomerPortal({
             {newLeads > 0 && (
               <button type="button" data-area="customers" onClick={() => setTab('leads')} aria-label={`${newLeads} new ${newLeads === 1 ? 'lead' : 'leads'}: open the inbox`} className="btn-quiet relative grid h-10 w-10 shrink-0 place-items-center cursor-pointer">
                 <Icon3d name="bell" className="h-6 w-6" />
-                <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-xs font-semibold leading-5 text-white tabular-nums">{newLeads > 99 ? '99+' : newLeads}</span>
+                <span className="absolute -end-1 -top-1 min-w-5 rounded-full bg-red-600 px-1 text-xs font-semibold leading-5 text-white tabular-nums">{newLeads > 99 ? '99+' : newLeads}</span>
               </button>
             )}
             <button type="button" onClick={() => void loadOverview()} className={`${secondaryBtnCls} max-sm:hidden`} aria-label="Refresh">
@@ -686,7 +688,7 @@ export function CustomerPortal({
               <button key={id} type="button" aria-current={on ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo({ top: 0 }); }} className={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-2xl text-xs font-semibold cursor-pointer ${on ? 'seg-on' : 'text-slate-200'}`}>
                 <Icon3d name={icon} className="h-7 w-7" />
                 {label}
-                {id === 'leads' && newLeads > 0 && <span className="absolute left-1/2 ml-2 top-1 h-3 w-3 rounded-full bg-red-600 ring-2 ring-white/70"><span className="sr-only">{newLeads} new</span></span>}
+                {id === 'leads' && newLeads > 0 && <span className="absolute left-1/2 ms-2 top-1 h-3 w-3 rounded-full bg-red-600 ring-2 ring-white/70"><span className="sr-only">{newLeads} new</span></span>}
               </button>
             );
           })}

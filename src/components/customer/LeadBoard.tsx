@@ -78,7 +78,7 @@ export function LeadBoard({ board, canEdit, searching, busyId, onMove, onOpen }:
         className={`panel lead-card cursor-pointer p-3.5 ${dragged?.id === l.id ? 'opacity-40' : ''}`}
       >
         {/* For the keyboard. The mouse goes to the card, because a button cannot be dragged in every browser. */}
-        <button type="button" className="pointer-events-none block w-full truncate text-left text-sm font-semibold">{l.name}</button>
+        <button type="button" className="pointer-events-none block w-full truncate text-start text-sm font-semibold">{l.name}</button>
         <p className={`mt-0.5 truncate ${mutedCls}`}>{l.fromShop ? 'Online shop' : l.leadSource}</p>
         <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
           <span className="text-sm font-bold tabular-nums">{l.monthlyValueUsd > 0 ? format(l.monthlyValueUsd, 'usd') : ''}</span>

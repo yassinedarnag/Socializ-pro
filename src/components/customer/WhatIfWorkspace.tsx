@@ -64,17 +64,17 @@ function ResultTable({ result }: { result: WhatIfResult }) {
   ] as const;
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm text-left">
-        <thead className={mutedCls}><tr><th className="py-1 font-medium">Per month</th><th className="font-medium text-right pl-3">Now</th><th className="font-medium text-right pl-3">Then</th><th className="font-medium text-right pl-3">Difference</th></tr></thead>
+      <table className="w-full text-sm text-start">
+        <thead className={mutedCls}><tr><th className="py-1 font-medium">Per month</th><th className="font-medium text-end ps-3">Now</th><th className="font-medium text-end ps-3">Then</th><th className="font-medium text-end ps-3">Difference</th></tr></thead>
         <tbody className="tabular-nums">
           {rows.map(([label, key, fmt]) => {
             const d = result.difference[key];
             return (
               <tr key={key} className="border-t border-slate-200 dark:border-slate-800">
                 <td className="py-2">{label}</td>
-                <td className="text-right pl-3">{show(result.before[key], fmt)}</td>
-                <td className="text-right pl-3">{show(result.after[key], fmt)}</td>
-                <td className="text-right pl-3">{d ? <>{signed(fmt)(d.likely)}{d.low !== d.high && <span className={`block ${mutedCls}`}>{spanText(d, signed(fmt))}</span>}</> : '—'}</td>
+                <td className="text-end ps-3">{show(result.before[key], fmt)}</td>
+                <td className="text-end ps-3">{show(result.after[key], fmt)}</td>
+                <td className="text-end ps-3">{d ? <>{signed(fmt)(d.likely)}{d.low !== d.high && <span className={`block ${mutedCls}`}>{spanText(d, signed(fmt))}</span>}</> : '—'}</td>
               </tr>
             );
           })}
@@ -105,10 +105,10 @@ function PlanCard({ plan, mayDecide, busy, onStart, onDelete, onOpen }: { plan: 
         <>
           <p className="text-sm">Started in {monthName(plan.startedIn)}. {plan.months === 0 ? 'Real results appear here after the first full month.' : `Real results of ${plan.months} full month${plan.months === 1 ? '' : 's'} since then.`}</p>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className={mutedCls}><tr><th className="py-1 font-medium">Monthly average</th><th className="font-medium text-right pl-3">Before</th><th className="font-medium text-right pl-3">Plan</th><th className="font-medium text-right pl-3">Real</th></tr></thead>
+            <table className="w-full text-sm text-start">
+              <thead className={mutedCls}><tr><th className="py-1 font-medium">Monthly average</th><th className="font-medium text-end ps-3">Before</th><th className="font-medium text-end ps-3">Plan</th><th className="font-medium text-end ps-3">Real</th></tr></thead>
               <tbody className="tabular-nums">
-                {rows.map(([label, key, fmt]) => <tr key={key} className="border-t border-slate-200 dark:border-slate-800"><td className="py-2">{label}</td><td className="text-right pl-3">{show(before[key], fmt)}</td><td className="text-right pl-3">{show(planned[key], fmt)}</td><td className="text-right pl-3">{show(actual?.[key] ?? null, fmt)}</td></tr>)}
+                {rows.map(([label, key, fmt]) => <tr key={key} className="border-t border-slate-200 dark:border-slate-800"><td className="py-2">{label}</td><td className="text-end ps-3">{show(before[key], fmt)}</td><td className="text-end ps-3">{show(planned[key], fmt)}</td><td className="text-end ps-3">{show(actual?.[key] ?? null, fmt)}</td></tr>)}
               </tbody>
             </table>
           </div>
@@ -211,7 +211,7 @@ export function WhatIfWorkspace({ workspaceId, role, liveRefreshTick, apiCall, n
           <section aria-label="Your change" className={`${cardCls} space-y-4`}>
             <h2 className="font-display text-base font-semibold">What if…</h2>
             <div className="flex flex-wrap gap-2">
-              {QUESTIONS.map((q) => <button key={q.label} type="button" onClick={() => set(toText(q.changes))} className={`${secondaryBtnCls} !whitespace-normal text-left`}>{q.label}</button>)}
+              {QUESTIONS.map((q) => <button key={q.label} type="button" onClick={() => set(toText(q.changes))} className={`${secondaryBtnCls} !whitespace-normal text-start`}>{q.label}</button>)}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {FIELDS.map((f) => (
@@ -259,7 +259,7 @@ export function WhatIfWorkspace({ workspaceId, role, liveRefreshTick, apiCall, n
                 </div>
               )}
               {result.difference.revenue && data.nextMonth && <p className="text-sm">Your forecast for {monthName(data.nextMonth.ym)} without this change is {usd(data.nextMonth.low)} to {usd(data.nextMonth.high)} in sales (projection). The difference above would come on top once the change works fully.</p>}
-              <ul className={`list-disc pl-5 space-y-1 ${mutedCls}`}>
+              <ul className={`list-disc ps-5 space-y-1 ${mutedCls}`}>
                 <li>An estimate that holds only if the change really happens. It does not say how likely that is.</li>
                 <li>{result.typed.length > 0 ? `You typed: ${result.typed.map((k) => BASE_LABELS[k].label.toLowerCase()).join(', ')}. The range does not include that these may be wrong.` : 'The range shows how much your usual numbers may be off, because they come from a limited number of records.'}</li>
                 {changes.adSpend > 0 && <li>It assumes the same cost per lead. More ad money usually makes each lead more expensive.</li>}

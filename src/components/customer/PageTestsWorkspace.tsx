@@ -51,13 +51,13 @@ const days = (n: number | null) => (n === null ? 'no visits yet, so we cannot es
 
 function CountTable({ counts }: { counts: { a: Counts; b: Counts } }) {
   return (
-    <table className="w-full text-sm text-left">
+    <table className="w-full text-sm text-start">
       <thead className={mutedCls}>
-        <tr><th className="py-1 font-medium">Actual counts</th><th className="font-medium text-right">Visits</th><th className="font-medium text-right">Requests</th><th className="font-medium text-right">Share</th></tr>
+        <tr><th className="py-1 font-medium">Actual counts</th><th className="font-medium text-end">Visits</th><th className="font-medium text-end">Requests</th><th className="font-medium text-end">Share</th></tr>
       </thead>
       <tbody className="tabular-nums">
         {([['Version A (your page)', counts.a], ['Version B', counts.b]] as const).map(([label, c]) => (
-          <tr key={label} className="border-t border-slate-200 dark:border-slate-800"><td className="py-2">{label}</td><td className="text-right">{c.visits}</td><td className="text-right">{c.requests}</td><td className="text-right">{share(c)}</td></tr>
+          <tr key={label} className="border-t border-slate-200 dark:border-slate-800"><td className="py-2">{label}</td><td className="text-end">{c.visits}</td><td className="text-end">{c.requests}</td><td className="text-end">{share(c)}</td></tr>
         ))}
       </tbody>
     </table>
@@ -229,7 +229,7 @@ function VersionEditor({ workspaceId, role, test, page, apiCall, notify, onClose
           </section>
           <section className={`${cardCls} space-y-2`}>
             <h2 className="font-display text-base font-semibold">Ideas for this page</h2>
-            <ul className="list-disc pl-5 text-sm space-y-1">{testIdeas(page.live).map((i) => <li key={i}>{i}</li>)}</ul>
+            <ul className="list-disc ps-5 text-sm space-y-1">{testIdeas(page.live).map((i) => <li key={i}>{i}</li>)}</ul>
             <p className={mutedCls}>Keep promises and prices true in both versions.</p>
           </section>
           <section className={`${cardCls} space-y-3`}>

@@ -211,7 +211,7 @@ export function LeadsWorkspace({ workspaceId, brandName, canEdit, liveRefreshTic
           <label className={mutedCls}>Name<input autoFocus required maxLength={120} {...field('name')} className={`${inputCls} mt-1`} /></label>
           <label className={mutedCls}>Email<input type="email" maxLength={160} {...field('email')} className={`${inputCls} mt-1`} /></label>
           <label className={mutedCls}>Phone<input type="tel" maxLength={40} {...field('phone')} className={`${inputCls} mt-1`} /></label>
-          <label className={mutedCls}>Where from<select {...field('leadSource')} className={`${inputCls} mt-1`}>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select></label>
+          <label className={mutedCls}>Where from<select {...field('leadSource')} className={`${inputCls} mt-1`}>{SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
           <label className={mutedCls}>Expected value in $<input type="number" inputMode="decimal" min={0} step="any" {...field('value')} className={`${inputCls} mt-1`} /></label>
           <label className={mutedCls}>Next step<input maxLength={160} {...field('nextAction')} className={`${inputCls} mt-1`} /></label>
           <div className="flex gap-2 sm:col-span-2 lg:col-span-3">
@@ -244,8 +244,8 @@ export function LeadsWorkspace({ workspaceId, brandName, canEdit, liveRefreshTic
           <div className="flex flex-wrap items-center gap-3">
             <label className="relative min-w-48 flex-1 sm:max-w-sm">
               <span className="sr-only">Search leads</span>
-              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-60" />
-              <input type="search" maxLength={100} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, email, note…" className={`${inputCls} min-h-11 !pl-9`} />
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-60" />
+              <input type="search" maxLength={100} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, email, note…" className={`${inputCls} min-h-11 !ps-9`} />
             </label>
             <div role="group" aria-label="Way to show" className="panel flex gap-1 !rounded-xl p-1">
               {(['board', 'list'] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`min-h-9 cursor-pointer rounded-lg px-3 text-[13px] font-semibold ${view === v ? 'seg-on' : ''}`}>{v === 'board' ? 'Board' : 'List'}</button>)}
@@ -264,17 +264,17 @@ export function LeadsWorkspace({ workspaceId, brandName, canEdit, liveRefreshTic
             <LeadBoard board={board} canEdit={canEdit} searching={search !== ''} busyId={busyId} onMove={move} onOpen={setActive} />
           ) : (
             <div className="panel overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className={mutedCls}><tr>{['Name', 'Contact', 'From', 'Stage', 'Next step'].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}<th className="px-4 py-3 text-right font-medium">Expected value</th></tr></thead>
+              <table className="w-full text-start text-sm">
+                <thead className={mutedCls}><tr>{['Name', 'Contact', 'From', 'Stage', 'Next step'].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}<th className="px-4 py-3 text-end font-medium">Expected value</th></tr></thead>
                 <tbody>
                   {listed.map((l) => (
                     <tr key={l.id} className="border-t border-slate-400/40">
-                      <td className="px-4 py-2.5"><button type="button" onClick={() => setActive(l)} className="cursor-pointer text-left font-semibold hover:underline">{l.name}</button><span className={`block whitespace-nowrap ${mutedCls}`}>{daysText(l)}</span></td>
+                      <td className="px-4 py-2.5"><button type="button" onClick={() => setActive(l)} className="cursor-pointer text-start font-semibold hover:underline">{l.name}</button><span className={`block whitespace-nowrap ${mutedCls}`}>{daysText(l)}</span></td>
                       <td className="px-4 py-2.5 text-xs"><span className="block">{l.email || '—'}</span>{l.phone}</td>
                       <td className="px-4 py-2.5 text-xs whitespace-nowrap">{l.fromShop ? 'Online shop' : l.leadSource}</td>
                       <td className="px-4 py-2.5">{canEdit ? <StageSelect lead={l} disabled={busyId !== null} onMove={move} /> : STAGE_LABELS[l.pipelineStage]}</td>
                       <td className="max-w-56 truncate px-4 py-2.5 text-xs">{l.nextAction || '—'}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{l.monthlyValueUsd > 0 ? format(l.monthlyValueUsd, 'usd') : '—'}</td>
+                      <td className="px-4 py-2.5 text-end tabular-nums">{l.monthlyValueUsd > 0 ? format(l.monthlyValueUsd, 'usd') : '—'}</td>
                     </tr>
                   ))}
                 </tbody>

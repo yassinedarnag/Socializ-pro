@@ -47,7 +47,7 @@ export function Conversation({ messages, side, otherName, label, inputCls, butto
   return (
     <div className="space-y-4">
       {messages.length > 0 && (
-        <div ref={box} tabIndex={0} role="log" aria-label="Messages" className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
+        <div ref={box} tabIndex={0} role="log" aria-label="Messages" className="max-h-[55vh] space-y-3 overflow-y-auto pe-1">
           {messages.length >= 200 && <p className="text-center text-xs opacity-70">Only the newest 200 messages are shown.</p>}
           {messages.map((m) => {
             const mine = m.fromOwner === (side === 'owner');

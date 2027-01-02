@@ -113,3 +113,5 @@ publish again in week 2 without a reminder.
 - Team invitations are links the customer sends. The app sends marketing emails only.
 - The password reset email needs Resend.
 - LinkedIn posts go out at the time the customer chose. Posts with only a day go out at 09:00 UTC.
+
+- [ ] Let a French and an Arabic native speaker use the customer's side for ten minutes each and correct `src/i18n/fr.ts` and `src/i18n/ar.ts`.

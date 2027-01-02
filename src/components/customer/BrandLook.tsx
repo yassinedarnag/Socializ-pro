@@ -47,7 +47,7 @@ export function BrandLook({ workspaceId, brandName, look, apiCall, notify, onSav
         {color('Main color', 'primaryColor')}
         {color('Background color', 'secondaryColor')}
         <span className="rounded-lg px-4 py-3 text-sm" style={{ backgroundColor: draft.secondaryColor, color: readableTextOn(draft.secondaryColor) }}>
-          {brandName} <span className="ml-2 rounded px-2 py-1 font-semibold" style={{ backgroundColor: draft.primaryColor, color: readableTextOn(draft.primaryColor) }}>Example</span>
+          {brandName} <span className="ms-2 rounded px-2 py-1 font-semibold" style={{ backgroundColor: draft.primaryColor, color: readableTextOn(draft.primaryColor) }}>Example</span>
         </span>
       </div>
       <button type="submit" disabled={busy || !dirty} className={primaryBtnCls}>{busy ? 'Saving…' : 'Save logo and colors'}</button>

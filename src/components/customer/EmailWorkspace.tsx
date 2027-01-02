@@ -269,7 +269,7 @@ export function EmailWorkspace({ workspaceId, role, liveRefreshTick, apiCall, no
             <section className={`${cardCls} space-y-3`}>
               <h2 className="font-display text-base font-semibold">{data.mode === 'test' ? 'Test it' : 'Send it'}</h2>
               {blockers.length > 0 && (
-                <ul className="list-disc pl-5 text-sm text-rose-600 dark:text-rose-400">
+                <ul className="list-disc ps-5 text-sm text-rose-600 dark:text-rose-400">
                   {blockers.map((b) => <li key={b}>{b}</li>)}
                 </ul>
               )}

@@ -138,11 +138,11 @@ export function PictureLibrary(props: PictureLibraryProps) {
           {shown.length === 0 && <p className="text-sm text-slate-500">Nothing found.</p>}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
             {shown.map((p) => (
-              <button key={p.id} type="button" onClick={() => { setOpenId(p.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="min-w-0 text-left space-y-1 cursor-pointer group">
+              <button key={p.id} type="button" onClick={() => { setOpenId(p.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }} className="min-w-0 text-start space-y-1 cursor-pointer group">
                 <span className={`block aspect-square overflow-hidden rounded-lg border bg-slate-300 group-hover:border-orange-500 ${p.id === openId ? 'border-orange-500' : 'border-slate-200 dark:border-slate-700'}`}>
                   <img src={pictureUrl(p.id, true)} alt={p.alt} loading="lazy" className="h-full w-full object-contain" />
                 </span>
-                <span className="block truncate text-xs">{p.aiModel !== null && <span className="mr-1 rounded bg-orange-500/15 px-1 font-semibold text-orange-700 dark:text-orange-300">AI</span>}{p.name}</span>
+                <span className="block truncate text-xs">{p.aiModel !== null && <span className="me-1 rounded bg-orange-500/15 px-1 font-semibold text-orange-700 dark:text-orange-300">AI</span>}{p.name}</span>
               </button>
             ))}
           </div>
@@ -154,11 +154,11 @@ export function PictureLibrary(props: PictureLibraryProps) {
           <p className="text-sm text-slate-500">No posts published in the last {results.days} days yet.</p>
         ) : (
           <>
-            <table className="w-full text-sm text-left">
-              <thead className={mutedCls}><tr><th className="py-1 font-medium">Last {results.days} days</th><th className="font-medium text-right">Posts</th><th className="font-medium text-right">Visits</th><th className="font-medium text-right">Requests</th></tr></thead>
+            <table className="w-full text-sm text-start">
+              <thead className={mutedCls}><tr><th className="py-1 font-medium">Last {results.days} days</th><th className="font-medium text-end">Posts</th><th className="font-medium text-end">Visits</th><th className="font-medium text-end">Requests</th></tr></thead>
               <tbody className="tabular-nums">
                 {([['With a picture', results.withPicture], ['Without', results.without]] as const).map(([label, r]) => (
-                  <tr key={label} className="border-t border-slate-200 dark:border-slate-800"><td className="py-2">{label}</td><td className="text-right">{r.posts}</td><td className="text-right">{r.visits}</td><td className="text-right">{r.requests}</td></tr>
+                  <tr key={label} className="border-t border-slate-200 dark:border-slate-800"><td className="py-2">{label}</td><td className="text-end">{r.posts}</td><td className="text-end">{r.visits}</td><td className="text-end">{r.requests}</td></tr>
                 ))}
               </tbody>
             </table>

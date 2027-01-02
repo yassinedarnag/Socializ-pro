@@ -148,14 +148,14 @@ export function ForecastWorkspace({ workspaceId, role, liveRefreshTick, apiCall,
               <p className={mutedCls}>{METHOD_TEXT[f.method]} Based on {count(f.history.length, 'finished month')}.</p>
             </div>
             <div className="dark screen p-4"><ForecastChart title={f.label} unit={f.unit} history={f.history} months={f.months} goal={goal?.target ?? null} /></div>
-            <table className="w-full text-sm text-left">
-              <thead className={mutedCls}><tr><th className="py-1 font-medium">Projection</th><th className="font-medium text-right">Range</th><th className="font-medium text-right pl-3">Most likely</th></tr></thead>
+            <table className="w-full text-sm text-start">
+              <thead className={mutedCls}><tr><th className="py-1 font-medium">Projection</th><th className="font-medium text-end">Range</th><th className="font-medium text-end ps-3">Most likely</th></tr></thead>
               <tbody className="tabular-nums">
                 {f.months.map((m, i) => (
                   <tr key={m.ym} className="border-t border-slate-200 dark:border-slate-800">
-                    <td className="py-2 pr-2">{monthName(m.ym)}{i === 0 && f.soFar !== null && <span className={`block ${mutedCls}`}>{format(f.soFar, f.unit)} recorded so far</span>}</td>
-                    <td className="text-right pl-2">{format(m.low, f.unit)} to {format(m.high, f.unit)}</td>
-                    <td className="text-right pl-3">{format(m.likely, f.unit)}</td>
+                    <td className="py-2 pe-2">{monthName(m.ym)}{i === 0 && f.soFar !== null && <span className={`block ${mutedCls}`}>{format(f.soFar, f.unit)} recorded so far</span>}</td>
+                    <td className="text-end ps-2">{format(m.low, f.unit)} to {format(m.high, f.unit)}</td>
+                    <td className="text-end ps-3">{format(m.likely, f.unit)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -193,17 +193,17 @@ export function ForecastWorkspace({ workspaceId, role, liveRefreshTick, apiCall,
             <>
               {judged.length > 0 && <p className="text-sm">{judged.filter((c) => c.inRange).length} of {count(judged.length, 'forecast')} had the real result inside the range.</p>}
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className={mutedCls}><tr><th className="py-1 font-medium">Month</th><th className="font-medium">Made in</th><th className="font-medium text-right">Range</th><th className="font-medium text-right">Real result</th></tr></thead>
+                <table className="w-full text-sm text-start">
+                  <thead className={mutedCls}><tr><th className="py-1 font-medium">Month</th><th className="font-medium">Made in</th><th className="font-medium text-end">Range</th><th className="font-medium text-end">Real result</th></tr></thead>
                   <tbody className="tabular-nums">
                     {data.checked.slice(0, 12).map((c) => {
                       const unit = c.metric === 'revenue' ? 'usd' : 'count';
                       return (
                         <tr key={c.id} className="border-t border-slate-200 dark:border-slate-800">
-                          <td className="py-2 pr-3">{monthName(c.targetYm)}<span className={`block ${mutedCls}`}>{GOAL_LABELS[c.metric]}</span></td>
-                          <td className="pr-3">{monthName(c.madeIn)}</td>
-                          <td className="text-right pr-3">{format(c.low, unit)} to {format(c.high, unit)}</td>
-                          <td className="text-right">{c.actual === null ? 'Not recorded' : format(c.actual, unit)}<span className={`block ${mutedCls}`}>{c.inRange === null ? '' : c.inRange ? 'Inside the range' : c.actual! > c.high ? 'Above the range' : 'Below the range'}</span></td>
+                          <td className="py-2 pe-3">{monthName(c.targetYm)}<span className={`block ${mutedCls}`}>{GOAL_LABELS[c.metric]}</span></td>
+                          <td className="pe-3">{monthName(c.madeIn)}</td>
+                          <td className="text-end pe-3">{format(c.low, unit)} to {format(c.high, unit)}</td>
+                          <td className="text-end">{c.actual === null ? 'Not recorded' : format(c.actual, unit)}<span className={`block ${mutedCls}`}>{c.inRange === null ? '' : c.inRange ? 'Inside the range' : c.actual! > c.high ? 'Above the range' : 'Below the range'}</span></td>
                         </tr>
                       );
                     })}

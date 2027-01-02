@@ -239,7 +239,7 @@ export function CompetitorsWorkspace({ workspaceId, role, liveRefreshTick, apiCa
                 {p.offers.length > 0 ? (
                   <div className="space-y-1">
                     <p className={mutedCls}>Prices and offers we found</p>
-                    <ul className="list-disc pl-5 text-sm space-y-0.5">{p.offers.map((o) => <li key={o} className="break-words">{o}</li>)}</ul>
+                    <ul className="list-disc ps-5 text-sm space-y-0.5">{p.offers.map((o) => <li key={o} className="break-words">{o}</li>)}</ul>
                   </div>
                 ) : (
                   <p className={mutedCls}>No prices or offers found on this page.</p>

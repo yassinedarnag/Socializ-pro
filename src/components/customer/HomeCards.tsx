@@ -30,7 +30,7 @@ function MiniColumns({ points, color }: { points: Numbers['trend']['revenue']; c
   const max = Math.max(...points.map((p) => p.value ?? 0));
   if (max <= 0) return null;
   return (
-    <div aria-hidden="true" className="flex h-14 items-end gap-1 sm:h-20 sm:gap-1.5">
+    <div aria-hidden="true" dir="ltr" className="flex h-14 items-end gap-1 sm:h-20 sm:gap-1.5">
       {points.map((p) => <span key={p.ym} className={`mini ${p.open ? '' : 'opacity-60'}`} style={{ height: `${Math.max(4, ((p.value ?? 0) / max) * 100)}%`, '--mini': color } as React.CSSProperties} />)}
     </div>
   );
@@ -71,7 +71,7 @@ export function MonthCards({ data, onOpen, children }: { data: Pick<Numbers, 'me
               <span className="tile h-12 w-12"><Icon3d name={METRIC_ICON[m.key] ?? 'review'} className="" /></span>
               <MiniColumns points={data.trend[m.key as keyof Numbers['trend']]} color={RING_COLOR[m.key] ?? '#3987e5'} />
             </div>
-            {onOpen ? <button type="button" onClick={() => onOpen(METRIC_PAGE[m.key] ?? 'review')} className="mt-3 text-left text-sm font-semibold cursor-pointer after:absolute after:inset-0 after:rounded-[22px]">{m.label}</button> : <p className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold">{m.label} <ExampleTag /></p>}
+            {onOpen ? <button type="button" onClick={() => onOpen(METRIC_PAGE[m.key] ?? 'review')} className="mt-3 text-start text-sm font-semibold cursor-pointer after:absolute after:inset-0 after:rounded-[22px]">{m.label}</button> : <p className="mt-3 flex flex-wrap items-center gap-2 text-sm font-semibold">{m.label} <ExampleTag /></p>}
             <p className={`mt-0.5 font-bold tabular-nums ${m.value === null ? 'text-base' : 'text-3xl 2xl:text-4xl tracking-tight'}`}>{m.value === null ? 'Not recorded yet' : format(m.value, m.unit)}</p>
             <p className="mt-1 text-xs">{changeText(m)}</p>
             {m.goal && <p className="mt-auto pt-2 text-xs font-semibold">Goal {format(m.goal.target, m.unit)}: {GOAL_TEXT[m.goal.status]}</p>}

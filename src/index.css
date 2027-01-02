@@ -578,3 +578,58 @@ html:not(.dark) .portal .bg-white:not(iframe) {
   .reel-zoom { animation: reel-zoom 6s linear both; }
   @keyframes reel-zoom { to { transform: scale(1.12); } }
 }
+
+/* Arabic: written from right to left. The side of boxes follows by itself; arrows and letters need help. */
+[dir='rtl'] {
+  --font-display: 'Figtree', 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Noto Sans Arabic', system-ui, sans-serif;
+}
+[dir='rtl'] body,
+[dir='rtl'] .portal {
+  --font-display: 'Figtree', 'Noto Sans Arabic', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Noto Sans Arabic', system-ui, sans-serif;
+}
+[dir='rtl'] :lang(ar) {
+  letter-spacing: 0;
+}
+[dir='rtl'] :is(.lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right, .lucide-send) {
+  transform: scaleX(-1);
+}
+[dir='ltr'] :is(.lucide-arrow-left, .lucide-arrow-right, .lucide-chevron-left, .lucide-chevron-right, .lucide-send) {
+  transform: none;
+}
+/* Charts run from old to new, left to right, in every language. Addresses and phone numbers too. */
+[dir='rtl'] svg:not(.lucide),
+[dir='rtl'] input:is([type='email'], [type='url'], [type='tel']) {
+  direction: ltr;
+}
+[dir='rtl'] input:is([type='email'], [type='url'], [type='tel']) {
+  text-align: right;
+}
+/* A text somebody wrote keeps the direction of its own language. */
+[dir='rtl'] :is(.truncate, [class*='line-clamp'], .whitespace-pre-wrap, .whitespace-pre-line, textarea) {
+  unicode-bidi: plaintext;
+}
+/* The banner is mirrored, so that its words do not stand on the laptop. */
+@media (width >= 48rem) {
+  [dir='rtl'] .portal .hero,
+  [dir='rtl'] .hero {
+    isolation: isolate;
+    background-image: none;
+  }
+  [dir='rtl'] .hero::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: url('/assets/ui/hero.webp') 100% 50% / cover no-repeat;
+    transform: scaleX(-1);
+  }
+  [dir='rtl'] .hero::before {
+    z-index: -1;
+    background: linear-gradient(270deg, rgb(15 28 39 / 0.88), rgb(15 28 39 / 0.72) 38%, transparent 62%);
+  }
+  [dir='rtl'] .hero::after {
+    z-index: -2;
+  }
+}

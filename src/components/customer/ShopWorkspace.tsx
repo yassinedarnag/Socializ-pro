@@ -289,7 +289,7 @@ export function ShopWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
             {(skipped.length > 0 || result.problemCount > 0) && (
               <div className="text-sm space-y-1">
                 <p className="font-medium">Left out:</p>
-                <ul className="list-disc pl-5 space-y-0.5">
+                <ul className="list-disc ps-5 space-y-0.5">
                   {skipped.map(([n, why]) => <li key={why}>{orders(Number(n))} {why}</li>)}
                   {result.problems.map((p) => <li key={p.line} className="break-words">Row {p.line}: {p.text}</li>)}
                   {result.problemCount > result.problems.length && <li>and {result.problemCount - result.problems.length} more rows that could not be read</li>}
@@ -409,16 +409,16 @@ export function ShopWorkspace({ workspaceId, role, liveRefreshTick, apiCall, not
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className={`text-left ${mutedCls}`}>
-                      <tr><th className="py-2 pr-4 font-medium">Product</th><th className="py-2 pr-4 font-medium text-right">Sold</th><th className="py-2 pr-4 font-medium text-right whitespace-nowrap">Month before</th><th className="py-2 font-medium text-right">Sales</th></tr>
+                    <thead className={`text-start ${mutedCls}`}>
+                      <tr><th className="py-2 pe-4 font-medium">Product</th><th className="py-2 pe-4 font-medium text-end">Sold</th><th className="py-2 pe-4 font-medium text-end whitespace-nowrap">Month before</th><th className="py-2 font-medium text-end">Sales</th></tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                       {m.products.map((x) => (
                         <tr key={x.product}>
-                          <td className="py-2 pr-4 min-w-[8rem] break-words">{x.product}</td>
-                          <td className="py-2 pr-4 text-right font-mono tabular-nums">{format(x.units, 'count')}</td>
-                          <td className="py-2 pr-4 text-right font-mono tabular-nums">{format(x.previousUnits, 'count')}</td>
-                          <td className="py-2 text-right font-mono tabular-nums">{format(x.salesUsd, 'usd')}</td>
+                          <td className="py-2 pe-4 min-w-[8rem] break-words">{x.product}</td>
+                          <td className="py-2 pe-4 text-end font-mono tabular-nums">{format(x.units, 'count')}</td>
+                          <td className="py-2 pe-4 text-end font-mono tabular-nums">{format(x.previousUnits, 'count')}</td>
+                          <td className="py-2 text-end font-mono tabular-nums">{format(x.salesUsd, 'usd')}</td>
                         </tr>
                       ))}
                     </tbody>

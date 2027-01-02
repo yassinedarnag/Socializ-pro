@@ -49,7 +49,7 @@ function Talk({ workspaceId, email, apiCall, onSeen }: Omit<Props, 'preview'>) {
   };
   if (!data) {
     return error ? (
-      <div role="alert" className="text-sm">{error} <button type="button" onClick={() => void load()} className={`${secondaryBtnCls} ml-2`}>Try again</button></div>
+      <div role="alert" className="text-sm">{error} <button type="button" onClick={() => void load()} className={`${secondaryBtnCls} ms-2`}>Try again</button></div>
     ) : (
       <p role="status" className="text-sm">Loading…</p>
     );

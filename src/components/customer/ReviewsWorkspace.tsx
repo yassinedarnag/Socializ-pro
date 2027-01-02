@@ -197,7 +197,7 @@ export function ReviewsWorkspace({ workspaceId, role, liveRefreshTick, apiCall, 
                 <span aria-hidden="true" className="h-2 flex-1 rounded bg-slate-100 dark:bg-slate-800">
                   <span className="block h-2 rounded bg-amber-500" style={{ width: `${(data.total.stars[n - 1] / data.total.count) * 100}%` }} />
                 </span>
-                <span className="w-8 text-right font-mono tabular-nums">{data.total.stars[n - 1]}</span>
+                <span className="w-8 text-end font-mono tabular-nums">{data.total.stars[n - 1]}</span>
               </li>
             ))}
           </ul>
@@ -263,7 +263,7 @@ export function ReviewsWorkspace({ workspaceId, role, liveRefreshTick, apiCall, 
                   <p className="text-sm break-words"><Stars n={r.rating} /> <span className="font-medium">{r.authorName || r.clientName || 'No name'}</span></p>
                   <p className={mutedCls}>{SOURCE_LABELS[r.source]}{r.clientName && r.clientName !== r.authorName && `, sent by ${r.clientName}`} · {r.reviewedOn} · {r.answeredAt ? (r.reply ? 'Answered' : 'Handled') : 'Not answered'}{r.showOnPages && ' · On landing pages'}</p>
                   {r.body && <p className="whitespace-pre-line break-words text-sm">{r.body}</p>}
-                  {r.reply && answer?.id !== r.id && <p className="whitespace-pre-line break-words border-l-2 border-slate-300 dark:border-slate-700 pl-3 text-sm text-slate-600 dark:text-slate-300">{r.reply}</p>}
+                  {r.reply && answer?.id !== r.id && <p className="whitespace-pre-line break-words border-s-2 border-slate-300 dark:border-slate-700 ps-3 text-sm text-slate-600 dark:text-slate-300">{r.reply}</p>}
                   {answer?.id === r.id && (
                     <div className="space-y-2">
                       <textarea aria-label="Your answer" rows={5} maxLength={MAX_REPLY_LENGTH} value={answer.text} onChange={(e) => setAnswer({ ...answer, text: e.target.value })} className={inputCls} />

@@ -464,13 +464,13 @@ export function RoiAnalyticsWorkspace({
           <div>
             <label className="block text-xs text-slate-500 mb-1">Channel</label>
             <select value={cmpPlatform} onChange={(e) => setCmpPlatform(e.target.value)} className={inputCls}>
-              <option>Instagram</option>
-              <option>TikTok</option>
-              <option>LinkedIn</option>
-              <option>Facebook</option>
-              <option>YouTube</option>
-              <option>Google Ads</option>
-              <option>Direct</option>
+              <option value="Instagram">Instagram</option>
+              <option value="TikTok">TikTok</option>
+              <option value="LinkedIn">LinkedIn</option>
+              <option value="Facebook">Facebook</option>
+              <option value="YouTube">YouTube</option>
+              <option value="Google Ads">Google Ads</option>
+              <option value="Direct">Direct</option>
             </select>
           </div>
           <div className="col-span-2 sm:col-span-2">
@@ -545,17 +545,17 @@ export function RoiAnalyticsWorkspace({
             No campaigns logged yet.
           </div>
         ) : (
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500">
               <tr>
                 <th className="py-3 px-4 font-medium">Month</th>
                 <th className="py-3 px-4 font-medium">Campaign</th>
                 <th className="py-3 px-4 font-medium">Channel</th>
-                <th className="py-3 px-4 font-medium text-right">Spend</th>
-                <th className="py-3 px-4 font-medium text-right">Leads</th>
-                <th className="py-3 px-4 font-medium text-right">Revenue</th>
-                <th className="py-3 px-4 font-medium text-right">Profit</th>
-                <th className="py-3 px-4 font-medium text-right">Remove</th>
+                <th className="py-3 px-4 font-medium text-end">Spend</th>
+                <th className="py-3 px-4 font-medium text-end">Leads</th>
+                <th className="py-3 px-4 font-medium text-end">Revenue</th>
+                <th className="py-3 px-4 font-medium text-end">Profit</th>
+                <th className="py-3 px-4 font-medium text-end">Remove</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -566,13 +566,13 @@ export function RoiAnalyticsWorkspace({
                     <td className="py-3 px-4 font-mono text-xs text-slate-500">{c.periodYm}</td>
                     <td className="py-3 px-4 font-medium">{c.campaignName}</td>
                     <td className="py-3 px-4">{c.platform}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums">{fmtMoney(c.adSpendUsd)}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums">{c.leads}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums">{fmtMoney(c.revenueUsd)}</td>
-                    <td className={`py-3 px-4 text-right font-mono tabular-nums font-semibold ${profit < 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                    <td className="py-3 px-4 text-end font-mono tabular-nums">{fmtMoney(c.adSpendUsd)}</td>
+                    <td className="py-3 px-4 text-end font-mono tabular-nums">{c.leads}</td>
+                    <td className="py-3 px-4 text-end font-mono tabular-nums">{fmtMoney(c.revenueUsd)}</td>
+                    <td className={`py-3 px-4 text-end font-mono tabular-nums font-semibold ${profit < 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
                       {fmtMoney(profit)}
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-end">
                       <button
                         type="button"
                         aria-label={`Delete ${c.campaignName}`}

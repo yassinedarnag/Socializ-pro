@@ -452,7 +452,7 @@ export function CalendarWorkspace({
                           key={post.id}
                           type="button"
                           onClick={() => openEditor(post as CustomerPost)}
-                          className={`w-full text-left rounded-md border px-1.5 py-1 text-[10px] leading-tight truncate cursor-pointer hover:opacity-85 ${statusTone(post.status)}`}
+                          className={`w-full text-start rounded-md border px-1.5 py-1 text-[10px] leading-tight truncate cursor-pointer hover:opacity-85 ${statusTone(post.status)}`}
                         >
                           <span className="font-semibold">{splitSchedule(post.scheduledFor ?? '').time} {post.platform.slice(0, 2)}:</span> {post.caption}
                         </button>
@@ -478,7 +478,7 @@ export function CalendarWorkspace({
                     key={post.id}
                     type="button"
                     onClick={() => openEditor(post as CustomerPost)}
-                    className={`text-left rounded-lg border p-2.5 text-xs hover:border-orange-500 cursor-pointer ${statusTone(post.status)}`}
+                    className={`text-start rounded-lg border p-2.5 text-xs hover:border-orange-500 cursor-pointer ${statusTone(post.status)}`}
                   >
                     <div className="font-semibold">{post.platform} · {post.status}</div>
                     <div className="line-clamp-2 mt-1 opacity-90">{post.caption}</div>
@@ -496,14 +496,14 @@ export function CalendarWorkspace({
               No posts match this filter yet.
             </div>
           ) : (
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <thead className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="py-3 px-4 font-medium">Date</th>
                   <th className="py-3 px-4 font-medium">Channel</th>
                   <th className="py-3 px-4 font-medium">Caption</th>
                   <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
+                  <th className="py-3 px-4 font-medium text-end">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -522,7 +522,7 @@ export function CalendarWorkspace({
                       {p.status === 'publishing' && p.videoId ? <span className="whitespace-nowrap">Sending the video…</span> : <span className="capitalize whitespace-nowrap">{p.status.replace('_', ' ')}</span>}
                       {p.publishError && <div className="mt-1 max-w-[14rem] text-rose-600 dark:text-rose-400">{p.publishError}</div>}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3 px-4 text-end whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
                         {p.publishedUrl && (
                           <a href={p.publishedUrl} target="_blank" rel="noreferrer" className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline">

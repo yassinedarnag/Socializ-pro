@@ -26,7 +26,8 @@ Estimates and projections are called estimates.
 | One post for several networks at once | Works | Each network gets its own copy and counts as one post of the plan |
 | Sharing to Instagram, TikTok, X, Facebook, YouTube from the phone | Works, real phone not tested | Opens the share window of the phone with the picture or video; the text is copied. The person finishes the post there and presses "I posted it". On a computer: save and copy |
 | Publishing to these networks without a person | Not available | Needs an approved app at each network |
-| AI writes in 11 languages and kinds of writing, with Moroccan Darija | Works, outside service not tested | The quality of Darija depends on the AI model: let someone who speaks it check. Buttons and menus are English only |
+| AI writes in 11 languages and kinds of writing, with Moroccan Darija | Works, outside service not tested | The quality of Darija depends on the AI model: let someone who speaks it check. This is not the language of the menus, see the next row |
+| Menus and buttons in English, French and Arabic (right to left) | Works | For the customer's side and the login page. Every text on those screens has a translation, a test checks this. Still English: emails that the server sends, the legal pages, the history of the team, some longer notes from the server, and the owner's dashboard. The translations need a check by a native speaker |
 | The app on the home screen of a phone | Works, real phone not tested | Needs https and internet |
 | Email campaigns, review requests and points by email | Works, outside service not tested | Needs Resend and your own domain |
 | SMS and WhatsApp | Not available | |

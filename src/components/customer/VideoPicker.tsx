@@ -104,7 +104,7 @@ export function VideoPicker({ workspaceId, value, apiCall, onChange }: { workspa
             <ul className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3">
               {videos.filter((v) => v.seconds === null || v.seconds >= 3).map((v) => (
                 <li key={v.id}>
-                  <button type="button" aria-label={`Use ${v.name}`} aria-pressed={v.id === value} onClick={() => { onChange(v.id); setOpen(false); }} className={`w-full cursor-pointer overflow-hidden rounded-lg border text-left hover:border-orange-500 ${v.id === value ? 'border-orange-500' : 'border-slate-200 dark:border-slate-700'}`}>
+                  <button type="button" aria-label={`Use ${v.name}`} aria-pressed={v.id === value} onClick={() => { onChange(v.id); setOpen(false); }} className={`w-full cursor-pointer overflow-hidden rounded-lg border text-start hover:border-orange-500 ${v.id === value ? 'border-orange-500' : 'border-slate-200 dark:border-slate-700'}`}>
                     <span className="grid aspect-video place-items-center bg-slate-900 bg-cover bg-center text-slate-100" style={posterOf(v) ? { backgroundImage: `url(${posterOf(v)})` } : undefined}>{!posterOf(v) && <Film aria-hidden="true" className="h-6 w-6" />}</span>
                     <span className="block p-2 text-xs"><span className="line-clamp-2 font-semibold">{v.name}</span>{length(v)}</span>
                   </button>

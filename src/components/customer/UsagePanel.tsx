@@ -116,12 +116,12 @@ export function UsagePanel({ workspaceId, liveRefreshTick, apiCall }: UsagePanel
       </div>
       <section className={`${cardCls} space-y-3`}>
         <h2 className="font-display text-base font-semibold">Usage by month</h2>
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-start text-sm">
           <thead className={mutedCls}>
             <tr>
               <th className="py-1.5 font-medium">Month</th>
-              <th className="py-1.5 font-medium text-right">Posts</th>
-              <th className="py-1.5 font-medium text-right">AI credits</th>
+              <th className="py-1.5 font-medium text-end">Posts</th>
+              <th className="py-1.5 font-medium text-end">AI credits</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -131,8 +131,8 @@ export function UsagePanel({ workspaceId, liveRefreshTick, apiCall }: UsagePanel
                   {m.ym}
                   {m.ym === usage.period.ym && <span className={mutedCls}> (so far)</span>}
                 </td>
-                <td className="py-2 text-right font-mono tabular-nums">{m.posts}</td>
-                <td className="py-2 text-right font-mono tabular-nums">{m.aiCredits}</td>
+                <td className="py-2 text-end font-mono tabular-nums">{m.posts}</td>
+                <td className="py-2 text-end font-mono tabular-nums">{m.aiCredits}</td>
               </tr>
             ))}
           </tbody>

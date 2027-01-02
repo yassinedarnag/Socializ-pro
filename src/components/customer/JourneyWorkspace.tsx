@@ -40,11 +40,11 @@ function Table({ title, note, empty, head, rows }: { title: string; note?: strin
         <p className={mutedCls}>{empty}</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
+          <table className="w-full text-start text-sm">
             <thead className={mutedCls}>
               <tr>
                 {head.map((h, i) => (
-                  <th key={h} className={`py-1.5 pr-3 font-medium ${i > 0 ? 'text-right whitespace-nowrap' : ''}`}>
+                  <th key={h} className={`py-1.5 pe-3 font-medium ${i > 0 ? 'text-end whitespace-nowrap' : ''}`}>
                     {h}
                   </th>
                 ))}
@@ -54,7 +54,7 @@ function Table({ title, note, empty, head, rows }: { title: string; note?: strin
               {rows.map((r) => (
                 <tr key={r.key}>
                   {r.cells.map((c, i) => (
-                    <td key={head[i]} className={`py-2 pr-3 ${i > 0 ? 'text-right font-mono tabular-nums' : ''}`}>
+                    <td key={head[i]} className={`py-2 pe-3 ${i > 0 ? 'text-end font-mono tabular-nums' : ''}`}>
                       {c}
                     </td>
                   ))}
@@ -259,7 +259,7 @@ export function JourneyWorkspace({ workspaceId, role, leads, liveRefreshTick, ap
           </p>
         )}
         {timeline && (
-          <ol className="space-y-3 border-l-2 border-slate-200 dark:border-slate-800 pl-4">
+          <ol className="space-y-3 border-s-2 border-slate-200 dark:border-slate-800 ps-4">
             {timeline.map((t, i) => (
               <li key={i} className="text-sm">
                 <div className={mutedCls}>{t.dateOnly ? t.at : new Date(t.at).toLocaleString()}</div>

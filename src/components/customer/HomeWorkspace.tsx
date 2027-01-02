@@ -1,4 +1,5 @@
 import { splitSchedule } from '../../utils/postTime.ts';
+import { dateLocale, language } from '../../i18n/index.ts';
 import React, { useState } from 'react';
 import { ArrowRight, Check, RefreshCw } from 'lucide-react';
 import { roleCan, type CustomerRole } from '../../config/customerRoles.ts';
@@ -39,6 +40,11 @@ const KIND: Record<TodayTask['kind'], string> = { now: 'Waiting for you', chosen
 const POST_STATUS: Record<string, string> = { draft: 'Draft', pending_review: 'Waiting for approval', scheduled: 'Approved', publishing: 'Publishing' };
 const greeting = (hour: number) => (hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon');
 const dayName = (date: string) => (/^\d{4}-\d{2}-\d{2}/.test(date) ? new Date(`${date.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }) : date);
+/** Two letters for a narrow column. Every Arabic name starts with the same two, so there one letter is used. */
+const dayLetters = (day: string) => {
+  const name = (weekday: 'short' | 'narrow') => new Date(`${day}T00:00:00Z`).toLocaleDateString(dateLocale(), { weekday, timeZone: 'UTC' });
+  return language() === 'ar' ? name('narrow') : name('short').slice(0, 2);
+};
 
 export function HomeWorkspace({ workspaceId, role, businessName, firstName, home, error, checklist, hasPosts, planBusy, apiCall, notify, brandKit, linkedin, liveRefreshTick, onReload, onRefresh, onCopy, onGeneratePlan, onOpenSection }: HomeWorkspaceProps) {
   const [busy, setBusy] = useState(false);
@@ -200,7 +206,7 @@ export function HomeWorkspace({ workspaceId, role, businessName, firstName, home
           <ol aria-label="Posts in the next seven days" className="grid grid-cols-7 gap-1.5">
             {home.week.map((d) => (
               <li key={d.day} aria-label={`${dayName(d.day)}: ${d.posts} ${d.posts === 1 ? 'post' : 'posts'}`} className={`rounded-xl py-2 text-center text-xs ${d.posts > 0 ? 'seg-on font-semibold' : 'day-empty'}`}>
-                <span className="block">{dayName(d.day).slice(0, 2)}</span>
+                <span className="block">{dayLetters(d.day)}</span>
                 <span className="block text-base font-bold tabular-nums">{Number(d.day.slice(8))}</span>
                 <span className="block h-4">{d.posts > 0 ? `${d.posts}×` : ''}</span>
               </li>

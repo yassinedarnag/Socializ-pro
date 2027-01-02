@@ -350,8 +350,8 @@ export function LoyaltyWorkspace({ workspaceId, role, liveRefreshTick, apiCall, 
                     <div className="min-w-0">
                       <p className="text-sm font-medium break-words">
                         {m.name}
-                        {m.rhythm?.status === 'late' && <span className="ml-2 rounded-full bg-amber-100 dark:bg-amber-900/50 px-2 py-0.5 text-xs text-amber-800 dark:text-amber-200">Late</span>}
-                        {m.canClaim && <span className="ml-2 rounded-full bg-emerald-100 dark:bg-emerald-900/50 px-2 py-0.5 text-xs text-emerald-800 dark:text-emerald-200">Reward ready</span>}
+                        {m.rhythm?.status === 'late' && <span className="ms-2 rounded-full bg-amber-100 dark:bg-amber-900/50 px-2 py-0.5 text-xs text-amber-800 dark:text-amber-200">Late</span>}
+                        {m.canClaim && <span className="ms-2 rounded-full bg-emerald-100 dark:bg-emerald-900/50 px-2 py-0.5 text-xs text-emerald-800 dark:text-emerald-200">Reward ready</span>}
                       </p>
                       <p className={mutedCls}>{rhythmText(m.rhythm)}{m.rhythm && ` · ${format(m.rhythm.revenueUsd, 'usd')} in total`}</p>
                     </div>

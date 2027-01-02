@@ -390,20 +390,20 @@ export function BusinessReviewWorkspace({ workspaceId, leads, liveRefreshTick, a
           {data.contributions.length === 0 ? (
             <p className={mutedCls}>No leads or sales in {monthLabel(period)}.</p>
           ) : (
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-start text-sm">
               <thead className={mutedCls}>
                 <tr>
                   <th className="py-1.5 font-medium">Source</th>
-                  <th className="py-1.5 font-medium text-right">New leads</th>
-                  <th className="py-1.5 font-medium text-right">Recorded sales</th>
+                  <th className="py-1.5 font-medium text-end">New leads</th>
+                  <th className="py-1.5 font-medium text-end">Recorded sales</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {data.contributions.map((c) => (
                   <tr key={c.source}>
                     <td className="py-2">{c.source}</td>
-                    <td className="py-2 text-right font-mono tabular-nums">{c.leads}</td>
-                    <td className="py-2 text-right font-mono tabular-nums">{format(c.revenueUsd, 'usd')}</td>
+                    <td className="py-2 text-end font-mono tabular-nums">{c.leads}</td>
+                    <td className="py-2 text-end font-mono tabular-nums">{format(c.revenueUsd, 'usd')}</td>
                   </tr>
                 ))}
               </tbody>

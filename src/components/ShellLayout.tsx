@@ -365,7 +365,7 @@ export function ShellLayout({
   );
 
   return (
-    <div className="min-h-screen cockpit-bg flex text-slate-900 dark:text-slate-100">
+    <div dir="ltr" lang="en" className="min-h-screen cockpit-bg flex text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 xl:w-64 shrink-0 border-r border-slate-200 dark:border-slate-800/80 bg-white/95 dark:bg-[#070b15]/95 backdrop-blur-xl sticky top-0 h-screen">
         {renderSidebarContent()}

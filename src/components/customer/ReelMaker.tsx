@@ -69,7 +69,7 @@ function ClipChoices({ clips, onPick }: { clips: MediaJob[]; onPick: (clip: Medi
       {clips.map((c) => (
         <button key={c.id} type="button" title={c.prompt} aria-label={`Use the video ${c.prompt}`} onClick={() => onPick(c)} className="relative grid aspect-square cursor-pointer place-items-center overflow-hidden rounded-lg border border-slate-200 bg-slate-900 text-slate-100 hover:border-orange-500 dark:border-slate-700">
           {c.poster ? <img src={c.poster} alt="" className="h-full w-full object-cover" /> : <Clapperboard className="h-5 w-5" />}
-          {c.seconds && <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[11px] font-semibold">{c.seconds} s</span>}
+          {c.seconds && <span className="absolute bottom-1 end-1 rounded bg-black/70 px-1 text-[11px] font-semibold">{c.seconds} s</span>}
         </button>
       ))}
     </div>

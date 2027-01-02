@@ -129,14 +129,14 @@ export function SeoWorkspace({ workspaceId, role, liveRefreshTick, apiCall, noti
           <div className="space-y-3">
             {data.months.some((m) => (m.searchVisits ?? 0) > 0) && <div className="dark screen flex p-4 sm:p-5"><Columns3d title="Visits from search engines" unit="count" color="#9085e9" points={data.months.map((m, i) => ({ ym: m.ym, value: m.searchVisits, open: i === data.months.length - 1 }))} /></div>}
             <table className="w-full text-sm">
-              <thead className={`text-left ${mutedCls}`}>
-                <tr><th className="py-2 pr-4 font-medium">Month</th><th className="py-2 pr-4 font-medium text-right">From search</th><th className="py-2 pr-4 font-medium text-right">All visits</th><th className="py-2 font-medium text-right">Requests from search</th></tr>
+              <thead className={`text-start ${mutedCls}`}>
+                <tr><th className="py-2 pe-4 font-medium">Month</th><th className="py-2 pe-4 font-medium text-end">From search</th><th className="py-2 pe-4 font-medium text-end">All visits</th><th className="py-2 font-medium text-end">Requests from search</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                 {months.map((m, i) => (
                   <tr key={m.ym}>
-                    <td className="py-2 pr-4 whitespace-nowrap">{m.ym}{i === 0 && <span className={mutedCls}> so far</span>}</td>
-                    {[m.searchVisits, m.visits, m.searchRequests].map((n, k) => <td key={k} className="py-2 pr-4 last:pr-0 text-right font-mono tabular-nums">{format(n, 'count')}</td>)}
+                    <td className="py-2 pe-4 whitespace-nowrap">{m.ym}{i === 0 && <span className={mutedCls}> so far</span>}</td>
+                    {[m.searchVisits, m.visits, m.searchRequests].map((n, k) => <td key={k} className="py-2 pe-4 last:pe-0 text-end font-mono tabular-nums">{format(n, 'count')}</td>)}
                   </tr>
                 ))}
               </tbody>

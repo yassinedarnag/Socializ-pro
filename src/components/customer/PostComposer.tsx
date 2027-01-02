@@ -104,7 +104,7 @@ export function PostComposer({ workspaceId, brand, language, draft, setDraft, cr
           <p className={`mb-2 ${mutedCls}`}>Where should it appear? You can choose several.</p>
           <div role="group" aria-label="Networks" className="flex flex-wrap gap-2">
             {NETWORKS.map((n) => (
-              <button key={n} type="button" aria-pressed={chosen.includes(n)} onClick={() => press(n)} className={`min-h-10 cursor-pointer rounded-xl px-3.5 text-[13px] font-semibold ${chosen.includes(n) ? 'seg-on ring-2 ring-orange-600' : 'day-empty'}`}>{chosen.includes(n) && <Check aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" />}{n}</button>
+              <button key={n} type="button" aria-pressed={chosen.includes(n)} onClick={() => press(n)} className={`min-h-10 cursor-pointer rounded-xl px-3.5 text-[13px] font-semibold ${chosen.includes(n) ? 'seg-on ring-2 ring-orange-600' : 'day-empty'}`}>{chosen.includes(n) && <Check aria-hidden="true" className="me-1 inline h-3.5 w-3.5" />}{n}</button>
             ))}
           </div>
           </div>

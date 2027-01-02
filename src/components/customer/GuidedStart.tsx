@@ -315,7 +315,7 @@ function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading
         <div className="max-w-xs">
           <label htmlFor="gs-platform" className={labelCls}>Where do you want to post?</label>
           <select id="gs-platform" value={platform} onChange={(e) => setPlatform(e.target.value)} className={inputCls}>
-            {PLATFORMS.map((p) => <option key={p}>{p}</option>)}
+            {PLATFORMS.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
         </div>
         {problem}
@@ -367,7 +367,7 @@ function PostStep({ post, hasPage, linkedin, preferred, busy, act, send, heading
       <div className="max-w-xs">
         <label htmlFor="gs-platform" className={labelCls}>Where do you want to post?</label>
         <select id="gs-platform" value={platform} onChange={(e) => setPlatform(e.target.value)} className={inputCls}>
-          {[...new Set([post.platform, ...PLATFORMS])].map((p) => <option key={p}>{p}</option>)}
+          {[...new Set([post.platform, ...PLATFORMS])].map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
       </div>
       <div>
